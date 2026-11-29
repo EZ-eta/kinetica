@@ -36,6 +36,9 @@ import androidx.room.Entity
  * capital the user writes it with, `Dennis` or `GitHub`, and [caseVotes] how settled that is:
  * one up for each mid-sentence commit with the capital, one down for each without it. Both
  * added in v7; an older row has no capital and no votes.
+ *
+ * [addedAt] is when the row was first written (v8), [updatedAt] when it was last learned: the
+ * learned-words list sorts by either. A row older than v8 is dated by its last learn.
  */
 @Entity(tableName = "user_words", primaryKeys = ["word", "lang"])
 data class UserWord(
@@ -45,4 +48,5 @@ data class UserWord(
     val updatedAt: Long,
     val display: String? = null,
     @ColumnInfo(defaultValue = "0") val caseVotes: Int = 0,
+    @ColumnInfo(defaultValue = "0") val addedAt: Long = 0,
 )

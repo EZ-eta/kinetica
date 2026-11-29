@@ -54,8 +54,8 @@ android {
         applicationId "com.kinetica.keyboard"
         minSdk 26
         targetSdk 34
-        versionCode 129
-        versionName "3.1.0"
+        versionCode 138
+        versionName "3.2.0"
     }
 
     sourceSets {
@@ -134,6 +134,10 @@ dependencies {
     implementation 'androidx.room:room-runtime:2.6.1'
     implementation 'androidx.room:room-ktx:2.6.1'
     ksp 'androidx.room:room-compiler:2.6.1'
+    // The style bundle a password manager's inline pills are drawn with (Android 11+). 1.1.0
+    // is the last stable release built for compileSdk 34; no network, Apache-2.0.
+    //noinspection GradleDependency
+    implementation 'androidx.autofill:autofill:1.1.0'
 
     testImplementation 'junit:junit:4.13.2'
 }

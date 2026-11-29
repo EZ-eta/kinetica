@@ -284,4 +284,32 @@ class SpacebarCursorControllerTest {
             assertEquals(listOf(words, !words, !words, words), r.steps.map { it.second })
         }
     }
+
+    @Test
+    fun aBoundVerticalSwipeNeverArmsTheSlide() {
+        // Up 40dp with 12dp sideways drift. With a vertical binding the drift moves no
+        // cursor, so the lift can fire the shortcut; the same touch without one is a slide.
+        val bound = Recorder()
+        bound.controller.verticalSwipeBound = true
+        bound.controller.onDown(100f, y = 200f)
+        bound.controller.onMove(112f, 160f)
+        assertFalse("a mostly vertical touch is no slide", bound.controller.sliding)
+        assertEquals(emptyList<Int>(), bound.directions)
+
+        val unbound = Recorder()
+        unbound.controller.onDown(100f, y = 200f)
+        unbound.controller.onMove(112f, 160f)
+        assertTrue("without a binding the old 8dp rule holds", unbound.controller.sliding)
+    }
+
+    @Test
+    fun aBoundVerticalSwipeKeepsTheSidewaysSlide() {
+        val r = Recorder()
+        r.controller.verticalSwipeBound = true
+        r.controller.onDown(0f, y = 200f)
+        r.controller.onMove(8f, 203f)
+        r.controller.onMove(48f, 204f)
+        assertEquals(SpacebarCursorController.Lift.SLIDE, r.controller.onUp())
+        assertEquals(listOf(1, 1), r.directions)
+    }
 }

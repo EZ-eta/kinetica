@@ -137,6 +137,13 @@ class KeyboardConfigTest {
     }
 
 
+    /** On by default: off, a password manager falls back to its own dropdown. */
+    @Test
+    fun autofillPillsAreOnUntilSwitchedOff() {
+        assertEquals(true, MapPrefs.config().autofillPills)
+        assertEquals(false, MapPrefs.config(mapOf(Prefs.AUTOFILL_PILLS to false)).autofillPills)
+    }
+
     @Test
     fun barWordsAreCutAtTheirEndUntilTheMiddleCutIsChosen() {
         assertEquals(false, MapPrefs.config().barMiddleCut)

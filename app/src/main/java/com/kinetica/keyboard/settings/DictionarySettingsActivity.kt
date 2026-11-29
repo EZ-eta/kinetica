@@ -33,10 +33,13 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.AdapterView
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -69,6 +72,9 @@ class DictionarySettingsActivity : AppCompatActivity() {
 
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+
+    /** The learned-words list's order, kept while this screen is open: a review reopens it often. */
+    private var personalOrder = PersonalWordRows.Order.MOST_USED
     private lateinit var container: LinearLayout
     private var pendingLang = "en"
 
@@ -379,8 +385,9 @@ class DictionarySettingsActivity : AppCompatActivity() {
      *
      * A dialog, not a screen of its own: nothing here needs to survive a rotation.
      *
-     * The list is count-ordered (see [PersonalWordRows.sortedForDisplay]), so a named word needs
-     * the search field: one personal dictionary held 4,266 learned Italian words. Filtering is
+     * The list opens count-ordered (see [PersonalWordRows.ordered]); word, added and last used
+     * orders are a pick away. A named word needs the search field: one personal dictionary held
+     * 4,266 learned Italian words. Filtering is
      * client-side because `allForLanguage` already returned every row.
      *
      * An adapter, not `setItems`, because the visible list is rebuilt as the query changes. The
@@ -393,13 +400,14 @@ class DictionarySettingsActivity : AppCompatActivity() {
             val rows = try {
                 // A settled capital is how the word is written, so the list shows it; delete and
                 // raise go back to the lowercase key.
-                PersonalWordRows.sortedForDisplay(
-                    KineticaDb.get(this).userWords().allForLanguage(lang)
-                        .map { row ->
-                            val settled = row.display != null && row.caseVotes >= KineticaConstants.LEARNED_CAPITAL_MIN_VOTES
-                            (if (settled) row.display!! else row.word) to row.frequency
-                        },
-                )
+                KineticaDb.get(this).userWords().allForLanguage(lang)
+                    .map { row ->
+                        val settled = row.display != null && row.caseVotes >= KineticaConstants.LEARNED_CAPITAL_MIN_VOTES
+                        PersonalWordRows.Row(
+                            if (settled) row.display!! else row.word, row.frequency, row.addedAt, row.updatedAt,
+                            capital = row.display,
+                        )
+                    }
             } catch (e: RuntimeException) {
                 toastLater(R.string.dict_db_error)
                 return@execute
@@ -529,17 +537,50 @@ class DictionarySettingsActivity : AppCompatActivity() {
         PersonalWordRows.RowState.TAKEN_BACK -> getString(R.string.dict_word_row_taken_back, row.first)
     }
 
+    /**
+     * [all] in the order picked above the search ([personalOrder]): count, word, or the newest added
+     * or used first, each date order showing its date. The ticks are words, so a new order keeps them.
+     */
     private fun showPersonalWordsDialog(
         lang: String,
         label: String,
-        rows: List<Pair<String, Int>>,
+        all: List<PersonalWordRows.Row>,
     ) {
         val pad = (16 * resources.displayMetrics.density).toInt()
+        var rows: List<Pair<String, Int>> = emptyList()
+        var dates: Map<String, Long?> = emptyMap()
+        // With Capitals only ticked the list holds the rows with a stored capital, shown by
+        // it, and the neutral button lowercases instead of raising.
+        var capitalsOnly = false
+        fun reorder() {
+            val base = if (capitalsOnly) PersonalWordRows.capitalsOnly(all) else all
+            val ordered = PersonalWordRows.ordered(base, personalOrder)
+            rows = ordered.map { it.word to it.count }
+            dates = ordered.associate { it.word to PersonalWordRows.shownDate(it, personalOrder) }
+        }
+        reorder()
+        val dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM)
+        fun rowLabel(row: Pair<String, Int>): String =
+            dates[row.first]?.let { labelFor(row) + "\n" + dateFormat.format(Date(it)) } ?: labelFor(row)
+        val orderPick = Spinner(this).apply {
+            contentDescription = getString(R.string.dict_words_order_hint)
+            adapter = ArrayAdapter(
+                this@DictionarySettingsActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                resources.getStringArray(R.array.dict_words_order_entries),
+            )
+            setSelection(personalOrder.ordinal, false)
+            setPadding(pad, pad / 2, pad, 0)
+        }
         val search = EditText(this).apply {
             setHint(R.string.dict_word_search_hint)
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        val capitalsBox = CheckBox(this).apply {
+            setText(R.string.dict_words_capitals_only)
+            setPadding(pad / 2, 0, pad, 0)
         }
         val empty = TextView(this).apply {
             setText(R.string.dict_word_search_empty)
@@ -560,21 +601,23 @@ class DictionarySettingsActivity : AppCompatActivity() {
         )
         // `shown` is the single source of truth for what the finger can hit; the adapter and the
         // click handler both read it, so the index cannot mismatch.
-        val shown = ArrayList(rows)
+        val shown = ArrayList<Pair<String, Int>>(rows)
         // The selection is words, not positions: a position is in the filtered list, so after the
         // query changes it holds a different word (see PersonalWordRows.checkedPositions).
         val checked = LinkedHashSet<String>()
         val adapter = ArrayAdapter(
             this,
             android.R.layout.simple_list_item_multiple_choice,
-            ArrayList(shown.map { labelFor(it) }),
+            ArrayList(shown.map { rowLabel(it) }),
         )
         list.adapter = adapter
 
         val view = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(help)
+            addView(orderPick)
             addView(search)
+            addView(capitalsBox)
             addView(empty)
             addView(list)
         }
@@ -598,23 +641,44 @@ class DictionarySettingsActivity : AppCompatActivity() {
             if (!checked.remove(word)) checked.add(word)
             repaintChecks()
         }
+        fun refill() {
+            shown.clear()
+            shown.addAll(PersonalWordRows.filtered(rows, search.text?.toString() ?: ""))
+            adapter.clear()
+            adapter.addAll(shown.map { rowLabel(it) })
+            adapter.notifyDataSetChanged()
+            val none = shown.isEmpty()
+            empty.visibility = if (none) android.view.View.VISIBLE else android.view.View.GONE
+            list.visibility = if (none) android.view.View.GONE else android.view.View.VISIBLE
+            // Ticks on rows the query now hides are kept, so a user can filter, tick,
+            // filter again and delete the lot in one action.
+            repaintChecks()
+        }
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
-            override fun afterTextChanged(s: Editable?) {
-                shown.clear()
-                shown.addAll(PersonalWordRows.filtered(rows, s?.toString() ?: ""))
-                adapter.clear()
-                adapter.addAll(shown.map { labelFor(it) })
-                adapter.notifyDataSetChanged()
-                val none = shown.isEmpty()
-                empty.visibility = if (none) android.view.View.VISIBLE else android.view.View.GONE
-                list.visibility = if (none) android.view.View.GONE else android.view.View.VISIBLE
-                // Ticks on rows the query now hides are kept, so a user can filter, tick,
-                // filter again and delete the lot in one action.
-                repaintChecks()
-            }
+            override fun afterTextChanged(s: Editable?) = refill()
         })
+        capitalsBox.setOnCheckedChangeListener { _, on ->
+            capitalsOnly = on
+            // A settled capital is the same row under another spelling: ticks do not carry over.
+            checked.clear()
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setText(
+                if (on) R.string.dict_word_lowercase_checked else R.string.dict_word_raise_checked,
+            )
+            reorder()
+            refill()
+        }
+        orderPick.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, v: android.view.View?, position: Int, id: Long) {
+                val picked = PersonalWordRows.Order.values()[position]
+                if (picked == personalOrder) return
+                personalOrder = picked
+                reorder()
+                refill()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
         dialog.show()
         repaintChecks()
         // Overridden after show so a delete does not dismiss the dialog: clearing out several
@@ -630,9 +694,37 @@ class DictionarySettingsActivity : AppCompatActivity() {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
             val words = PersonalWordRows.wordsToDelete(rows, checked)
             if (words.isEmpty()) return@setOnClickListener
-            raiseWords(lang, words)
+            if (capitalsOnly) lowercaseWords(lang, words) else raiseWords(lang, words)
             checked.clear()
             dialog.dismiss()
+        }
+    }
+
+    /**
+     * Drops the stored capital of each of [words] and its votes, keeping the count: a row
+     * is keyed lowercase, so the word stays learned and is written lowercase until a capital is
+     * learned again. Not confirmed, like raise: typing the capital twice brings it back.
+     */
+    private fun lowercaseWords(lang: String, words: List<String>) {
+        io.execute {
+            try {
+                val dao = KineticaDb.get(this).userWords()
+                for (w in words) dao.setCase(w.lowercase(), lang, null, 0)
+            } catch (e: RuntimeException) {
+                toastLater(R.string.dict_db_error)
+                return@execute
+            }
+            main.post {
+                if (!isDestroyed) {
+                    bumpGeneration()
+                    Toast.makeText(
+                        this,
+                        resources.getQuantityString(R.plurals.dict_words_lowercased, words.size, words.size),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    refresh()
+                }
+            }
         }
     }
 

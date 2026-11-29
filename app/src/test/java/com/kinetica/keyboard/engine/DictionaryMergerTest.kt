@@ -226,6 +226,23 @@ class DictionaryMergerTest {
     }
 
     @Test
+    fun portuguesePatternAdmitsAccentedWords() {
+        val aosp = """
+             word=coração,f=200
+             word=você,f=180
+             word=pôr,f=170
+             word=señal,f=150
+        """.trimIndent()
+        val result = DictionaryMerger.merge(primary, reader(aosp), "pt")
+        val words = result.rows.map { it.first }
+        assertTrue(words.contains("coração"))
+        assertTrue(words.contains("você"))
+        assertTrue(words.contains("pôr"))
+        // Ñ is not Portuguese orthography: filtered on import.
+        assertFalse(words.contains("señal"))
+    }
+
+    @Test
     fun readPrimaryParsesTabSeparatedRows() {
         val rows = DictionaryMerger.readPrimary(reader("the\t1000\nbroken line\nof\t500\n"))
         assertEquals(listOf("the" to 1000, "of" to 500), rows)

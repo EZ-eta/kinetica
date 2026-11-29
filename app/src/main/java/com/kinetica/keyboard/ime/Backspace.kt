@@ -271,7 +271,11 @@ internal class Backspace(private val ime: KineticaIME) {
             // only when it is the staged text: a selection moved meanwhile is left alone.
             val live = ime.ich.selectedText()?.toString()
             if (!stagedStillSelected(live, staged, if (placeholder) selectedPart else 0)) {
-                DecodeTrace.log { "  backspace stage stale span=$span live=${live?.length}" }
+                // Nothing is deleted, so the highlight this slide put up must not outlive it:
+                // some editors (OnePlus Notes) report another selection while still showing it.
+                ime.ich.setSelection(anchor, anchor)
+                ime.expectAt(anchor)
+                DecodeTrace.log { "  backspace stage stale span=$span live=${live?.length} collapsed=$anchor" }
                 return
             }
             ime.ich.deleteLiveSelection()
@@ -346,6 +350,10 @@ internal class Backspace(private val ime: KineticaIME) {
             DecodeTrace.log { "  autospace refuse src=backspace" }
         }
         ime.reopen.reloadWordUnderCursor(reopens = selected == 0)
+        // The shift was decided for the text before this delete: a period taken back takes its
+        // capital with it, or `great. ` minus two taps gives `greatEst`. Own edits skip
+        // onUpdateSelection's re-read, so it is asked here.
+        ime.updateAutoShift()
     }
 
     /**

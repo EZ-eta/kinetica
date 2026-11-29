@@ -37,6 +37,9 @@ object Prefs {
     /** A wide screen held upright (an unfolded phone) uses the landscape arrangement too. */
     const val WIDE_ARRANGEMENT = "pref_wide_arrangement"
 
+    /** A big near-square screen held upright (an unfolded foldable) takes the landscape sizes. */
+    const val SQUARE_AS_LANDSCAPE = "pref_square_as_landscape"
+
     /** How far apart the split halves sit, percent of the width. */
     const val LANDSCAPE_SPLIT_GAP_PCT = "pref_landscape_split_gap_pct"
 
@@ -128,9 +131,15 @@ object Prefs {
     /**
      * Capitalize the first word of a sentence. On by default; the editor still has to ask for it
      * (TYPE_TEXT_FLAG_CAP_SENTENCES), this only lets the user say no. Unrelated to the lone
-     * English "i", a spelling rule in AutoCapitalization that stays on.
+     * English "i", which has its own switch, [CAPITALIZE_I].
      */
     const val AUTO_CAPITALIZE = "pref_auto_capitalize"
+
+    /**
+     * The English pronoun as `I`, `I'm`, `I'd`, a spelling rule in AutoCapitalization. Its own
+     * switch: some write all lowercase, others want no sentence capitals but still `I`.
+     */
+    const val CAPITALIZE_I = "pref_capitalize_i"
     /**
      * How long a swiped word waits before its automatic space arrives.
      *
@@ -268,6 +277,9 @@ object Prefs {
      */
     const val SYNC_SYSTEM_LANGUAGE = "pref_sync_system_language"
     const val LONG_PRESS_MS = "pref_long_press_ms"
+
+    /** A hold past the long-press time arms the menu and the lift opens it; dwelling opens nothing. */
+    const val HOLD_MENU_ON_LIFT = "pref_hold_menu_on_lift"
     const val CHORD_ARM_MS = "pref_chord_arm_ms"
 
     /** How long the spacebar is held still before a tap counts as a spacebar chord. */
@@ -276,6 +288,9 @@ object Prefs {
     /** Set once [ChordDefaults] has turned the old reserved keys into chords. */
     const val CHORD_DEFAULTS_SEEDED = "pref_chord_defaults_seeded"
     const val RETYPE_AVOIDS_REJECTED = "pref_retype_avoids_rejected"
+
+    /** A held suggestion's weight slide learns in a field that asks for no learning (never a password field). */
+    const val PRIVATE_WEIGHT_SLIDE = "pref_private_weight_slide"
     const val AUTOCORRECT_LEVEL = "pref_autocorrect_level"
     const val REINFORCE_INCREMENT = "pref_reinforce_increment"
     const val EMOJI_KEY = "pref_emoji_key"
@@ -450,6 +465,9 @@ object Prefs {
      */
     const val SHIFT_SWAPS_SLIDES = "pref_shift_swaps_slides"
 
+    /** A shift tap inside a word or on a selection cycles it lower, Title, UPPER. */
+    const val SHIFT_TAP_RECASES = "pref_shift_tap_recases"
+
     /**
      * Left 30% of the spacebar ends the word and writes no space.
      *
@@ -469,6 +487,9 @@ object Prefs {
 
     /** The characters an automatic space never goes before, user-editable. */
     const val NO_SPACE_BEFORE = "pref_no_space_before"
+
+    /** A mark that takes back the keyboard's space writes it after itself: `hello. `. */
+    const val SPACE_AFTER_MARK = "pref_space_after_mark"
 
     /** The suggestion bar's word size, a percentage of the size its height gives (BarMetrics). */
     const val BAR_TEXT_PCT = "pref_bar_text_pct"
@@ -499,6 +520,9 @@ object Prefs {
 
     /** Bold marks the word space will write, and the typed letters sit second on the bar. */
     const val BAR_SPACE_BOLD = "pref_bar_space_bold"
+
+    /** A password manager's inline pills take the bar's place, Android 11 and later. */
+    const val AUTOFILL_PILLS = "pref_autofill_pills"
 
     /** Each bar word carries a mark: `+` learned at commit, `?` unknown, `C` personal. */
     const val BAR_WORD_MARKS = "pref_bar_word_marks"
@@ -717,6 +741,9 @@ object Prefs {
     /** On: no phone screen reaches the width, so only the screens it is for change. */
     const val DEFAULT_WIDE_ARRANGEMENT = true
 
+    /** On: no phone screen is near-square and 600 dp on its short side, so only foldables change. */
+    const val DEFAULT_SQUARE_AS_LANDSCAPE = true
+
     /** Split, because both thumbs hold a phone turned sideways at its two ends. */
     const val DEFAULT_LANDSCAPE_ARRANGEMENT = "split"
 
@@ -739,6 +766,7 @@ object Prefs {
     const val MAX_HEIGHT_PCT = 50
     const val DEFAULT_AUTOSPACE = true
     const val DEFAULT_AUTO_CAPITALIZE = true
+    const val DEFAULT_CAPITALIZE_I = true
     const val DEFAULT_AUTOSPACE_DELAY_MS = 300
 
     /** Both delays share a default; see AUTOSPACE_TAP_DELAY_MS for why. */
@@ -778,6 +806,7 @@ object Prefs {
     const val DEFAULT_KEY_ARRANGEMENT = "qwerty"
     const val DEFAULT_ARRANGEMENT_AUTO_APPLIED = false
     const val DEFAULT_LONG_PRESS_MS = 500
+    const val DEFAULT_HOLD_MENU_ON_LIFT = false
     const val DEFAULT_CHORD_ARM_MS = 150
 
     /**
@@ -787,6 +816,7 @@ object Prefs {
      */
     const val DEFAULT_SPACE_CHORD_ARM_MS = 50
     const val DEFAULT_RETYPE_AVOIDS_REJECTED = false
+    const val DEFAULT_PRIVATE_WEIGHT_SLIDE = false
     const val DEFAULT_AUTOCORRECT_LEVEL = "normal"
     const val DEFAULT_REINFORCE_INCREMENT = "medium"
     const val DEFAULT_EMOJI_KEY = false
@@ -810,10 +840,14 @@ object Prefs {
     const val DEFAULT_BADGES_WHILE_ADJUSTING = true
     const val DEFAULT_SPACEBAR_WORD_SLIDE = false
     const val DEFAULT_SHIFT_SWAPS_SLIDES = false
+    const val DEFAULT_SHIFT_TAP_RECASES = false
 
     const val DEFAULT_SPACELESS_SPACE = false
     const val DEFAULT_DOUBLE_SPACE_PERIOD = false
     const val DEFAULT_TIDY_SPACES = false
+
+    /** On: `hello.World` after a swiped word is never what was meant. Tapped text is left alone. */
+    const val DEFAULT_SPACE_AFTER_MARK = true
 
     /**
      * Sentence and clause punctuation and the closing brackets: "Hi" + "!" is "Hi!". Opening
@@ -844,6 +878,9 @@ object Prefs {
 
     /** Off: the typed letters stay last, so a sloppy typist's first page holds the decodes. */
     const val DEFAULT_BAR_SPACE_BOLD = false
+
+    /** On: without it a password manager falls back to its own dropdown, or shows nothing. */
+    const val DEFAULT_AUTOFILL_PILLS = true
 
     /** Off: the bar's words stay plain unless asked; the tier badge already marks the personal ones. */
     const val DEFAULT_BAR_WORD_MARKS = false
@@ -934,7 +971,7 @@ object Prefs {
      * every existing user's decode.
      */
     val ALL_LANGUAGES =
-        listOf("en", "it", "es", "pl", "cs", "nl", "de", "fr", "no", "ro", "ru", "he", "ar", "uk")
+        listOf("en", "it", "es", "pl", "cs", "nl", "de", "fr", "no", "ro", "pt", "ru", "he", "ar", "uk")
 
     /**
      * Languages in another script, experimental: no capture from a native typist has checked

@@ -1,16 +1,18 @@
 THIRD-PARTY NOTICES for Kinetica
 
-Kinetica bundles dictionary data, emoji data and icons from the sources
-below. The application code is licensed under the GNU General Public
-License v3.0 (see LICENSE); the data and icon licenses follow.
+Kinetica bundles dictionary data, emoji data, icons and libraries from
+the sources below. The application code is licensed under the GNU General
+Public License v3.0 (see LICENSE); the data, icon and library licenses
+follow.
 
 --------------------------------------------------------------------------
 1. Word frequency lists
    (en_wordlist.txt, it_wordlist.txt, es_wordlist.txt, pl_wordlist.txt,
    cs_wordlist.txt, nl_wordlist.txt, de_wordlist.txt, fr_wordlist.txt,
-   no_wordlist.txt, ro_wordlist.txt, ru_wordlist.txt, he_wordlist.txt,
-   ar_wordlist.txt, uk_wordlist.txt, and en_gb_variants.txt, which is
-   derived from en_wordlist.txt by orthographic rule and adds no new data)
+   no_wordlist.txt, ro_wordlist.txt, pt_wordlist.txt, ru_wordlist.txt,
+   he_wordlist.txt, ar_wordlist.txt, uk_wordlist.txt, and en_gb_variants.txt,
+   which is derived from en_wordlist.txt by orthographic rule and adds no new
+   data; pt_wordlist.txt is the Brazilian Portuguese list, pt_br)
 
 Derived from hermitdave/FrequencyWords (OpenSubtitles 2018 frequency lists):
 https://github.com/hermitdave/FrequencyWords
@@ -41,8 +43,8 @@ THE SOFTWARE.
 2. Bigram tables
    (en_bigrams.txt, it_bigrams.txt, es_bigrams.txt, pl_bigrams.txt,
    cs_bigrams.txt, nl_bigrams.txt, de_bigrams.txt, fr_bigrams.txt,
-   no_bigrams.txt, ro_bigrams.txt, ru_bigrams.txt, he_bigrams.txt,
-   ar_bigrams.txt, uk_bigrams.txt)
+   no_bigrams.txt, ro_bigrams.txt, pt_bigrams.txt, ru_bigrams.txt,
+   he_bigrams.txt, ar_bigrams.txt, uk_bigrams.txt)
 
    German noun capitalization in de_wordlist.txt is also derived from this
    corpus: the display spellings come from the case Tatoeba preserves.
@@ -331,3 +333,23 @@ License: Apache License, Version 2.0, full text below.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+--------------------------------------------------------------------------
+6. AndroidX libraries
+
+The app is built with these Android Jetpack libraries, by Google and the
+Android Open Source Project:
+https://developer.android.com/jetpack/androidx
+
+  androidx.core:core-ktx:1.13.1
+  androidx.appcompat:appcompat:1.7.0
+  androidx.preference:preference-ktx:1.2.1
+  androidx.room:room-runtime:2.6.1
+  androidx.room:room-ktx:2.6.1
+  androidx.autofill:autofill:1.1.0
+
+They pull in further androidx libraries, the Kotlin standard library,
+kotlinx.coroutines and JetBrains annotations (by JetBrains) and Guava's
+listenablefuture (by Google), all under the same license.
+
+License: Apache License, Version 2.0, full text in entry 5.

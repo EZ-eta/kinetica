@@ -83,9 +83,9 @@ class RecentWordsTest {
     @Test
     fun aReplacedWordLeadsItsOwnAlternativesSoItCanComeBack() {
         val r = RecentWords(3)
-        r.onCommit("world", listOf("word", "worked", "World"), emptyMap())
+        r.onCommit("world", listOf("word", "worked", "World"), emptyMap(), filed = null)
         assertEquals(listOf("word", "worked"), r.entries().single().alternatives)
-        r.onReplaced(0, "word")
+        r.onReplaced(0, "word", filed = null)
         assertEquals("word", r.entries().single().word)
         assertEquals(listOf("world", "worked"), r.entries().single().alternatives)
     }
@@ -93,13 +93,13 @@ class RecentWordsTest {
     @Test
     fun onlyTheLastFewAreKeptAndARetypeTakesTheNewestBack() {
         val r = RecentWords(2)
-        r.onCommit("a", emptyList(), emptyMap())
-        r.onCommit("b", emptyList(), emptyMap())
-        r.onCommit("c", emptyList(), emptyMap())
+        r.onCommit("a", emptyList(), emptyMap(), filed = null)
+        r.onCommit("b", emptyList(), emptyMap(), filed = null)
+        r.onCommit("c", emptyList(), emptyMap(), filed = null)
         assertEquals(listOf("b", "c"), r.entries().map { it.word })
         r.dropNewest()
         assertEquals(listOf("b"), r.entries().map { it.word })
-        r.onReplaced(5, "x")
+        r.onReplaced(5, "x", filed = null)
         assertEquals(listOf("b"), r.entries().map { it.word })
     }
 
@@ -154,11 +154,72 @@ class RecentWordsTest {
     @Test
     fun aRecentWordIsAdjustedInTheLanguageItWasDecodedIn() {
         val r = RecentWords(4)
-        r.onCommit("perché", listOf("perche"), mapOf("perché" to "it"))
-        r.onCommit("world", listOf("word"), mapOf("world" to "en", "word" to "en"))
+        r.onCommit("perché", listOf("perche"), mapOf("perché" to "it"), filed = null)
+        r.onCommit("world", listOf("word"), mapOf("world" to "en", "word" to "en"), filed = null)
         assertEquals("it", r.languageOf("Perché"))
         assertEquals("en", r.languageOf("word"))
         assertEquals(null, r.languageOf("ciao"))
+    }
+
+    // A gate's slip: `jt` typed for `it` with English active, written as typed and learned in
+    // Italian (Follow files by the bundled lists), then two more words. The decode named it en.
+    private fun afterTheSlip(): RecentWords {
+        val r = RecentWords(4)
+        r.onCommit("jt", listOf("it", "th"), mapOf("jt" to "en", "it" to "en", "th" to "en"), filed = "it")
+        r.onCommit("was", listOf("wad"), mapOf("was" to "en"), filed = "en")
+        r.onCommit("fine", listOf("dine"), mapOf("fine" to "en"), filed = "en")
+        return r
+    }
+
+    private fun RecentWords.entryAt(back: Int): RecentWords.Entry = entries().let { it[it.size - 1 - back] }
+
+    @Test
+    fun aSwapTakesTheWordBackWhereItWasFiledAtAnyDepth() {
+        val r = afterTheSlip()
+        // back 2: the decode's language, the active one, was where the old code took it back from.
+        assertEquals("it", swapTakeBackLanguage(r.entryAt(2), default = "en"))
+        assertEquals("en", swapTakeBackLanguage(r.entryAt(1), default = "it"))
+        assertEquals("en", swapTakeBackLanguage(r.entryAt(0), default = "it"))
+        // back 0 the same: the newest commit's entry names its filing too.
+        val newest = RecentWords(2).apply { onCommit("jt", listOf("it"), mapOf("jt" to "en"), filed = "it") }
+        assertEquals("it", swapTakeBackLanguage(newest.entryAt(0), default = "en"))
+    }
+
+    @Test
+    fun aSecondSwapOfTheSameColumnTakesBackWhereTheFirstFiled() {
+        val r = afterTheSlip()
+        r.onReplaced(2, "it", filed = "en")
+        assertEquals("it", r.entryAt(2).word)
+        assertEquals("en", swapTakeBackLanguage(r.entryAt(2), default = "it"))
+        // And back again: the swap filed `jt` where the column's language says.
+        r.onReplaced(2, "jt", filed = "it")
+        assertEquals("it", swapTakeBackLanguage(r.entryAt(2), default = "en"))
+    }
+
+    @Test
+    fun aWordNothingLearnedFallsBackToTheDecodesLanguage() {
+        // A no-learning field files nothing; the old reading stands.
+        val r = RecentWords(2).apply { onCommit("perché", listOf("perche"), mapOf("perché" to "it"), filed = null) }
+        assertEquals("it", swapTakeBackLanguage(r.entryAt(0), default = "en"))
+        val bare = RecentWords(2).apply { onCommit("ciao", emptyList(), emptyMap(), filed = null) }
+        assertEquals("en", swapTakeBackLanguage(bare.entryAt(0), default = "en"))
+    }
+
+    @Test
+    fun theSwapAndTheCommitCarryTheFiling() {
+        val bar = ImeSources.declaring("    fun onRecentPicked(back: Int, word: String) {").text
+        val pick = bar.substringAfter("fun onRecentPicked(").substringBefore("\n    fun ")
+        assertTrue("the swap never reads the entry's filing", pick.contains("val oldLang = swapTakeBackLanguage(entry,"))
+        assertTrue("the unlearn is not filed", pick.contains("unlearnWord(entry.word, filed = oldLang)"))
+        assertTrue("the entry loses the swap's filing", pick.contains("recentWords.onReplaced(back, replacement, lang)"))
+        assertTrue("the pairs are not taken back there", pick.contains("pairMoveLanguage(m, oldLang, lang)"))
+        // The filing is decided before the entry is replaced, or it reads the new word.
+        assertTrue(pick.indexOf("val oldLang =") < pick.indexOf("recentWords.onReplaced("))
+        val commit = ImeSources.declaring("recentWords.onCommit(").text
+        val call = commit.substringAfter("recentWords.onCommit(").substringBefore("\n            )")
+        assertTrue("a commit's entry is not filed", call.trimEnd().endsWith("lesson?.lang,"))
+        val strip = commit.substringAfter("fun onCorrectionPicked(").substringBefore("\n    fun ")
+        assertTrue(strip.contains("recentWords.onReplaced(0, replacement, replacementLang)"))
     }
 
     @Test

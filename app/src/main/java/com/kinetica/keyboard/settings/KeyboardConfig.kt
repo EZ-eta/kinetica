@@ -66,6 +66,8 @@ data class KeyboardConfig(
     val autospace: Boolean,
     /** Capitalize the first word of a sentence. */
     val autoCapitalize: Boolean,
+    /** The English pronoun as `I`; see [Prefs.CAPITALIZE_I]. */
+    val capitalizeI: Boolean = Prefs.DEFAULT_CAPITALIZE_I,
     val autospaceDelayMs: Long,
     val autospaceTapDelayMs: Long,
     /** The tap delay, floored so one letter never spaces quicker than a whole word. */
@@ -100,10 +102,14 @@ data class KeyboardConfig(
     val nightLook: Boolean,
     val swipeLook: SwipeLook,
     val longPressMs: Long,
+    /** The long-press menu opens at the lift of a hold, never while the thumb dwells. */
+    val holdMenuOnLift: Boolean = Prefs.DEFAULT_HOLD_MENU_ON_LIFT,
     val chordArmMs: Long,
     /** The spacebar's own lead-in before a tap is a spacebar chord. */
     val spaceChordArmMs: Long,
     val retypeAvoidsRejected: Boolean,
+    /** A weight slide learns in a no-learning field; the slide is the one deliberate learn there. */
+    val privateWeightSlide: Boolean,
     val autocorrectConfidence: Float?,   // null = autocorrect off
     val language: String,
     val reinforceIncrement: Int,
@@ -148,6 +154,8 @@ data class KeyboardConfig(
     val spacebarWordSlide: Boolean,
     /** A held shift swaps the space and backspace slide steps; see [Prefs.SHIFT_SWAPS_SLIDES]. */
     val shiftSwapsSlides: Boolean,
+    /** A shift tap re-cases the word the cursor is in, or the selection; see [Prefs.SHIFT_TAP_RECASES]. */
+    val shiftTapRecases: Boolean = Prefs.DEFAULT_SHIFT_TAP_RECASES,
     /** Left 30% of the spacebar ends the word without writing a space. */
     val spacelessSpace: Boolean,
     val doubleSpacePeriod: Boolean,
@@ -155,6 +163,8 @@ data class KeyboardConfig(
     val tidySpaces: Boolean,
     /** Punctuation that takes back an automatic space, and that tidy spaces never put one before. */
     val noSpaceBefore: String,
+    /** A mark that took the keyboard's space back writes it after itself; see [Prefs.SPACE_AFTER_MARK]. */
+    val spaceAfterMark: Boolean = Prefs.DEFAULT_SPACE_AFTER_MARK,
     /** The autospace wait drawn on the suggestion bar. */
     val autospaceTimer: Boolean,
     /** The bar's word size as a multiplier, from the percentage setting. */
@@ -167,6 +177,8 @@ data class KeyboardConfig(
     val barMiddleCut: Boolean,
     /** Bold on the word space writes; the typed letters second. */
     val barSpaceBold: Boolean,
+    /** A password manager's inline pills in the bar's place (Android 11+), private fields too. */
+    val autofillPills: Boolean,
     /** A mark on each bar word for what it is to the dictionaries. */
     val barWordMarks: Boolean,
     /** Recent-word columns swap up for the word above. */
@@ -327,6 +339,7 @@ data class KeyboardConfig(
             autoCapitalize = prefs.getBoolean(
                 Prefs.AUTO_CAPITALIZE, Prefs.DEFAULT_AUTO_CAPITALIZE,
             ),
+            capitalizeI = prefs.getBoolean(Prefs.CAPITALIZE_I, Prefs.DEFAULT_CAPITALIZE_I),
             autospaceDelayMs = swipeDelay,
             // Defaults to the swipe delay, not a literal, so a user who moved the old single
             // slider and never touches the new one sees no change.
@@ -380,12 +393,16 @@ data class KeyboardConfig(
             nightLook = nightLook,
             longPressMs = prefs.getInt(Prefs.LONG_PRESS_MS, Prefs.DEFAULT_LONG_PRESS_MS)
                 .coerceIn(Prefs.LONG_PRESS_MIN_MS, Prefs.LONG_PRESS_MAX_MS).toLong(),
+            holdMenuOnLift = prefs.getBoolean(Prefs.HOLD_MENU_ON_LIFT, Prefs.DEFAULT_HOLD_MENU_ON_LIFT),
             chordArmMs = prefs.getInt(Prefs.CHORD_ARM_MS, Prefs.DEFAULT_CHORD_ARM_MS)
                 .coerceIn(0, CHORD_ARM_MAX_MS).toLong(),
             spaceChordArmMs = prefs.getInt(Prefs.SPACE_CHORD_ARM_MS, Prefs.DEFAULT_SPACE_CHORD_ARM_MS)
                 .coerceIn(0, SPACE_CHORD_ARM_MAX_MS).toLong(),
             retypeAvoidsRejected = prefs.getBoolean(
                 Prefs.RETYPE_AVOIDS_REJECTED, Prefs.DEFAULT_RETYPE_AVOIDS_REJECTED,
+            ),
+            privateWeightSlide = prefs.getBoolean(
+                Prefs.PRIVATE_WEIGHT_SLIDE, Prefs.DEFAULT_PRIVATE_WEIGHT_SLIDE,
             ),
             autocorrectConfidence = when (
                 prefs.getString(Prefs.AUTOCORRECT_LEVEL, Prefs.DEFAULT_AUTOCORRECT_LEVEL)
@@ -453,12 +470,14 @@ data class KeyboardConfig(
                 Prefs.SPACEBAR_WORD_SLIDE, Prefs.DEFAULT_SPACEBAR_WORD_SLIDE,
             ),
             shiftSwapsSlides = prefs.getBoolean(Prefs.SHIFT_SWAPS_SLIDES, Prefs.DEFAULT_SHIFT_SWAPS_SLIDES),
+            shiftTapRecases = prefs.getBoolean(Prefs.SHIFT_TAP_RECASES, Prefs.DEFAULT_SHIFT_TAP_RECASES),
 
             spacelessSpace = prefs.getBoolean(
                 Prefs.SPACELESS_SPACE, Prefs.DEFAULT_SPACELESS_SPACE,
             ),
             tidySpaces = prefs.getBoolean(Prefs.TIDY_SPACES, Prefs.DEFAULT_TIDY_SPACES),
             noSpaceBefore = parseNoSpaceBefore(prefs.getString(Prefs.NO_SPACE_BEFORE, null)),
+            spaceAfterMark = prefs.getBoolean(Prefs.SPACE_AFTER_MARK, Prefs.DEFAULT_SPACE_AFTER_MARK),
             autospaceTimer = prefs.getBoolean(Prefs.AUTOSPACE_TIMER, Prefs.DEFAULT_AUTOSPACE_TIMER),
             barTextScale = BarMetrics.textScale(prefs.getInt(sized(Prefs.BAR_TEXT_PCT), BarMetrics.TEXT_PCT_DEFAULT)),
             recentTextScale = BarMetrics.recentTextScale(
@@ -467,6 +486,7 @@ data class KeyboardConfig(
             barCompact = prefs.getBoolean(Prefs.BAR_COMPACT, Prefs.DEFAULT_BAR_COMPACT),
             barMiddleCut = prefs.getBoolean(Prefs.BAR_MIDDLE_CUT, Prefs.DEFAULT_BAR_MIDDLE_CUT),
             barSpaceBold = prefs.getBoolean(Prefs.BAR_SPACE_BOLD, Prefs.DEFAULT_BAR_SPACE_BOLD),
+            autofillPills = prefs.getBoolean(Prefs.AUTOFILL_PILLS, Prefs.DEFAULT_AUTOFILL_PILLS),
             barWordMarks = prefs.getBoolean(Prefs.BAR_WORD_MARKS, Prefs.DEFAULT_BAR_WORD_MARKS),
             chordLabels = prefs.getBoolean(Prefs.CHORD_LABELS, Prefs.DEFAULT_CHORD_LABELS),
             spaceChordWiggle = prefs.getBoolean(Prefs.SPACE_CHORD_WIGGLE, Prefs.DEFAULT_SPACE_CHORD_WIGGLE),

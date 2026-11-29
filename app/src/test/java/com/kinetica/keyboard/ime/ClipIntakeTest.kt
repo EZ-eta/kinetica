@@ -74,4 +74,12 @@ class ClipIntakeTest {
         // ClipDescription.EXTRA_IS_SENSITIVE's value, read by string so phones before 33 honour it.
         assertEquals("android.content.extra.IS_SENSITIVE", ClipIntake.EXTRA_IS_SENSITIVE)
     }
+
+    @Test
+    fun theClipboardActionOffersTheSwitchWhenOff() {
+        assertEquals(ClipIntake.Pane.REFUSED, ClipIntake.paneFor(privateMode = true, historyOn = true))
+        assertEquals(ClipIntake.Pane.REFUSED, ClipIntake.paneFor(privateMode = true, historyOn = false))
+        assertEquals(ClipIntake.Pane.OFFER, ClipIntake.paneFor(privateMode = false, historyOn = false))
+        assertEquals(ClipIntake.Pane.CLIPS, ClipIntake.paneFor(privateMode = false, historyOn = true))
+    }
 }

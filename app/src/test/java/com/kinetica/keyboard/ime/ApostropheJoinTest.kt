@@ -270,7 +270,9 @@ class ApostropheJoinTest {
         val join = punct.indexOf("if (joinApostrophe(text, key)) return")
         val eat = punct.indexOf("autospace.eatBefore(text)")
         assertTrue(punct, action in 0 until join && join < eat)
-        assertTrue(src.contains("KeyType.CHAR -> onPunctuation(key.output, key)"))
+        // A tapped key's output, an editing page key's included, goes through onPunctuation.
+        val charBranch = src.substring(src.indexOf("KeyType.CHAR -> {"))
+        assertTrue(charBranch.substring(0, charBranch.indexOf("KeyType.SPACE ->")).contains("onPunctuation(key.output, key)"))
         // Every join question carries the enabled languages' eliding switch and their elision heads.
         val ask = body(src, "internal fun joinsAtApostrophe(")
         assertTrue(ask, ask.contains("val languages = config.enabledLanguages + config.language"))
@@ -330,13 +332,116 @@ class ApostropheJoinTest {
         val src = ImeSources.declaring("private fun commitWordInternal(").text
         val fn = body(src, "private fun commitWordInternal(")
         val order = listOf(
-            "val parts = learnedParts(word, proposed?.joinAt ?: -1)",
-            "ime.composer?.commitWord(word.lowercase())",
+            "val spoken = openTailDropped(word, ime.contractionOpenInHand(word))",
+            "val parts = learnedParts(spoken, proposed?.joinAt ?: -1)",
+            "ime.composer?.commitWord(spoken.lowercase())",
             "ime.composer?.replaceLastContext(parts.map { it.lowercase() })",
             "learnOne(head, proposal?.take(head.length), textBefore, lang, seeded, headContext)",
             "lesson = learnOne(last, tailProposal, before, lang, seeded, ime.composer?.contextSnapshot())",
         ).map { step -> fn.indexOf(step).also { assertTrue("missing: $step", it >= 0) } }
         assertEquals(order.sorted(), order)
         assertTrue(fn.contains("apostrophe elision word=\$word head="))
+    }
+    // A contraction no lexicon holds yet joins at the tap; the next key decides.
+
+    private val noHeads = emptySet<String>()
+
+    @Test
+    fun aTappedWordOpensANewContraction() {
+        val en = "en" to lexicon("en")
+        // Not a live prefix anywhere, so the known join refuses them; the new contraction takes them.
+        for (w in listOf("y", "Y", "o", "rock", "hello", "rock'n")) {
+            assertTrue(w, opensContraction(w, listOf(en), latin, noHeads))
+        }
+        assertFalse(joins("y", en))
+        // Nothing in hand, a trailing apostrophe, a digit: no word to go on from.
+        for (w in listOf("", "y'", "r2", "'")) assertFalse("[$w]", opensContraction(w, listOf(en), latin, noHeads))
+    }
+
+    @Test
+    fun anEnabledElidingLanguagesHeadsStillBreak() {
+        val en = "en" to lexicon("en")
+        val it = "it" to lexicon("it")
+        val fr = "fr" to lexicon("fr")
+        val withIt = elisionHeadsFor(listOf("en", "it"))
+        for (h in listOf("l", "L", "dell", "nell", "un", "po", "com")) {
+            assertFalse(h, opensContraction(h, listOf(en, it), latin, withIt))
+        }
+        val withFr = elisionHeadsFor(listOf("en", "fr"))
+        for (h in listOf("qu", "j", "jusqu")) assertFalse(h, opensContraction(h, listOf(en, fr), latin, withFr))
+        // A word that is no head opens beside Italian: an English and Italian setup can teach `y'all`.
+        for (w in listOf("y", "o", "rock")) assertTrue(w, opensContraction(w, listOf(en, it), latin, withIt))
+        // English alone has no heads: `l` opens there (`l'altro` one word for a user with no Italian).
+        assertTrue(opensContraction("l", listOf(en), latin, elisionHeadsFor(listOf("en"))))
+        // Only eliding languages resident: none writes contractions as one word.
+        assertFalse(opensContraction("y", listOf(it, fr), latin, elisionHeadsFor(listOf("it", "fr"))))
+        // A board with no apostrophe, or a lexicon in another script, has no say.
+        assertFalse(opensContraction("y", listOf(en), Alphabet.CYRILLIC, noHeads))
+        assertFalse(opensContraction("y", listOf(en), Alphabet.UKRAINIAN, noHeads))
+    }
+
+    @Test
+    fun anOpenContractionIsOneNoLexiconGoesOnFrom() {
+        val en = "en" to lexicon("en")
+        // A list contraction's head is a word there is: the stroke after it decodes against it.
+        for (w in listOf("i'", "don'", "I'", "we'")) assertFalse(w, contractionOpen(w, listOf(en), latin))
+        for (w in listOf("y'", "y'a", "hello'", "rock'n'")) assertTrue(w, contractionOpen(w, listOf(en), latin))
+        // No apostrophe, nothing open.
+        assertFalse(contractionOpen("yall", listOf(en), latin))
+        // Italian junk rows (`e'o`) are no say: an eliding language never holds the word open.
+        val it = "it" to lexicon("it")
+        assertTrue(it.second.isLivePrefix("e'"))
+        assertTrue(contractionOpen("e'", listOf(en, it), latin))
+        // Learned past the merge floor, `y'all` is a word: `y'` is no longer open.
+        assertFalse(contractionOpen("y'", listOf("en" to lexicon("en", listOf("y'all" to 2))), latin))
+    }
+
+    @Test
+    fun anOpenApostropheNoLetterFollowedIsNotLearned() {
+        assertEquals("hello", openTailDropped("hello'", open = true))
+        assertEquals("y", openTailDropped("y'", open = true))
+        // A letter followed: the contraction is learned whole.
+        assertEquals("y'all", openTailDropped("y'all", open = true))
+        // A known head keeps its apostrophe, and learns nothing, as before.
+        assertEquals("i'", openTailDropped("i'", open = false))
+        assertEquals("'", openTailDropped("'", open = true))
+        assertTrue(learnable(openTailDropped("hello'", open = true)))
+    }
+
+    @Test
+    fun aNewContractionTappedSloppilyStaysAsTyped() {
+        // `y'all` on the plain list: nothing reads it, so no lead and no autocorrect rewrites the letters.
+        val en = lexicon("en")
+        for (s in listOf(0f, 0.25f, 0.45f)) {
+            val tokens = tapped("y'all", s)
+            assertEquals("y'all", literal(tokens))
+            val decoded = en.decode(tokens, listOf("hey"))
+            assertTrue("at $s kw: $decoded", decoded.none { !it.word.contains('\'') })
+            assertEquals("at $s kw", null, en.tapAutocorrect("y'all", decoded.firstOrNull(), 0.85f))
+        }
+        assertTrue(learnable("y'all"))
+        assertTrue(learnsOnCommit("y'all", null))
+        // The list's contractions decode as before.
+        assertEquals("i'd", en.decode(tapped("i'd", 0.25f), listOf("said")).first().word)
+    }
+
+    @Test
+    fun aStrokeAfterAnOpenApostropheStartsItsOwnWord() {
+        // No JVM reach for the service: the swipe branch ends an open tapped word before the stroke.
+        val src = ImeSources.declaring("override fun onTokenFinalized(").text
+        val swipe = src.substring(src.indexOf("is SwipeToken -> {", src.indexOf("override fun onTokenFinalized(")))
+        val order = listOf(
+            "if (comp.hasPendingWord && !comp.hasSwipeToken() && contractionOpenInHand(wordState.tentativeWord)) {",
+            "commit.finalizePendingWord()",
+            "rememberWordBeforeGesture()",
+            "comp.onToken(token)",
+        ).map { step -> swipe.indexOf(step).also { assertTrue("missing: $step", it >= 0) } }
+        assertEquals(order.sorted(), order)
+        // The join asked by tap, retract and reload takes a new contraction; a swiped word only a known one.
+        val ask = body(src, "internal fun joinsAtApostrophe(")
+        assertTrue(ask, ask.contains("joinsKnownAtApostrophe(word) || opensContractionAt(word)"))
+        val fn = body(src, "private fun joinApostrophe(")
+        assertTrue(fn, fn.contains("if (comp.hasSwipeToken()) known else joinsAtApostrophe(word)"))
+        assertTrue(fn, fn.contains("new=true"))
     }
 }

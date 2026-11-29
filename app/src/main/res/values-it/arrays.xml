@@ -67,6 +67,12 @@
         <item>Due parole</item>
         <item>Tre parole</item>
     </string-array>
+    <string-array name="dict_words_order_entries">
+        <item>Più usate</item>
+        <item>Dalla A alla Z</item>
+        <item>Aggiunte di recente</item>
+        <item>Usate di recente</item>
+    </string-array>
     <string-array name="reinforce_entries">
         <item>Piccolo (+1)</item>
         <item>Medio (+5)</item>
@@ -134,6 +140,7 @@
         <item>Français</item>
         <item>Norsk</item>
         <item>Română</item>
+        <item>Português (Brasil)</item>
         <item>Русский (sperimentale)</item>
         <item>Українська (sperimentale)</item>
         <item>עברית (sperimentale)</item>

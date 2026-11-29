@@ -30,6 +30,7 @@ import com.kinetica.keyboard.layout.KeyType
 import com.kinetica.keyboard.layout.KeyboardLayout
 import com.kinetica.keyboard.layout.LayoutMutations
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -379,6 +380,17 @@ class EdgeSwipeBindingsTest {
             shadow("mode", EdgeSwipeBinding.Direction.RIGHT))
         assertEquals(EdgeSwipeBindings.SHADOWS_ENTER_POPUP,
             shadow("enter", EdgeSwipeBinding.Direction.LEFT))
+    }
+
+    @Test
+    fun theSpacebarTakesUpAndDownOnly() {
+        // Sideways is the cursor slide, armed long before a 30dp swipe could fire.
+        assertTrue(EdgeSwipeBindings.refused("space", EdgeSwipeBinding.Direction.LEFT))
+        assertTrue(EdgeSwipeBindings.refused("space", EdgeSwipeBinding.Direction.RIGHT))
+        assertFalse(EdgeSwipeBindings.refused("space", EdgeSwipeBinding.Direction.UP))
+        assertFalse(EdgeSwipeBindings.refused("space", EdgeSwipeBinding.Direction.DOWN))
+        assertFalse(EdgeSwipeBindings.refused("backspace", EdgeSwipeBinding.Direction.LEFT))
+        assertNull(shadow("space", EdgeSwipeBinding.Direction.UP))
     }
 
     @Test

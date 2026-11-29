@@ -66,6 +66,7 @@ class MergedRankingSweepTest {
             tentative: WordCandidate?,
             literal: String,
             generation: Int,
+            literalScore: Float,
         ) = Unit
     }
 

@@ -131,6 +131,13 @@ internal fun opensOnLetters(restarting: Boolean, enabled: Boolean, onLetters: Bo
     enabled && !restarting && !onLetters
 
 /**
+ * Whether a field opening ends caps lock: the same switch as the letters page, so a new field
+ * starts as the keyboard does (#60). A restart is the same field, and keeps the lock.
+ */
+internal fun endsCapsLockOnStart(restarting: Boolean, enabled: Boolean, capsLock: Boolean): Boolean =
+    enabled && !restarting && capsLock
+
+/**
  * Whether a space typed on [board] brings the letters back: the setting on and a symbol page
  * (#53). The number pad and the editing page stay, as numbers and moves run on past a space.
  */

@@ -20,8 +20,9 @@ Features
   any order; one tap can stand for a double letter
 * Long words in one stroke or two thumbs, up to 40 letters, learned as you
   write them
-* English, Italian, Spanish, Polish, Czech, Dutch, German, French, Norwegian
-  and Romanian, plus Russian, Ukrainian, Hebrew and Arabic as experimental: 46k
+* English, Italian, Spanish, Polish, Czech, Dutch, German, French, Norwegian,
+  Romanian and Brazilian Portuguese, plus Russian, Ukrainian, Hebrew and Arabic
+  as experimental: 46k
   to 50k words per language with real corpus frequencies. Accented words are
   drawn on their base keys and restored on commit
 * Several languages at once: mix two in the suggestions, or let the keyboard
@@ -41,7 +42,7 @@ Features
   block it. Names you write with a capital keep it
 * Chords on ?123 or the spacebar, edge swipes on any key, and text expansions:
   type text, run an action, or press Ctrl and a key
-* 1 906 emoji with search in 14 languages, people and hands in the skin tone
+* 1 906 emoji with search in 15 languages, people and hands in the skin tone
   you choose
 * Voice input through a voice keyboard you install: Kinetica itself records
   nothing and has no microphone permission
@@ -54,9 +55,10 @@ Features
 * Clean links: tracking parameters out of a link, as a shortcut or on paste
 * Clipboard history, off by default: the last 20 copies, encrypted on the
   phone and never in a backup
+* Your password manager's autofill pills on the bar, Android 11 and later
 * Optional numbers row, a wider middle row, landscape split, one-handed for
   either hand, split mode, adjustable height and margins; landscape keeps its
-  own sizes
+  own sizes, unfolded phones too
 * Peck-type mode for slang and code: every tap types exactly its letter
 * Dark, light, Material You or your own colour; key borders, keys that light
   up along a swipe, a background image, and a night look of its own

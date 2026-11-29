@@ -99,6 +99,14 @@ internal fun suggestionZoneWords(candidates: List<String>, literal: String, lite
 }
 
 /**
+ * Whether a held suggestion's weight slide may learn: anywhere learning is on, and with [allowed]
+ * (the switch) in a field that only asks for no learning. Never in a password field ([privateMode]):
+ * the slide is deliberate, but the bar there offers nothing to slide.
+ */
+internal fun weightSlideLearns(teachesNothing: Boolean, privateMode: Boolean, allowed: Boolean): Boolean =
+    !teachesNothing || (allowed && !privateMode)
+
+/**
  * A bar word's mark: none for a bundled spelling ([inList], any resident list), `C` for one the
  * user learned or added ([personal]), else `+` when committing it learns it and `?` when it does
  * not (a field that keeps nothing, letters no word is made of, a blocked word).

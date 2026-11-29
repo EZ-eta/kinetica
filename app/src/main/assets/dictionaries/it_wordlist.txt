@@ -15,7 +15,7 @@ sono	2005178
 ho	1823350
 si	1772472
 ha	1662783
-ma	1650248
+ma	1650203
 lo	1507340
 cosa	1462858
 con	1440540
@@ -102,7 +102,7 @@ uno	345353
 dove	344643
 su	340528
 vero	337704
-vuoi	334286
+vuoi	334292
 noi	329379
 due	328195
 quindi	327478
@@ -255,7 +255,7 @@ tutta	117856
 preso	117634
 nulla	117293
 nostra	116902
-donna	116773
+donna	116734
 stare	116354
 basta	115835
 insieme	115108
@@ -311,7 +311,7 @@ venire	90399
 polizia	90196
 lì	89911
 avrebbe	88617
-stanno	88329
+stanno	88338
 mentre	87853
 letto	87334
 fino	87029
@@ -484,7 +484,7 @@ stia	55698
 capire	55475
 potuto	55442
 cinque	55436
-strano	55292
+strano	55293
 tue	54912
 andando	54736
 donne	54728
@@ -521,7 +521,7 @@ vista	50593
 prova	50161
 nuova	49966
 ricordo	49786
-divertente	49573
+divertente	49581
 avessi	49492
 sicura	49481
 paio	49342
@@ -594,7 +594,7 @@ cercare	41201
 pistola	41140
 potremmo	41100
 re	40945
-mandato	40926
+mandato	40909
 puttana	40856
 negli	40700
 inizio	40562
@@ -636,7 +636,7 @@ parole	37888
 lasciare	37877
 dicono	37811
 new	37800
-prossima	37689
+prossima	37691
 nostre	37687
 arrivato	37654
 paese	37633
@@ -786,7 +786,7 @@ fondo	29402
 resta	29301
 devono	29257
 prossimo	29085
-pronti	29065
+pronti	29055
 saputo	29025
 scusate	28999
 potere	28726
@@ -806,7 +806,7 @@ s	28200
 chiami	28183
 vecchia	28158
 detective	28116
-metti	28034
+metti	28027
 grado	28004
 vanno	27995
 nave	27941
@@ -814,7 +814,7 @@ iniziato	27923
 informazioni	27859
 libero	27782
 stronzo	27765
-grandi	27707
+grandi	27717
 pezzo	27684
 segreto	27664
 colpo	27658
@@ -939,7 +939,7 @@ bisogna	23987
 impossibile	23949
 cioè	64685
 studio	23860
-stessi	23846
+stessi	23853
 arma	23819
 conosce	23781
 uscita	23763
@@ -1101,7 +1101,7 @@ ballo	19776
 ascoltami	19755
 birra	19752
 ovunque	19714
-club	19702
+club	19708
 paul	19678
 arrivati	19655
 governo	19586
@@ -1219,7 +1219,7 @@ trovata	17647
 eccolo	17645
 carne	17617
 lavorato	17616
-star	17607
+star	17603
 umano	17582
 certa	17580
 miglior	17576
@@ -1325,7 +1325,7 @@ biglietto	15846
 pazza	15827
 ufficiale	15822
 vorresti	15817
-vincere	15805
+vincere	15815
 gambe	15803
 pressione	15803
 farle	15798
@@ -1407,7 +1407,7 @@ molta	14827
 saltare	14822
 correre	14808
 frega	14797
-edificio	14770
+edificio	14786
 colazione	14767
 collo	14762
 difesa	14759
@@ -1426,7 +1426,7 @@ comando	14540
 chiedi	14531
 arte	14528
 meta	14519
-discorso	14510
+discorso	14508
 nove	14467
 segnale	14463
 perfetta	14463
@@ -1483,7 +1483,7 @@ accanto	13878
 eroe	13837
 turno	13835
 piccoli	13828
-entrambe	13766
+entrambe	13781
 dovremo	13742
 potrai	13736
 londra	13697
@@ -1622,7 +1622,7 @@ piaciuto	12480
 stile	12475
 corsa	12469
 entrata	12464
-soluzione	12458
+soluzione	12462
 maria	12448
 fanculo	12403
 contratto	12393
@@ -1675,7 +1675,7 @@ ognuno	12006
 robert	12005
 debole	11999
 risultati	11993
-ridicolo	11991
+ridicolo	11992
 sii	11988
 vaffanculo	11984
 andarci	11981
@@ -1702,7 +1702,7 @@ gatto	11856
 suona	11839
 troviamo	11831
 brian	11829
-estate	11825
+estate	11827
 scomparsa	11812
 fargli	11810
 risposto	11810
@@ -1886,7 +1886,7 @@ altezza	10490
 seduta	10489
 minaccia	10484
 età	19870
-controlla	10483
+controlla	10476
 nazionale	10470
 genio	10466
 caduto	10464
@@ -2082,7 +2082,7 @@ domenica	9443
 tette	9442
 vorrà	18245
 ted	9437
-spia	9434
+spia	9436
 manda	9433
 rimani	9427
 partner	9407
@@ -2362,7 +2362,7 @@ louis	8080
 pavimento	8076
 tolto	8076
 mila	8071
-famoso	8070
+famoso	8064
 desideri	8055
 lily	8050
 traffico	8049
@@ -2579,7 +2579,7 @@ risolto	7233
 sporco	7231
 pari	7230
 passate	7230
-sentirti	7222
+sentirti	7229
 voti	7215
 passando	7212
 complimenti	7210
@@ -2598,7 +2598,7 @@ rapina	7176
 cercavo	7172
 parlava	7171
 nazione	7171
-band	7167
+band	7169
 argomento	7165
 sbagli	7164
 artista	7163
@@ -2874,7 +2874,7 @@ difficili	6383
 crediamo	6381
 jeremy	6377
 maschera	6375
-visione	6374
+visione	6372
 cominciamo	6371
 nata	6371
 jo	6369
@@ -2968,7 +2968,7 @@ disgustoso	6131
 specchio	6127
 butta	6126
 perdonami	6121
-dosso	6119
+dosso	6120
 cambiamento	6106
 svegliato	6105
 venisse	6103
@@ -3490,7 +3490,7 @@ eccitante	5006
 miseria	5006
 accadere	5005
 han	5005
-cognome	5003
+cognome	5004
 esser	5001
 corto	5001
 dacci	5001
@@ -3865,7 +3865,7 @@ spostare	4414
 imbecille	4413
 attaccare	4413
 allenamento	4413
-paghi	4412
+paghi	4411
 sodo	4410
 massima	4409
 lewis	4407
@@ -3955,7 +3955,7 @@ carrie	4309
 white	4308
 vicolo	4308
 capacità	8138
-noto	4306
+noto	4305
 patente	4301
 riuscirai	4300
 villa	4300
@@ -6937,7 +6937,7 @@ ring	2118
 occidentale	2118
 valeva	2115
 spaghetti	2115
-annullato	2113
+annullato	2114
 terremo	2112
 rivederla	2112
 north	2111

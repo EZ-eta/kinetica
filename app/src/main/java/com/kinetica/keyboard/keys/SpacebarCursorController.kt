@@ -70,8 +70,16 @@ class SpacebarCursorController(
      */
     var doubleSpacePeriod = false
 
+    /**
+     * Whether a vertical swipe on the spacebar is bound to a shortcut. With one bound, a
+     * touch that heads more up or down than sideways never arms the slide, so its drift moves no
+     * cursor before the lift fires the shortcut. Without one, any 8dp sideways arms it, as before.
+     */
+    var verticalSwipeBound = false
+
     private var lastSpaceAt = 0L
     private var startX = 0f
+    private var startY = 0f
     private var anchorX = 0f
     private var cursorMode = false
     private var inSpacelessZone = false
@@ -94,16 +102,19 @@ class SpacebarCursorController(
      * [x]. Zero width means the caller does not know it, and then no touch is ever in the zone,
      * as with an unconfigured controller.
      */
-    fun onDown(x: Float, keyLeft: Float = 0f, keyWidth: Float = 0f) {
+    fun onDown(x: Float, keyLeft: Float = 0f, keyWidth: Float = 0f, y: Float = 0f) {
         startX = x
+        startY = y
         anchorX = x
         cursorMode = false
         inSpacelessZone =
             spacelessZone && keyWidth > 0f && x < keyLeft + keyWidth * SPACELESS_FRACTION
     }
 
-    fun onMove(x: Float) {
-        if (!cursorMode && abs(x - startX) >= ENTER_SLIDE_DP * density) {
+    fun onMove(x: Float, y: Float = startY) {
+        if (!cursorMode && abs(x - startX) >= ENTER_SLIDE_DP * density &&
+            !(verticalSwipeBound && abs(y - startY) > abs(x - startX))
+        ) {
             cursorMode = true
             anchorX = x
         }

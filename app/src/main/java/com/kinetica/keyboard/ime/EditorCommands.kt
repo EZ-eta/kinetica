@@ -539,7 +539,17 @@ internal class EditorCommands(private val ime: KineticaIME) {
             entryFor(R.array.language_values, R.array.language_entries, notice.code)
         is ActionRow.Notice.Layout ->
             entryFor(R.array.layout_mode_values, R.array.layout_mode_entries, notice.mode)
+        is ActionRow.Notice.Combo -> notice.label
     }
+
+    /** Follow's lean moved to [code]: the spacebar shows the language's name, as a switch does. */
+    fun showLanguageNotice(code: String) {
+        noticeText(ActionRow.Notice.Language(code))?.let { showSpacebarNotice(it) }
+    }
+
+    /** The spacebar's line for a tap on an editing page key, decided before the key runs. */
+    fun pageKeyNoticeText(output: String): String? =
+        ActionRow.pageKeyNotice(output, shortcutState())?.let { noticeText(it) }
 
     /** The settings list's own wording for [value], so the spacebar and the chooser agree. */
     private fun entryFor(valuesRes: Int, entriesRes: Int, value: String): String {

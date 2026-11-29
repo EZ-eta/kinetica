@@ -49,6 +49,7 @@ class WordComposerTest {
             tentative: WordCandidate?,
             literal: String,
             generation: Int,
+            literalScore: Float,
         ) {
             this.candidates = candidates
             this.tentative = tentative
@@ -253,6 +254,7 @@ class WordComposerTest {
                 tentative: WordCandidate?,
                 literal: String,
                 generation: Int,
+                literalScore: Float,
             ) {
                 if (failFirst) {
                     failFirst = false

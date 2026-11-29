@@ -258,6 +258,13 @@
         <item>#795548</item>
     </string-array>
 
+    <!-- The learned-words list's orders, as PersonalWordRows.Order lists them. -->
+    <string-array name="dict_words_order_entries">
+        <item>Most used</item>
+        <item>A to Z</item>
+        <item>Newest added</item>
+        <item>Last used</item>
+    </string-array>
     <string-array name="reinforce_entries">
         <item>Small (+1)</item>
         <item>Medium (+5)</item>
@@ -389,6 +396,7 @@
         <item>Français</item>
         <item>Norsk</item>
         <item>Română</item>
+        <item>Português (Brasil)</item>
         <item>Русский (experimental)</item>
         <item>Українська (experimental)</item>
         <item>עברית (experimental)</item>
@@ -405,6 +413,7 @@
         <item>fr</item>
         <item>no</item>
         <item>ro</item>
+        <item>pt</item>
         <item>ru</item>
         <item>uk</item>
         <item>he</item>
@@ -422,6 +431,7 @@
         <item>fr</item>
         <item>no</item>
         <item>ro</item>
+        <item>pt</item>
     </string-array>
 
 

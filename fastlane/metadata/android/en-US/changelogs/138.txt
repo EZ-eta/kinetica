@@ -1,0 +1,10 @@
+Autofill: a password manager's pills in the bar (Android 11+)
+Brazilian Portuguese
+Learned words: four orders and a capitals filter
+Optional: shift tap changes a word's case; long-press menu on lift
+A spacebar swipe up or down as a shortcut
+Follow shows the language you type on the spacebar
+Unfolded phones held upright take the landscape sizes
+Space after punctuation that ends a swiped word
+English I has its own switch
+Fixed: a capital after deleting a full stop; caps lock in a new field

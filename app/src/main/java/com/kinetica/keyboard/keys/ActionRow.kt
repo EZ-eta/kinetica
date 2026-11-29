@@ -96,12 +96,16 @@ object ActionRow {
         EditorAction.CLIPS,
     )
 
-    /** What the row offers out of the box. */
+    /**
+     * What the row offers out of the box. The clipboard is there with its history off: the pane
+     * it opens offers the switch, so a user who never opened the settings finds the history.
+     */
     val DEFAULT: Set<String> = setOf(
         EditorAction.SETTINGS.name,
         EditorAction.NEXT_LANGUAGE.name,
         EditorAction.ONE_HANDED.name,
         EditorAction.TOGGLE_AUTOSPACE.name,
+        EditorAction.CLIPS.name,
     )
 
     /**
@@ -371,6 +375,18 @@ object ActionRow {
 
         /** The layout mode switched to, by preference value. */
         data class Layout(val mode: String) : Notice
+
+        /** A key combination sent, by its name: `Ctrl+Left`. */
+        data class Combo(val label: String) : Notice
+    }
+
+    /**
+     * What a key of the editing page says on the spacebar, as a chord does: an action by its
+     * notice, a key combination by its name. Text says nothing: it shows in the field.
+     */
+    fun pageKeyNotice(output: String, before: KeyboardState): Notice? {
+        EditorAction.of(output)?.let { return notice(it, before) }
+        return KeyCombo.parse(output)?.let { Notice.Combo(it.label()) }
     }
 
     /**

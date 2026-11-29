@@ -88,6 +88,11 @@ class InputContainerView(
     private val backdropDst = Rect()
     private var backdropCut: FloatArray? = null
 
+    // The bar's place holds the bar, or the autofill strip while it has pills; a panel or the
+    // emoji picker covers both, and its close gives the place back to whichever was there.
+    private var autofillStrip: View? = null
+    private var autofillHeld = false
+
     init {
         orientation = VERTICAL
         addView(
@@ -182,13 +187,58 @@ class InputContainerView(
         }
     }
 
-    /** Live resize of the suggestion strip, mirroring the keyboard's own path. */
+    /** Live resize of the suggestion strip, mirroring the keyboard's own path; the pills follow. */
     fun setBarHeight(px: Int) {
         val lp = suggestionBar.layoutParams ?: return
         if (lp.height != px) {
             lp.height = px
             suggestionBar.requestLayout()
         }
+        val strip = autofillStrip ?: return
+        if (strip.layoutParams.height != px) {
+            strip.layoutParams.height = px
+            strip.requestLayout()
+        }
+    }
+
+    /**
+     * The autofill strip takes the bar's place at the bar's height, so the window keeps its size.
+     * Under a panel or the picker it waits hidden, and their close shows it.
+     */
+    fun showAutofill(strip: View) {
+        val open = suggestionBar.visibility == VISIBLE || autofillStrip?.visibility == VISIBLE
+        if (autofillStrip !== strip) autofillStrip?.let { removeView(it) }
+        if (strip.parent == null) {
+            addView(strip, indexOfChild(suggestionBar), LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, suggestionBar.layoutParams.height))
+        }
+        autofillStrip = strip
+        autofillHeld = true
+        if (open) {
+            suggestionBar.visibility = GONE
+            strip.visibility = VISIBLE
+        } else {
+            strip.visibility = GONE
+        }
+    }
+
+    /** The pills are gone: the bar comes back, unless a panel covers the place. */
+    fun hideAutofill() {
+        autofillHeld = false
+        val strip = autofillStrip ?: return
+        if (strip.visibility == VISIBLE) {
+            strip.visibility = GONE
+            suggestionBar.visibility = VISIBLE
+        }
+    }
+
+    private fun coverBarSlot() {
+        suggestionBar.visibility = GONE
+        autofillStrip?.visibility = GONE
+    }
+
+    private fun restoreBarSlot() {
+        val strip = autofillStrip
+        if (autofillHeld && strip != null) strip.visibility = VISIBLE else suggestionBar.visibility = VISIBLE
     }
 
     /**
@@ -204,13 +254,13 @@ class InputContainerView(
             picker.layoutParams.height = h
         }
         picker.visibility = VISIBLE
-        suggestionBar.visibility = GONE
+        coverBarSlot()
         keyboardView.visibility = GONE
     }
 
     fun hideEmojiPicker(picker: View?) {
         // Only the picker's own swap is undone: under the search panel the bar stays hidden.
-        if (picker?.visibility == VISIBLE) suggestionBar.visibility = VISIBLE
+        if (picker?.visibility == VISIBLE) restoreBarSlot()
         picker?.visibility = GONE
         keyboardView.visibility = VISIBLE
     }
@@ -226,12 +276,12 @@ class InputContainerView(
             panel.layoutParams.height = heightPx
         }
         panel.visibility = VISIBLE
-        suggestionBar.visibility = GONE
+        coverBarSlot()
     }
 
     fun hideEmojiSearch(panel: View?) {
         panel?.visibility = GONE
-        suggestionBar.visibility = VISIBLE
+        restoreBarSlot()
     }
 
     /** Swaps the bar for the clipboard history, as [showEmojiSearch]: the keys stay and type. */

@@ -107,8 +107,10 @@ object DeleteSpan {
      * goes `word, ` or `"word" ` in one step.
      *
      * Letters, digits and combining marks make a piece; everything else that is not whitespace
-     * cuts one. A surrogate pair is never split: both halves are on the same side of that line.
-     * A line break is a step of its own, as in [words].
+     * cuts one, but a contraction's apostrophe: `don't` and `we're` are one word, as to the word
+     * step, while an elision stays two pieces, `dell'` and `altro`. A surrogate pair is never
+     * split: both halves are on the same side of that line. A line break is a step of its own, as
+     * in [words].
      */
     fun pieces(text: CharSequence, units: Int): Int {
         if (units <= 0) return 0
@@ -123,7 +125,7 @@ object DeleteSpan {
                 continue
             }
             while (i > 0 && isMark(text[i - 1])) i--
-            while (i > 0 && isPieceChar(text[i - 1])) i--
+            while (i > 0 && (isPieceChar(text[i - 1]) || isInnerApostrophe(text, i - 1))) i--
             var open = i
             while (open > 0 && isMark(text[open - 1])) open--
             if (open == 0 || text[open - 1].isWhitespace()) i = open
@@ -133,6 +135,22 @@ object DeleteSpan {
     }
 
     private fun isMark(c: Char): Boolean = !c.isWhitespace() && !isPieceChar(c)
+
+    /**
+     * A contraction's apostrophe: a letter before it and at most [CONTRACTION_TAIL_MAX] letters
+     * after it to the word's end. An elision is followed by a whole word, so it stays a stop.
+     */
+    private fun isInnerApostrophe(text: CharSequence, at: Int): Boolean {
+        if (text[at] != '\'' && text[at] != '\u2019') return false
+        if (at == 0 || !text[at - 1].isLetter()) return false
+        var end = at + 1
+        while (end < text.length && text[end].isLetter()) end++
+        val tail = end - at - 1
+        return tail in 1..CONTRACTION_TAIL_MAX
+    }
+
+    // The English clitics run to two letters (`'re`, `'ve`, `'ll`); `dell'altro`'s tail is a word.
+    private const val CONTRACTION_TAIL_MAX = 2
 
     private fun isPieceChar(c: Char): Boolean = c.isLetterOrDigit() || when (Character.getType(c)) {
         Character.NON_SPACING_MARK.toInt(),
@@ -169,6 +187,31 @@ object DeleteSpan {
                 continue
             }
             while (i < text.length && !text[i].isWhitespace()) i++
+        }
+        return i
+    }
+
+    /**
+     * Length of the head of [text] holding the first [units] pieces: the forward mirror of
+     * [pieces], for the spacebar's cursor slide with the punctuation stop on. A step takes the
+     * whitespace before a piece, the marks that open it, the piece and the marks after it, so
+     * moving right through `example.com/path` lands after `example.`, `com/` and `path`, the
+     * points [pieces] lands on going back. A line break is a step of its own.
+     */
+    fun piecesForward(text: CharSequence, units: Int): Int {
+        if (units <= 0) return 0
+        var i = 0
+        var n = 0
+        while (n < units && i < text.length) {
+            while (i < text.length && text[i].isWhitespace() && !isLineBreak(text[i])) i++
+            n++
+            if (i < text.length && isLineBreak(text[i])) {
+                i += if (text[i] == '\r' && i + 1 < text.length && text[i + 1] == '\n') 2 else 1
+                continue
+            }
+            while (i < text.length && isMark(text[i])) i++
+            while (i < text.length && (isPieceChar(text[i]) || isInnerApostrophe(text, i))) i++
+            while (i < text.length && isMark(text[i])) i++
         }
         return i
     }

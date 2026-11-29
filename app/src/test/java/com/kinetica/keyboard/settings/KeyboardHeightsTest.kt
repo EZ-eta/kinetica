@@ -164,4 +164,30 @@ class KeyboardHeightsTest {
         assertEquals(44f + KeyboardHeights.EMOJI_SEARCH_ROW_DP, KeyboardHeights.emojiSearchDp(44), 0f)
         assertTrue(KeyboardHeights.emojiSearchDp(44) > KeyboardHeights.barDp(44, recentWords = true))
     }
+
+    /** Every bar the slider reaches gives a pill inside the bar, 24 to 48 dp, never an inverted range. */
+    @Test
+    fun anAutofillPillFitsEveryBarTheSliderReaches() {
+        for (bar in 24..72) {
+            val dp = KeyboardHeights.autofillPillDp(bar)
+            assertTrue("bar $bar pill $dp", dp <= bar)
+            assertTrue("bar $bar pill $dp", dp >= KeyboardHeights.AUTOFILL_PILL_MIN_DP)
+            assertTrue("bar $bar pill $dp", dp <= KeyboardHeights.AUTOFILL_PILL_MAX_DP)
+        }
+        // The default bar leaves a gap above and below; the tallest is held at the touch target.
+        assertEquals(36f, KeyboardHeights.autofillPillDp(44), 0f)
+        assertEquals(24f, KeyboardHeights.autofillPillDp(24), 0f)
+        assertEquals(48f, KeyboardHeights.autofillPillDp(72), 0f)
+    }
+
+    @Test
+    fun aPillsWidthRangeNeverInverts() {
+        val phone = KeyboardHeights.autofillPillPx(44, 1080, phoneD)
+        assertEquals((48 * phoneD).toInt(), phone.minWidth)
+        assertEquals(1080 - 2 * (4 * phoneD).toInt(), phone.maxWidth)
+        assertEquals((36 * phoneD).toInt(), phone.height)
+        // A split-screen sliver narrower than one pill: the range holds at the minimum.
+        val sliver = KeyboardHeights.autofillPillPx(44, 100, phoneD)
+        assertTrue(sliver.maxWidth >= sliver.minWidth)
+    }
 }

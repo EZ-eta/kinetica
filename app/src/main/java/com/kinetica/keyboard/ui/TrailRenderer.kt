@@ -46,6 +46,7 @@ class TrailRenderer(private val density: Float) {
         var hue: Float,
         var breakBefore: Boolean,
         var kept: Boolean,
+        var dot: Boolean = false,
     )
 
     private val trails = arrayOf(ArrayDeque<TrailPoint>(), ArrayDeque<TrailPoint>())
@@ -58,6 +59,7 @@ class TrailRenderer(private val density: Float) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val hsv = FloatArray(3)
 
     // Both reused every frame: one piece is drawn at a time, so smoothing allocates nothing.
@@ -80,6 +82,18 @@ class TrailRenderer(private val density: Float) {
     fun startStream(stream: StreamId) {
         val i = stream.ordinal
         hues[i] = TrailHue.start(baseHue, stream, cycles)
+        forceNextPoint[i] = true
+    }
+
+    /**
+     * A tap on [stream], drawn as a dot where the thumb went down. A run of its own: no line
+     * joins it to a swipe before or after, and it fades or is kept as the trail is.
+     */
+    fun addDot(stream: StreamId, x: Float, y: Float, t: Long) {
+        val i = stream.ordinal
+        forceNextPoint[i] = true
+        addPoint(stream, x, y, t)
+        trails[i].last().dot = true
         forceNextPoint[i] = true
     }
 
@@ -110,6 +124,7 @@ class TrailRenderer(private val density: Float) {
                 it.hue = hue
                 it.breakBefore = breakBefore
                 it.kept = keeps
+                it.dot = false
             }
         }
         trail.addLast(point)
@@ -164,18 +179,21 @@ class TrailRenderer(private val density: Float) {
 
     fun draw(canvas: Canvas, now: Long) {
         for (trail in trails) {
-            if (trail.size < 2) continue
-            for (i in 1 until trail.size) {
+            for (i in trail.indices) {
                 val p = trail[i]
+                if (p.dot) {
+                    val f = TrailLife.strength(p.kept, p.t, now)
+                    if (f <= 0f) continue
+                    dotPaint.color = colorOf(p.hue, f)
+                    canvas.drawCircle(p.x, p.y, widthOf(f) * DOT_RADIUS_PER_WIDTH, dotPaint)
+                    continue
+                }
+                if (i == 0 || p.breakBefore) continue
                 val a = trail[i - 1]
-                if (p.breakBefore) continue
                 val f = TrailLife.strength(p.kept, p.t, now)
                 if (f <= 0f) continue
-                hsv[0] = p.hue
-                hsv[1] = saturation
-                hsv[2] = value
-                paint.color = Color.HSVToColor((200 * f).toInt(), hsv)
-                paint.strokeWidth = (3f + 7f * f) * density
+                paint.color = colorOf(p.hue, f)
+                paint.strokeWidth = widthOf(f)
                 // A run ends at a break as well as at the finger, so a lift stays a gap, not a
                 // curve across the keyboard.
                 val next = trail.getOrNull(i + 1)?.takeIf { !it.breakBefore }
@@ -194,8 +212,20 @@ class TrailRenderer(private val density: Float) {
         }
     }
 
+    private fun colorOf(hue: Float, f: Float): Int {
+        hsv[0] = hue
+        hsv[1] = saturation
+        hsv[2] = value
+        return Color.HSVToColor((200 * f).toInt(), hsv)
+    }
+
+    private fun widthOf(f: Float): Float = (3f + 7f * f) * density
+
     private companion object {
         const val MIN_SAMPLE_INTERVAL_MS = 8L
+
+        // A dot a little wider than the line at the same age, so a tap reads as a mark of its own.
+        const val DOT_RADIUS_PER_WIDTH = 0.6f
         const val MAX_POOLED_POINTS = 128
     }
 }

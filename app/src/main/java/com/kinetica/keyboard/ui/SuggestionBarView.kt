@@ -36,6 +36,7 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
+import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.KineticaConstants
 import com.kinetica.keyboard.keys.ActionRow
 
@@ -994,23 +995,39 @@ class SuggestionBarView @JvmOverloads constructor(
                     recycleTracker()
                     return true
                 }
+                // A vertical swipe on a column brings a neighbour into place, down for the word
+                // above and up for the word below, or the other way round by setting. Its own
+                // travel decides it, wherever it lifts: on the vc130 gate a column's lifts came
+                // 122-300 px from the down point, on a 137 px bar, and 45 of 47 were refused.
+                val dx = ev.x - downX
+                val dy = ev.y - downY
+                if (downZone == ZONE_RECENT && recentDownCell >= 0 &&
+                    BarAdjust.recentSwap(dx, dy, RECENT_SWIPE_DP * density)
+                ) {
+                    val col = recent.getOrNull(recentDownCell / RECENT_ROWS)
+                    val word = if (BarAdjust.swapTakesAbove(dy, recentSwipeReversed)) col?.above else col?.below
+                    if (col != null && word != null) {
+                        DecodeTrace.log { "  bar swipe dx=${dx.toInt()} dy=${dy.toInt()} h=$height" }
+                        listener?.onRecentPicked(col.back, word)
+                        performClick()
+                    }
+                    downZone = -1
+                    recycleTracker()
+                    return true
+                }
+                // Past the slide, the paging and the swap, which are the bar's own travel: any
+                // other lift off the bar is a stroke that started on its edge, and picks nothing.
+                if (!BarAdjust.liftInBar(ev.x, ev.y, width, height)) {
+                    if (downZone != -1) DecodeTrace.log { "  bar refused zone=$downZone dx=${dx.toInt()} dy=${dy.toInt()} h=$height" }
+                    downZone = -1
+                    recycleTracker()
+                    return true
+                }
                 velocityTracker?.addMovement(ev)
                 val zone = zoneAt(ev.x)
                 if (downZone == ZONE_RECENT) {
                     val cell = recentCellAt(ev.x, ev.y)
-                    val dy = ev.y - downY
-                    // A vertical swipe on a column brings a neighbour into place, down for the
-                    // word above and up for the word below, or the other way round by setting.
-                    val swipe = recentDownCell >= 0 &&
-                        BarAdjust.recentSwap(ev.x - downX, dy, RECENT_SWIPE_DP * density)
-                    if (swipe) {
-                        val col = recent.getOrNull(recentDownCell / RECENT_ROWS)
-                        val word = if (BarAdjust.swapTakesAbove(dy, recentSwipeReversed)) col?.above else col?.below
-                        if (col != null && word != null) {
-                            listener?.onRecentPicked(col.back, word)
-                            performClick()
-                        }
-                    } else if (zone == ZONE_RECENT && cell == recentDownCell) {
+                    if (zone == ZONE_RECENT && cell == recentDownCell) {
                         val col = recent.getOrNull(cell / RECENT_ROWS)
                         val word = when (cell % RECENT_ROWS) {
                             0 -> col?.above

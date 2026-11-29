@@ -33,28 +33,38 @@ import com.kinetica.keyboard.engine.WordPredictor
  */
 class RecentWords(private val max: Int) {
 
-    /** A commit as written, and the candidates it beat, best first, never itself. */
-    class Entry(val word: String, val alternatives: List<String>, val languages: Map<String, String>)
+    /**
+     * A commit as written, and the candidates it beat, best first, never itself. [filed] is the
+     * language its word was learned in, null when nothing was: a swap takes the count back there,
+     * since a shared word can be filed away from the list the decode drew it from.
+     */
+    class Entry(
+        val word: String,
+        val alternatives: List<String>,
+        val languages: Map<String, String>,
+        val filed: String?,
+    )
 
     private val entries = ArrayDeque<Entry>()
 
     /** Oldest first. */
     fun entries(): List<Entry> = entries.toList()
 
-    fun onCommit(word: String, alternatives: List<String>, languages: Map<String, String>) {
-        entries.addLast(Entry(word, distinctOthers(word, alternatives), languages))
+    fun onCommit(word: String, alternatives: List<String>, languages: Map<String, String>, filed: String?) {
+        entries.addLast(Entry(word, distinctOthers(word, alternatives), languages, filed))
         while (entries.size > max) entries.removeFirst()
     }
 
     /**
-     * The word [back] commits before the newest (0 is the newest) now reads [word]. The word it
-     * replaced leads the alternatives, so one more tap puts it back.
+     * The word [back] commits before the newest (0 is the newest) now reads [word], learned in
+     * [filed]. The word it replaced leads the alternatives, so one more tap puts it back, and that
+     * swap takes [word] back from [filed].
      */
-    fun onReplaced(back: Int, word: String) {
+    fun onReplaced(back: Int, word: String, filed: String?) {
         val i = entries.size - 1 - back
         if (i !in entries.indices) return
         val e = entries[i]
-        entries[i] = Entry(word, distinctOthers(word, listOf(e.word) + e.alternatives), e.languages)
+        entries[i] = Entry(word, distinctOthers(word, listOf(e.word) + e.alternatives), e.languages, filed)
     }
 
     /** The language [word] was decoded in, newest entry first, or null when no entry names it. */
@@ -146,6 +156,13 @@ internal data class PairMove(val prev: String, val word: String, val delta: Int)
  */
 internal fun pairMoveLanguage(move: PairMove, oldLang: String, newLang: String): String =
     if (move.delta < 0) oldLang else newLang
+
+/**
+ * The language a swap takes [entry]'s word back from, its pairs too: where its commit or the last
+ * swap filed it, else where the decode drew it, else [default].
+ */
+internal fun swapTakeBackLanguage(entry: RecentWords.Entry, default: String): String =
+    entry.filed ?: entry.languages[entry.word.lowercase()] ?: default
 
 /** One stored spelling of a learned pair and its count. */
 internal data class StoredPair(val prev: String, val next: String, val count: Int)

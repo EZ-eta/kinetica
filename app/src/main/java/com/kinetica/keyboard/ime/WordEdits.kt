@@ -207,6 +207,25 @@ internal class WordEdits(private val ime: KineticaIME) {
     }
 
     /**
+     * A shift tap under its switch: the selection, or the word the cursor is parked inside, to its
+     * next case ([WordCase.nextOnTap]). True when it acted, so the tap sets no shift. Anywhere
+     * else, the word in hand included, the tap is shift's as before.
+     */
+    fun recaseOnShiftTap(): Boolean {
+        if (ime.selectionLength() != 0) {
+            val text = ime.ich.selectedText()?.toString()
+            if (!text.isNullOrEmpty()) return recaseSelection(WordCase.nextOnTap(text))
+        }
+        if (ime.wordState.tentativeLength != 0) return false
+        val read = KineticaConstants.MAX_WORD_LEN + 1
+        val before = ime.ich.textBeforeCursor(read) ?: return false
+        val after = ime.ich.textAfterCursor(read) ?: return false
+        if (!cursorInsideWord(before, after)) return false
+        val word = wordAroundCursor(before, after, KineticaConstants.MAX_WORD_LEN) ?: return false
+        return recaseAroundCursor(WordCase.nextOnTap(word.head + word.tail))
+    }
+
+    /**
      * Re-cases the selected text and leaves it selected. True when a selection was there
      * to act on, changed or not.
      */

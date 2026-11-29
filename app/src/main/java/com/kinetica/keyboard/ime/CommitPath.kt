@@ -87,7 +87,9 @@ internal class CommitPath(private val ime: KineticaIME) {
             )
         ) {
             val target = if (threshold != null) {
-                p.tapAutocorrect(ime.wordState.lastLiteral, ime.wordState.lastTentative, threshold)
+                p.tapAutocorrect(
+                    ime.wordState.lastLiteral, ime.wordState.lastTentative, threshold, ime.wordState.lastLiteralScore,
+                )
             } else {
                 null
             }
@@ -122,7 +124,7 @@ internal class CommitPath(private val ime: KineticaIME) {
         val cased = if (ime.wordState.caseChosen || !rewrites) {
             finalWord
         } else {
-            AutoCapitalization.forWord(finalWord, ime.config.language, ime.languageOf(finalWord))
+            AutoCapitalization.forWord(finalWord, ime.config.language, ime.languageOf(finalWord), ime.config.capitalizeI)
         }
         if (cased != finalWord) {
             ime.replaceTentative(cased)
@@ -165,8 +167,10 @@ internal class CommitPath(private val ime: KineticaIME) {
         // text before the word (the editor holds the word, so it is cut off the read).
         val proposed = ime.wordState.lastCandidates.firstOrNull { it.word.equals(word, ignoreCase = true) }
         val proposal = proposed?.word
-        // An elision the decode joined over the apostrophe key is learned as its two words.
-        val parts = learnedParts(word, proposed?.joinAt ?: -1)
+        // A new contraction no letter followed (`hello'`, a closing quote) is its letters alone, as the
+        // break before it gave. An elision the decode joined over the apostrophe key is its two words.
+        val spoken = openTailDropped(word, ime.contractionOpenInHand(word))
+        val parts = learnedParts(spoken, proposed?.joinAt ?: -1)
         val textBefore = if (ime.editorState.addressField || ime.editorState.teachesNothing) {
             null
         } else {
@@ -175,7 +179,7 @@ internal class CommitPath(private val ime: KineticaIME) {
         }
         // Read before the commit clears the buffer: a reloaded word does not lead Follow's filing.
         val seeded = ime.composer?.bufferSeeded == true
-        ime.composer?.commitWord(word.lowercase())
+        ime.composer?.commitWord(spoken.lowercase())
         // The head's pair is read before the context holds the two words.
         val headContext = if (parts.size == 2) ime.composer?.contextSnapshot()?.dropLast(1)?.plus(parts[0].lowercase()) else null
         if (parts.size == 2) {
@@ -228,7 +232,12 @@ internal class CommitPath(private val ime: KineticaIME) {
         // autocorrect, which the recent column replaces when it is on.
         if (word.isNotEmpty()) {
             val alts = options.drop(1).let { o -> if (typed == null) o else listOf(typed) + (o - typed) }
-            ime.barContents.recentWords.onCommit(word, alts, ime.wordState.correctionLanguages + (typed?.let { mapOf(it.lowercase() to lang) } ?: emptyMap()))
+            ime.barContents.recentWords.onCommit(
+                word,
+                alts,
+                ime.wordState.correctionLanguages + (typed?.let { mapOf(it.lowercase() to lang) } ?: emptyMap()),
+                lesson?.lang,
+            )
         }
         ime.backspace.target = null
         ime.barContents.besideShown = false
@@ -403,7 +412,8 @@ internal class CommitPath(private val ime: KineticaIME) {
         ime.ich.replaceBeforeCursor(span, replacement + tail)
         ime.expectAfter(span, replacement.length + tail.length, rewritesWord = true)
         ime.lastCommit.onReplaced(replacement)
-        ime.barContents.recentWords.onReplaced(0, replacement)
+        val replacementLang = ime.filedLanguage(replacement, ime.languageOf(replacement))
+        ime.barContents.recentWords.onReplaced(0, replacement, replacementLang)
         // Same transfer the unigram counts get below: the pair the wrong commit recorded
         // is taken back and the corrected one recorded in its place.
         val prevForPair = ime.composer?.contextSnapshot()?.getOrNull(
@@ -412,7 +422,6 @@ internal class CommitPath(private val ime: KineticaIME) {
         ime.learner.unlearnLastPair()
         ime.forgetCommitMarks()
         ime.composer?.replaceLastCommit(replacement.lowercase())
-        val replacementLang = ime.filedLanguage(replacement, ime.languageOf(replacement))
         if (prevForPair != null) {
             ime.learner.learnPair(listOf(prevForPair, replacement.lowercase()), replacement, replacementLang)
         }
@@ -479,7 +488,14 @@ internal class CommitPath(private val ime: KineticaIME) {
         ime.momentum.observe(scores)
         val weights = ime.momentum.weightsFor(ime.residentLanguages())
         ime.composer?.languageWeights = weights
-        DecodeTrace.log { "  momentum word=$word front=${ime.momentum.front(ime.residentLanguages())} w=${weights.entries.joinToString(",") { "${it.key}:${"%.2f".format(it.value)}" }}" }
+        val front = ime.momentum.front(ime.residentLanguages())
+        // Under Follow the spacebar names the language the typing leans to, and flashes it on a change.
+        val flash = ime.followCue.onFront(front, ime.config.language)
+        if (flash != null) {
+            ime.views.refreshSpacebarLabel()
+            ime.commands.showLanguageNotice(flash)
+        }
+        DecodeTrace.log { "  momentum word=$word front=$front shown=${ime.followCue.label(ime.config.language)} w=${weights.entries.joinToString(",") { "${it.key}:${"%.2f".format(it.value)}" }}" }
     }
 
     companion object {

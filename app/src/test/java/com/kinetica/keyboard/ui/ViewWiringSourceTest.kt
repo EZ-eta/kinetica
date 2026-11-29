@@ -30,6 +30,8 @@ import com.kinetica.keyboard.settings.SettingsSynonyms
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -312,7 +314,7 @@ class ViewWiringSourceTest {
     fun theEmojiSearchHidesTheBarNotTheKeys() {
         val show = body(source("ui/InputContainerView.kt"), "fun showEmojiSearch(")
         assertTrue("the panel goes where the bar is", show.contains("indexOfChild(suggestionBar)"))
-        assertTrue("the bar steps aside", show.contains("suggestionBar.visibility = GONE"))
+        assertTrue("the bar steps aside", show.contains("coverBarSlot()"))
         assertTrue("the keys must stay", !show.contains("keyboardView.visibility"))
     }
 
@@ -320,10 +322,10 @@ class ViewWiringSourceTest {
     @Test
     fun theEmojiPaneCoversTheBar() {
         val show = body(source("ui/InputContainerView.kt"), "fun showEmojiPicker(")
-        assertTrue("the bar stays over the pane", show.contains("suggestionBar.visibility = GONE"))
+        assertTrue("the bar stays over the pane", show.contains("coverBarSlot()"))
         assertTrue("the pane is the keys' height only", show.contains("keyboardView.layoutParams.height + maxOf(topPx"))
         val hide = body(source("ui/InputContainerView.kt"), "fun hideEmojiPicker(")
-        assertTrue("the bar comes back over the search panel", hide.contains("if (picker?.visibility == VISIBLE) suggestionBar.visibility = VISIBLE"))
+        assertTrue("the bar comes back over the search panel", hide.contains("if (picker?.visibility == VISIBLE) restoreBarSlot()"))
         val open = body(source("ime/KeyboardViews.kt"), "fun openEmojiPicker(")
         assertTrue(open.contains("showEmojiPicker(picker, dpToPx(KeyboardHeights.emojiSearchDp("))
     }
@@ -435,5 +437,153 @@ class ViewWiringSourceTest {
         assertTrue("chord labels draw symbols only", chords.contains("val action = ActionRow.actionForGlyph(s)"))
         val key = body(kv, "private fun drawKey(")
         assertTrue("an action key draws its symbol only", key.contains("val keyAction = EditorAction.of(key.output)"))
+    }
+
+    /**
+     * A bar lift off the bar picks nothing: a word stroke started on the bar's edge swapped or
+     * corrected the word before. The check sits after the slide, the paging and a column's
+     * swap, which are the bar's own travel, and before every other pick.
+     */
+    @Test
+    fun aBarLiftOffTheBarPicksNothing() {
+        val up = barLift()
+        val check = up.indexOf("if (!BarAdjust.liftInBar(ev.x, ev.y, width, height))")
+        assertTrue("ACTION_UP never asks liftInBar", check > 0)
+        assertTrue("the slide is checked first", up.indexOf("if (adjustArmed && BarAdjust.appliesOnLift(") in 0 until check)
+        for (pick in listOf("onRetype()", "onBarAction(", "onCorrectionPicked(", "onSuggestionPicked(", "onShortcutsButton()")) {
+            val at = up.indexOf("listener?.$pick")
+            assertTrue("$pick not on the lift", at > 0)
+            assertTrue("$pick runs before liftInBar", at > check)
+        }
+        val tap = up.lastIndexOf("listener?.onRecentPicked(")
+        assertTrue("a recent cell's tap runs before liftInBar", tap > check)
+        val refusal = up.substring(check, up.indexOf("velocityTracker?.addMovement(ev)", check))
+        assertTrue("a refused lift returns", refusal.contains("return true"))
+    }
+
+    /**
+     * A column's swap is decided by its own vertical travel, wherever it lifts: at the vc130 gate
+     * the guard above refused 45 of 47 column lifts, each past the 137 px bar.
+     */
+    @Test
+    fun aColumnSwapLandsWhereverItLifts() {
+        val up = barLift()
+        val check = up.indexOf("if (!BarAdjust.liftInBar(ev.x, ev.y, width, height))")
+        val swap = up.indexOf("BarAdjust.recentSwap(dx, dy, RECENT_SWIPE_DP * density)")
+        assertTrue("the swap is not decided before liftInBar", swap in 0 until check)
+        val swapPick = up.indexOf("listener?.onRecentPicked(", swap)
+        assertTrue("the swap picks nothing before liftInBar", swapPick in swap until check)
+        assertFalse("the swap asks where it lifted", up.substring(0, swapPick).contains("liftInBar"))
+        assertTrue("the swap branch does not end before liftInBar", up.indexOf("return true", swapPick) < check)
+        assertTrue("the swap reaches beyond a recent column",
+            up.substring(0, swap).contains("downZone == ZONE_RECENT && recentDownCell >= 0"))
+    }
+
+    private fun barLift(): String {
+        val touch = body(source("ui/SuggestionBarView.kt"), "override fun onTouchEvent(")
+        return touch.substring(touch.indexOf("MotionEvent.ACTION_UP ->"), touch.indexOf("MotionEvent.ACTION_CANCEL ->"))
+    }
+
+    /**
+     * The trail starts where the thumb went down: samples before the engine calls the touch a
+     * swipe are held and laid first once it is one. A tap leaves a dot at its down point.
+     */
+    @Test
+    fun theTrailStartsAtTouchDownAndTapsLeaveADot() {
+        val view = source("ui/KeyboardView.kt")
+        val add = body(view, "private fun addTrailPoint(")
+        val notYet = add.indexOf("if (!e.isSwipeCommitted(pid)) {")
+        assertTrue("a sample before the swipe is dropped", notYet > 0 && add.indexOf("trailLeadIn.hold(pid, x, y, t)", notYet) > notYet)
+        val drain = add.indexOf("trailLeadIn.drain(pid)")
+        assertTrue("the held samples are never laid", drain > notYet)
+        assertTrue("the held samples are laid after the new one", drain < add.lastIndexOf("trailRenderer.addPoint(stream, x, y, t)"))
+        val down = body(view, "private fun handleDown(")
+        assertTrue("the down point is not held", down.contains("trailRenderer.startStream(stream)\n                    trailLeadIn.begin(pid, x, y, t)"))
+        val up = body(view, "private fun handleUp(")
+        assertTrue("the lift lays no dot", up.contains("trailAtLift(engine?.onPointerUp(pid, x, y, t), pid, x, y, t)"))
+        val lift = body(view, "private fun trailAtLift(")
+        assertTrue("a tap lays no dot", lift.contains("is TapToken -> trailRenderer.addDot(token.streamId, downXByPointer[pid], downYByPointer[pid], t)"))
+    }
+
+    /** An editing page key names what it did on the spacebar; a held key's repeat says nothing. */
+    @Test
+    fun anEditingPageKeySaysWhatItDidButNotOnARepeat() {
+        val view = source("ui/KeyboardView.kt")
+        assertTrue(view.contains("repeatKey?.let { listener?.onKeyTap(it, repeat = true) }"))
+        val ime = source("ime/KineticaIME.kt")
+        val tap = body(ime, "override fun onKeyTap(key: Key, repeat: Boolean)")
+        val decide = tap.indexOf("if (!repeat && keyboardView?.shownBoard == EditPage.NAME) {")
+        val run = tap.indexOf("onPunctuation(key.output, key)")
+        assertTrue("no notice for a page key", decide > 0 && tap.indexOf("commands.pageKeyNoticeText(key.output)", decide) > decide)
+        assertTrue("the notice is decided after the key ran", decide < run)
+        assertTrue("the notice is never shown", tap.indexOf("notice?.let { commands.showSpacebarNotice(it) }", run) > run)
+    }
+
+    /**
+     * With the switch on, the hold timer arms the menu and the lift opens it, before the lift runs
+     * as a tap; the menu stays inside the view, where the tap that picks can reach it.
+     */
+    @Test
+    fun theLongPressMenuOpensOnLiftUnderItsSwitch() {
+        val view = source("ui/KeyboardView.kt")
+        val fired = body(view, "private fun onHoldTimerFired(")
+        val arm = fired.indexOf("if (holdMenuOnLift) {")
+        assertTrue("the timer never arms", arm > 0 && fired.indexOf("liftMenu.arm(", arm) > arm)
+        assertTrue("the armed hold opens at once", fired.indexOf("return", arm) < fired.indexOf("openHoldMenu(pid, keyIdx)"))
+        val up = body(view, "private fun handleUp(")
+        val take = up.indexOf("liftMenu.takeAtLift(pid)")
+        assertTrue("the lift never opens it", take > 0 && take < up.indexOf("when (routeByPointer[pid]) {"))
+        val opened = body(view, "private fun openAtLift(")
+        assertTrue(opened.contains("routeByPointer[pid] = ROUTE_NONE"))
+        assertTrue(opened.contains("stickyPopup = true"))
+        val down = body(view, "private fun handleDown(")
+        assertTrue("a tap never reaches the open menu", down.contains("if (stickyPopup && takeStickyTouch(pid, x, y)) return"))
+        val move = body(view, "private fun handleMove(")
+        assertTrue("a slide never disarms", move.contains("liftMenu.onMove(pid, x, y, holdSlopPx)"))
+        assertEquals(2, Regex("""!holdMenuOnLift &&""").findAll(view).count())
+        assertTrue(source("ime/KeyboardViews.kt").contains("kv.holdMenuOnLift = ime.config.holdMenuOnLift"))
+    }
+
+    /**
+     * The bar's place: a panel or the picker covers the bar and the autofill strip alike, and its
+     * close gives the place back to whichever held it. A close that set the bar visible put the
+     * bar over pills the manager still offered.
+     */
+    @Test
+    fun aPanelCoversTheAutofillStripAndItsCloseRestoresIt() {
+        val src = source("ui/InputContainerView.kt")
+        for (show in listOf("fun showEmojiPicker(", "fun showEmojiSearch(")) {
+            assertTrue(show, body(src, show).contains("coverBarSlot()"))
+        }
+        for (hide in listOf("fun hideEmojiPicker(", "fun hideEmojiSearch(")) {
+            assertTrue(hide, body(src, hide).contains("restoreBarSlot()"))
+            assertTrue(hide, !body(src, hide).contains("suggestionBar.visibility = VISIBLE"))
+        }
+        assertTrue(src.contains("fun showClipPane(pane: View, heightPx: Int) = showEmojiSearch(pane, heightPx)"))
+        assertTrue(src.contains("fun hideClipPane(pane: View?) = hideEmojiSearch(pane)"))
+        val cover = body(src, "private fun coverBarSlot(")
+        assertTrue(cover.contains("suggestionBar.visibility = GONE"))
+        assertTrue(cover.contains("autofillStrip?.visibility = GONE"))
+        val restore = body(src, "private fun restoreBarSlot(")
+        assertTrue(restore.contains("if (autofillHeld && strip != null) strip.visibility = VISIBLE else suggestionBar.visibility = VISIBLE"))
+        // Shown only on an open place: under a panel the strip waits for the panel's close.
+        val show = body(src, "fun showAutofill(")
+        assertTrue(show.contains("if (open) {"))
+        assertTrue(show.contains("autofillHeld = true"))
+        assertTrue(body(src, "fun hideAutofill(").contains("autofillHeld = false"))
+    }
+
+    @Test
+    fun aBoundSpacebarSwipeFiresInsteadOfTheSpace() {
+        // The spacebar's lift reads the edge swipe before the space, and only when it slid
+        // no cursor; the binding set tells the controller whether to hold the slide back.
+        val src = source("ui/KeyboardView.kt")
+        val up = body(src, "private fun handleUp(")
+        assertTrue(up.contains("} else if (shortcut != null && !spaceController.sliding) {\n" +
+            "                    // A bound swipe up or down on the spacebar: no space"))
+        assertTrue(up.contains("spaceController.consume()\n                    listener?.onEdgeSwipe(shortcut)"))
+        assertTrue(src.contains("spaceController.verticalSwipeBound =\n" +
+            "                value.outputFor(\"space\", EdgeSwipeBinding.Direction.UP) != null ||"))
+        assertTrue(src.contains("spaceController.onMove(x, y)"))
     }
 }

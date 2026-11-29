@@ -130,8 +130,9 @@ class GestureEngine(private val listener: Listener) {
         stream.addPoint(xPx, yPx, t)
     }
 
-    fun onPointerUp(pointerId: Int, xPx: Float, yPx: Float, t: Long) {
-        val stream = streamFor(pointerId) ?: return
+    /** Finishes the pointer's stream; the token it gave, or null when the pointer was not tracked. */
+    fun onPointerUp(pointerId: Int, xPx: Float, yPx: Float, t: Long): InputToken? {
+        val stream = streamFor(pointerId) ?: return null
         stream.addPoint(xPx, yPx, t)
         val g = geometry
         val other = streams[1 - slotByPointer[pointerId]]
@@ -141,6 +142,7 @@ class GestureEngine(private val listener: Listener) {
         release(pointerId)
         listener.onTokenFinalized(token)
         if (activeCount() == 0) listener.onAllPointersUp()
+        return token
     }
 
     // The decode trace says which keys a stroke crossed, not where it went. A replay drawn

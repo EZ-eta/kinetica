@@ -23,7 +23,7 @@
 
 """Generate Kinetica dictionary assets.
 
-Produces, per language (--lang en|it|es|pl|cs|nl|de|fr|no|ro|ru|he|ar|uk, default en):
+Produces, per language (--lang en|it|es|pl|cs|nl|de|fr|no|ro|pt|ru|he|ar|uk, default en):
   app/src/main/assets/dictionaries/<lang>_wordlist.txt   (word TAB freq)
   app/src/main/assets/dictionaries/<lang>_bigrams.txt    (w1 TAB w2 TAB freq)
 
@@ -70,6 +70,9 @@ WORDLIST_URL_TMPL = (
 )
 # Ukrainian is read from the full list: the 50k one is a third Russian once cleaned,
 # which leaves too few words (see clean_ukrainian).
+# A language whose FrequencyWords folder is a regional one: pt is the Brazilian list
+# (pt_br); the plain pt folder is European Portuguese.
+FREQUENCYWORDS_DIR = {"pt": "pt_br"}
 WORDLIST_FULL_URL_TMPL = (
     "https://raw.githubusercontent.com/hermitdave/FrequencyWords/"
     "master/content/2018/{lang}/{lang}_full.txt"
@@ -113,6 +116,10 @@ WORD_RE = {
     # native apostrophe use, but the shared shape keeps loan contractions
     # loadable.
     "ro": re.compile(r"^[a-zăâîșț]+(?:'[a-zăâîșț]+)*$"),
+    # Brazilian Portuguese: acute, circumflex, grave and tilde vowels, cedilla c, and
+    # the diaeresis u of older spellings (lingüiça). Hyphenated clitic forms (disse-lhe,
+    # fazê-lo) are left out, as the other lists leave theirs.
+    "pt": re.compile(r"^[a-záâãàçéêíóôõúü]+(?:'[a-záâãàçéêíóôõúü]+)*$"),
     # Russian: the 33 letters, ё included (it folds onto е at load). No apostrophe;
     # hyphenated forms (кто-то) are left out, as the Latin lists leave theirs.
     "ru": re.compile(r"^[а-яё]+$"),
@@ -156,6 +163,8 @@ TATOEBA_LANG_CODE = {
     # Czech, so Norwegian ships a bigram table roughly a tenth the usual size.
     "no": "nob",
     "ro": "ron",
+    # Tatoeba has one Portuguese, Brazilian and European sentences together.
+    "pt": "por",
     "ru": "rus", "he": "heb", "ar": "ara", "uk": "ukr",
 }
 
@@ -731,7 +740,7 @@ def check_ukrainian_controls(rows: list[tuple[str, int]]) -> list[str]:
 # the accented word's trie node they are offered, and can lead. Subtitle counts cannot
 # tell them from real pairs (`ze`/`że`, `e`/`è`), so written use decides: Tatoeba's
 # sentences for the language, counted by exact spelling. Folding mirrors AccentFolder.
-DIACRITIC_LANGS = ("it", "pl", "es", "cs", "fr", "de", "nl", "no", "ro")
+DIACRITIC_LANGS = ("it", "pl", "es", "cs", "fr", "de", "nl", "no", "ro", "pt")
 _FOLD = str.maketrans({
     ch: base
     for chars, base in (
@@ -779,6 +788,7 @@ DIACRITIC_CONTROL_KEEP = {
     # pana (the feather) beside până (until) and pană (feather), sa (his/her)
     # beside să, and asta (this, colloquial) beside ăsta.
     "ro": ("casa", "fata", "masa", "seara", "par", "var", "tine", "pana", "sa", "asta"),
+    "pt": ("e", "da", "esta", "por", "pais", "sabia", "secretaria"),
 }
 DIACRITIC_CONTROL_DROP = {
     "it": ("perche", "piu", "gia", "cosi", "puo", "cioe", "percio", "tornero"),
@@ -790,6 +800,7 @@ DIACRITIC_CONTROL_DROP = {
     "nl": ("ideeen", "italie"),
     "no": ("pa", "ma", "na", "fa", "ogsa", "forste"),
     "ro": ("si", "in", "maine", "fara", "cand", "atat", "sti", "baiat", "masina", "asa"),
+    "pt": ("voce", "nao", "entao", "tambem", "ate", "ja", "sao", "mae"),
 }
 
 
@@ -1124,7 +1135,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--lang",
-        choices=("en", "it", "es", "pl", "cs", "nl", "de", "fr", "no", "ro", "ru", "he", "ar", "uk"),
+        choices=("en", "it", "es", "pl", "cs", "nl", "de", "fr", "no", "ro", "pt", "ru", "he", "ar", "uk"),
         default="en",
     )
     parser.add_argument(
@@ -1213,7 +1224,7 @@ def main() -> int:
             raw_unigrams = (
                 args.wordlist_file.read_text(encoding="utf-8")
                 if args.wordlist_file
-                else fetch(WORDLIST_URL_TMPL.format(lang=lang))
+                else fetch(WORDLIST_URL_TMPL.format(lang=FREQUENCYWORDS_DIR.get(lang, lang)))
             )
             unigrams = parse_unigrams(raw_unigrams, word_re, lang)
         if len(unigrams) < MIN_WORDS:

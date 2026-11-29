@@ -17,6 +17,7 @@
     <string name="subtype_fr_fr" translatable="false">Français</string>
     <string name="subtype_nb_no" translatable="false">Norsk</string>
     <string name="subtype_ro_ro" translatable="false">Română</string>
+    <string name="subtype_pt_br" translatable="false">Português (Brasil)</string>
     <string name="subtype_ru_ru" translatable="false">Русский</string>
     <string name="subtype_uk_ua" translatable="false">Українська</string>
     <string name="subtype_he_il" translatable="false">עברית</string>
@@ -145,7 +146,9 @@
     <string name="pref_key_arrangement_summary">Which letter sits on which key; accents, digits and symbols stay put. AZERTY is for French only and also moves M to the middle row. Choosing French switches to AZERTY unless you picked an arrangement here</string>
     <string name="pref_layout_mode_title">Layout mode</string>
     <string name="pref_auto_capitalize_title">Capitalize sentences</string>
-    <string name="pref_auto_capitalize_summary">A capital after a full stop. Off: the keyboard never capitalizes for you</string>
+    <string name="pref_auto_capitalize_summary">A capital after a full stop. Off: none there. English I has its own switch</string>
+    <string name="pref_capitalize_i_title">Capitalize English I</string>
+    <string name="pref_capitalize_i_summary">i, i\'m and i\'d written as I, I\'m and I\'d. Off: as you type them</string>
     <string name="pref_autospace_title">Autospace after swipe</string>
     <string name="pref_word_ends_on_space_title">Word ends only when you type a space</string>
     <string name="pref_word_ends_on_space_summary">No timer: taps and swipes add to the same word however long you take, until a space, punctuation or enter. For long words written in pieces</string>
@@ -160,6 +163,8 @@
     <string name="pref_no_space_before_title">No space before</string>
     <string name="pref_no_space_before_summary">Marks that take back an automatic space, typed together. With tidy spaces on, no automatic space goes in front of them either</string>
     <string name="pref_no_space_before_default" translatable="false">.,!?;:)]}»…</string>
+    <string name="pref_space_after_mark_title">Space after punctuation</string>
+    <string name="pref_space_after_mark_summary">A mark after a swiped or picked word takes its space: hello. World. Tapped text such as e.g. or 3.14 stays as typed</string>
     <string name="pref_autospace_retract_title">Take the space back within (ms)</string>
     <string name="pref_autospace_retract_summary">After an automatic space, how long a letter still cancels it and rejoins the word</string>
     <string name="pref_keep_trail_title">Keep the trail until the word ends</string>
@@ -195,7 +200,7 @@
     <string name="pref_retype_button_dp_summary">Wider is easier to hit with a case on. Every dp comes out of the words</string>
     <string name="pref_british_spelling_title">British spelling</string>
     <string name="pref_british_spelling_summary">Rank colour, centre and organise above the American spellings. English only</string>
-    <string name="pref_enabled_languages_summary">Languages the language switch cycles through (order: English, Italiano, Español, Polski, Čeština, Nederlands, Deutsch, Français, Norsk, Română, then the experimental Русский, עברית, العربية, Українська)</string>
+    <string name="pref_enabled_languages_summary">Languages the language switch cycles through (order: English, Italiano, Español, Polski, Čeština, Nederlands, Deutsch, Français, Norsk, Română, Português, then the experimental Русский, עברית, العربية, Українська)</string>
     <string name="pref_peck_mode_title">Peck-type mode</string>
     <!-- TAP is the spacebar's own label and stays in English. -->
     <string name="pref_peck_mode_summary">No swiping, suggestions or autocorrect: every tap types exactly its letter. For slang and words the dictionary keeps changing. The spacebar shows TAP while it is on</string>
@@ -205,6 +210,10 @@
     <string name="pref_language_mode_summary">One: the active language alone. Mix: the next enabled one joins the list and leads only where it fits better. Follow: up to three as equals, the one you are typing weighs most, and another language\'s words go in far more often</string>
     <string name="pref_long_press_title">Long-press duration (ms)</string>
     <string name="pref_long_press_summary">Below about 150 ms a quick tap can open the long-press menu instead of typing the letter</string>
+    <string name="pref_shift_tap_recases_title">Shift tap changes a word\'s case</string>
+    <string name="pref_shift_tap_recases_summary">With the cursor inside a word, or text selected, a tap on shift turns it lowercase, Title case, UPPERCASE in turn. Elsewhere shift works as before</string>
+    <string name="pref_hold_menu_on_lift_title">Open the long-press menu on lift</string>
+    <string name="pref_hold_menu_on_lift_summary">A hold past the long-press time opens the menu when you lift, then a tap picks. Sliding away first cancels it. Allows a very short long-press time</string>
     <string name="slider_value_ms">%1$d ms</string>
     <string name="pref_autocorrect_title">Autocorrect</string>
     <string name="pref_reinforce_title">Suggestion reinforcement boost</string>
@@ -214,6 +223,8 @@
     <string name="pref_reinforce_step_title">Suggestion slide distance (dp)</string>
     <string name="pref_reinforce_step_summary">How far a held suggestion slides per step. Each step doubles or halves the word\'s weight; past the lowest step the word is blocked. Lower is more sensitive</string>
 
+    <string name="pref_private_weight_slide_title">Slides learn in private fields</string>
+    <string name="pref_private_weight_slide_summary">In a field that asks for no learning, such as an incognito tab, sliding a held suggestion still changes its weight. Nothing else is learned there. Never in a password field</string>
     <string name="pref_retype_avoids_title">Retype offers a different word</string>
     <string name="pref_retype_avoids_summary">After the retype button, the rejected word moves to the end of the bar instead of leading again. It stays pickable</string>
     <string name="pref_group_look_title">Theme and look</string>
@@ -338,11 +349,13 @@
     <string name="shortcut_key_or">or a key that types nothing:</string>
     <string name="shortcut_key_enter">Enter</string>
     <string name="shortcut_key_backspace">Backspace</string>
+    <string name="shortcut_key_space">Spacebar</string>
     <string name="shortcut_key_shift">Shift</string>
     <string name="shortcut_key_mode" translatable="false">\?123</string>
     <string name="chord_kind_label">This chord</string>
     <string name="chord_kind_text">Text</string>
     <string name="chord_kind_combo">Ctrl + key</string>
+    <string name="chord_kind_shift_tab">Shift+Tab</string>
     <!-- Del, Tab, Left, Home, Backspace, Shift+ and Alt+ are what the field accepts: keep them in English. -->
     <string name="combo_key_unsendable">Not a key Ctrl can press: a letter, a digit, or a name such as Del, Tab or Left</string>
     <string name="combo_key_hint">Key to press with Ctrl: c, v, a, Del, Backspace, Tab, Left, Home…; Shift+ or Alt+ in front adds that too</string>
@@ -474,6 +487,8 @@
     <string name="pref_trigger_case_summary">Whether a trigger typed with a capital still fires, and passes the capital on</string>
     <string name="pref_wide_arrangement_title">Wide screens arrange like landscape</string>
     <string name="pref_wide_arrangement_summary">An unfolded phone or a tablet held upright, 600 dp wide or more, uses the landscape arrangement instead of keys stretched across the screen</string>
+    <string name="pref_square_as_landscape_title">Square screens use landscape sizes</string>
+    <string name="pref_square_as_landscape_summary">An unfolded phone held upright, nearly square and 600 dp or more on its short side, takes the landscape sizes and height</string>
     <string name="pref_chord_labels_title">Show chords while a trigger is held</string>
     <string name="pref_chord_labels_summary">Each key with a chord shows what it does once ?123 or the spacebar has been held still for a moment</string>
     <string name="pref_space_chord_wiggle_title">Spacebar chords allow a small drift</string>
@@ -484,6 +499,8 @@
     <string name="pref_recent_swipe_reversed_summary">Swipe up on a recent word for the one above it, down for the one below. Off: down brings the word above, as a list scrolls</string>
     <string name="pref_bar_text_pct_title">Suggestion text size (%)</string>
     <string name="pref_bar_text_pct_summary">Size of the words on the bar, relative to the bar height</string>
+    <string name="pref_autofill_pills_title">Autofill suggestions</string>
+    <string name="pref_autofill_pills_summary">A password manager\'s pills in the bar\'s place, password fields too. The keyboard never sees what they fill. Android 11 and later</string>
     <string name="pref_bar_compact_title">Compact suggestions</string>
     <string name="pref_bar_compact_summary">Words sit side by side with a small gap, instead of each in an equal share of the bar. More fit on a page</string>
     <string name="pref_bar_middle_cut_title">Cut long words in the middle</string>
@@ -506,7 +523,8 @@
     <string name="pref_clip_clear_title">Clear clipboard history</string>
     <string name="pref_clip_clear_summary">Deletes every kept clip now</string>
     <string name="pref_clip_cleared">Clipboard history cleared</string>
-    <string name="clips_off">Clipboard history is off: Settings, Typing</string>
+    <string name="clips_off_offer">Clipboard history is off. It keeps your last 20 copies, encrypted, on this phone only</string>
+    <string name="clips_turn_on">Turn on</string>
     <string name="clips_private">No clipboard history in a password field</string>
     <string name="clips_empty">No clips. Copy text and it shows here</string>
     <string name="clips_clear_all">Clear all</string>
@@ -529,8 +547,8 @@
     <string name="pref_now_problem_open_quote">A quote is not closed: the rest is written as typed</string>
     <string name="pref_numpad_for_numbers_title">Number pad in number fields</string>
     <string name="pref_numpad_for_numbers_summary">A field that takes only numbers, a phone number or a date opens on the number pad. Off: the letters, so a word can still be typed and expanded there</string>
-    <string name="pref_letters_on_new_field_title">Letters in every new field</string>
-    <string name="pref_letters_on_new_field_summary">A new field opens on the letters, not on the symbols or number page the last one was left on</string>
+    <string name="pref_letters_on_new_field_title">Reset the keyboard in every new field</string>
+    <string name="pref_letters_on_new_field_summary">A new field opens on the letters with caps lock off, not as the last one was left</string>
     <string name="pref_letters_after_space_title">Letters after a space on symbols</string>
     <string name="pref_letters_after_space_summary">A space typed on a symbols page goes back to the letters. The number pad stays</string>
     <string name="pref_enter_action_summary">Enter searches, sends or goes when the field asks for it, and the key says which. Hold enter for a new line. Off: a new line in any multi-line field</string>
@@ -540,7 +558,7 @@
     <string name="enter_label_next">Next</string>
     <string name="enter_label_done">Done</string>
     <string name="enter_label_previous">Back</string>
-    <string name="pref_tidy_spaces_summary">Never two spaces in a row: a second space is dropped, or ends the sentence when the double-space full stop is on. No automatic space before a closing quote or bracket, or before the marks in No space before</string>
+    <string name="pref_tidy_spaces_summary">A space tapped after a space is dropped, or ends the sentence when the double-space full stop is on; taps after it write their spaces. No automatic space before a closing quote or bracket, or before the marks in No space before</string>
     <string name="pref_number_row_title">Numbers row</string>
     <string name="pref_number_row_summary">Digits in their own row above the letters, tap only. The keyboard grows a row so the letters keep their size</string>
     <string name="pref_recent_words_summary">The last two words stay on the left of the bar, each with the two words it beat above and below it. Tap one to swap it in. The bar grows to fit</string>
@@ -633,13 +651,20 @@
         <item quantity="other">%1$s · %2$d commits, suggested from %3$d</item>
     </plurals>
     <string name="dict_word_row_taken_back">%1$s · taken back, not suggested</string>
-    <string name="dict_words_help">The number counts how often you typed the word; sliding it up on the bar adds more. From %1$d it is suggested; below that it is kept but not suggested. Tick words to delete or raise them.</string>
+    <string name="dict_words_help">The number counts how often you typed the word; sliding it up on the bar adds more. From %1$d it is suggested; below that it is kept but not suggested. Tick words to delete or raise them; with Capitals only, to write them lowercase.</string>
     <string name="dict_word_raise_checked">Raise ticked</string>
+    <string name="dict_words_capitals_only">Capitals only</string>
+    <string name="dict_word_lowercase_checked">Lowercase ticked</string>
+    <plurals name="dict_words_lowercased">
+        <item quantity="one">%d word written lowercase again</item>
+        <item quantity="other">%d words written lowercase again</item>
+    </plurals>
     <plurals name="dict_words_raised">
         <item quantity="one">Raised %d word by one commit</item>
         <item quantity="other">Raised %d words by one commit</item>
     </plurals>
     <string name="dict_word_search_hint">Search learned words</string>
+    <string name="dict_words_order_hint">Order</string>
     <string name="dict_word_search_empty">No learned word matches that.</string>
     <string name="dict_word_delete_checked">Delete ticked</string>
     <plurals name="dict_words_delete_confirm">
@@ -672,8 +697,8 @@
     <string name="pref_backspace_char_slide_summary">Sliding left from backspace marks one letter at a time instead of a word. Nothing is deleted until you lift; sliding back undoes it</string>
     <string name="pref_retype_button_title">Retype button on the suggestion bar</string>
     <string name="pref_retype_button_summary">A \u21bb button at the right end of the bar. One tap removes the word you are writing, or the one just finished, so you can swipe it again</string>
-    <string name="pref_backspace_punctuation_stops_title">Backspace slide stops at punctuation</string>
-    <string name="pref_backspace_punctuation_stops_summary">Sliding by word marks a link or a path one piece at a time, so example.com/path takes three steps. In plain text a word still goes with its comma</string>
+    <string name="pref_backspace_punctuation_stops_title">Word slides stop at punctuation</string>
+    <string name="pref_backspace_punctuation_stops_summary">Sliding backspace or the spacebar by word goes through a link or a path one piece at a time, so example.com/path takes three steps. In plain text a word still goes with its comma, and a contraction stays whole</string>
     <string name="pref_backspace_step_title">Backspace slide distance</string>
     <string name="pref_backspace_step_summary">How far you slide left from backspace to mark one more word. A letter takes a little under half. Lower is faster</string>
     <string name="pref_shortcuts_button_title">Shortcuts button on the suggestion bar</string>
@@ -740,6 +765,7 @@
     <string name="edge_swipe_add">Add edge swipe</string>
     <string name="edge_swipe_reset">Reset to defaults</string>
     <string name="edge_swipe_reset_confirm">Replace all edge swipes with the defaults?</string>
+    <string name="edge_swipe_space_vertical">The spacebar takes a swipe up or down: sideways moves the cursor</string>
     <string name="edge_swipe_shadow_note">Takes over %1$s</string>
     <string name="edge_swipe_shadow_cursor">sliding the spacebar to move the cursor</string>
     <string name="edge_swipe_shadow_delete">sliding backspace to delete words</string>

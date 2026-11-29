@@ -67,6 +67,50 @@ object PersonalWordRows {
     fun sortedForDisplay(rows: List<Pair<String, Int>>): List<Pair<String, Int>> =
         rows.sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
 
+    /** The list's orders, in the order the picker shows them. [MOST_USED] first: it finds a misfire. */
+    enum class Order { MOST_USED, A_TO_Z, ADDED, USED }
+
+    /**
+     * One learned word: its shown spelling, its count, when it was first learned and last learned,
+     * and the capital spelling stored for it, settled or not (null when it has none).
+     */
+    data class Row(
+        val word: String,
+        val count: Int,
+        val addedAt: Long,
+        val usedAt: Long,
+        val capital: String? = null,
+    )
+
+    /**
+     * The rows that hold a stored capital, each shown by it. Unsettled ones too: a capital
+     * learned from a few sentence starts is the one to clean, and it may settle later.
+     */
+    fun capitalsOnly(rows: List<Row>): List<Row> =
+        rows.mapNotNull { row -> row.capital?.let { row.copy(word = it) } }
+
+    /**
+     * [rows] in [order]: [Order.MOST_USED] as [sortedForDisplay]; [Order.ADDED] and [Order.USED] the
+     * newest first, to review what was learned lately. Ties go alphabetical in every order, so the list
+     * never reshuffles between two opens.
+     */
+    fun ordered(rows: List<Row>, order: Order): List<Row> {
+        val byWord = compareBy<Row> { it.word }
+        return when (order) {
+            Order.MOST_USED -> rows.sortedWith(compareByDescending<Row> { it.count }.then(byWord))
+            Order.A_TO_Z -> rows.sortedWith(byWord)
+            Order.ADDED -> rows.sortedWith(compareByDescending<Row> { it.addedAt }.then(byWord))
+            Order.USED -> rows.sortedWith(compareByDescending<Row> { it.usedAt }.then(byWord))
+        }
+    }
+
+    /** The date a row shows in [order]: none for the count and word orders, or for a row with no date. */
+    fun shownDate(row: Row, order: Order): Long? = when (order) {
+        Order.ADDED -> row.addedAt.takeIf { it > 0 }
+        Order.USED -> row.usedAt.takeIf { it > 0 }
+        else -> null
+    }
+
     /**
      * Rows of [rows] whose word contains [query], in the order [rows] already has: count order,
      * so the most influential row stays first, as [sortedForDisplay] intends.

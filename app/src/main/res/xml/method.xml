@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Inline suggestions: a password manager's autofill pills in the bar, Android 11 and later. -->
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:settingsActivity="com.kinetica.keyboard.settings.SettingsActivity"
-    android:supportsSwitchingToNextInputMethod="true">
+    android:supportsSwitchingToNextInputMethod="true"
+    android:supportsInlineSuggestions="true"
+    tools:targetApi="30">
     <subtype
         android:label="@string/subtype_en_us"
         android:imeSubtypeLocale="en_US"
@@ -50,6 +54,11 @@
     <subtype
         android:label="@string/subtype_ro_ro"
         android:imeSubtypeLocale="ro_RO"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true" />
+    <subtype
+        android:label="@string/subtype_pt_br"
+        android:imeSubtypeLocale="pt_BR"
         android:imeSubtypeMode="keyboard"
         android:isAsciiCapable="true" />
     <subtype

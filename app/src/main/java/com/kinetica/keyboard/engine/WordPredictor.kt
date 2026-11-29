@@ -543,8 +543,10 @@ class WordPredictor(
 
         // Fallback passes for sparse results: relaxed anchors (adjacent-key
         // typos, slightly missed taps in merged input), then transpositions
-        // for all-tap sequences ("hte" -> "the").
-        if (heap.count < KineticaConstants.TOP_K) {
+        // for all-tap sequences ("hte" -> "the"). A short tapped word runs them on a full
+        // list too: its own completions fill it, and the word one key off is never read.
+        val shortTaps = tokens.size <= KineticaConstants.TAP_FALLBACK_FULL_HEAP_MAX_TAPS && tokens.all { it is TapToken }
+        if (heap.count < KineticaConstants.TOP_K || shortTaps) {
             for (p in patterns) {
                 if (p.any { it is Matcher.Anchor }) {
                     Search(p, g, prevWordId, prevWord, heap, fuzzyAnchors = true).run()
@@ -815,9 +817,28 @@ class WordPredictor(
      * head is a word from the other language the merge refused, and correcting to it would
      * turn Italian `conquesta` into English `conquests`. With one language they are the same
      * candidate, so single-language autocorrect is unchanged.
+     *
+     * Letters that spell a word yield only to a lead scoring TAP_LITERAL_YIELD_RATIO times
+     * [literalScore], their own best reading in either list (`WordComposer.literalScore`): a junk
+     * list row (`kr`, 231 uses) gives way to `or`, a word of the other language (`ti`, `bene`) is
+     * kept. Without [literalScore] they are written as typed, as before.
      */
-    fun tapAutocorrect(literal: String, lead: WordCandidate?, confidenceThreshold: Float): WordCandidate? =
-        autocorrectTarget(literal, listOfNotNull(lead), confidenceThreshold)
+    fun tapAutocorrect(
+        literal: String,
+        lead: WordCandidate?,
+        confidenceThreshold: Float,
+        literalScore: Float = Float.NaN,
+    ): WordCandidate? {
+        if (lead == null || literal.isEmpty() || !isWord(literal)) {
+            return autocorrectTarget(literal, listOfNotNull(lead), confidenceThreshold)
+        }
+        val ratio = KineticaConstants.TAP_LITERAL_YIELD_RATIO
+        if (ratio < 0f || literalScore.isNaN()) return null
+        if (lead.source == WordCandidate.Source.COMPLETION || lead.word.equals(literal, ignoreCase = true)) return null
+        if (lead.score < ratio * literalScore) return null
+        val confidence = 1f / (1f + lead.dtwDistance)
+        return if (confidence > confidenceThreshold) lead else null
+    }
 
     private fun transposedPatterns(pattern: List<Matcher>): List<List<Matcher>> {
         val out = ArrayList<List<Matcher>>()
@@ -872,7 +893,7 @@ class WordPredictor(
     }
 
     /** How scoring one reading ended, for the calling pass's own counters. */
-    internal enum class Scored { OFFERED, BOUND, PATHLESS, NO_FIT }
+    internal enum class Scored { OFFERED, BOUND, PATHLESS, OVER_BUDGET }
 
     /**
      * Scores the word at [node], spelled by [letters] to [depth], against [pieceCount] pieces,
@@ -977,7 +998,7 @@ class WordPredictor(
             }
             val d = dtw.distanceAccum(m.resampled, idealScratch, budget - accum)
             if (d == Float.POSITIVE_INFINITY) {
-                return Scored.NO_FIT
+                return Scored.OVER_BUDGET
             }
             accum += d
         }
@@ -986,7 +1007,7 @@ class WordPredictor(
         // conditioned on the former, the geometric term on the latter.
         val geoFit = if (totalSteps > 0) accum / totalSteps else 0f
         val dTotal = geoFit + tapPen
-        if (prefixLen > 0 && dTotal > KineticaConstants.ELISION_JOIN_MAX_D_KW) return Scored.NO_FIT
+        if (prefixLen > 0 && dTotal > KineticaConstants.ELISION_JOIN_MAX_D_KW) return Scored.OVER_BUDGET
 
         val geo = if (unsaturated) {
             KineticaConstants.geometricTermUnsaturated(dTotal)
@@ -2361,7 +2382,7 @@ class WordPredictor(
                 Scored.OFFERED -> emitted++
                 Scored.BOUND -> if (traced) abandonedScore++
                 Scored.PATHLESS -> if (traced) abandonedIdeal++
-                Scored.NO_FIT -> if (traced) abandonedDtw++
+                Scored.OVER_BUDGET -> if (traced) abandonedDtw++
             }
         }
     }

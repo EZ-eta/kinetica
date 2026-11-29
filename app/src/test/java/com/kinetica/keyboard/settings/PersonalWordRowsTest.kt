@@ -221,4 +221,22 @@ class PersonalWordRowsTest {
         assertEquals(PersonalWordRows.RowState.BELOW_FLOOR, PersonalWordRows.rowState(floor - 1))
         assertEquals(PersonalWordRows.RowState.TAKEN_BACK, PersonalWordRows.rowState(0))
     }
+
+    @Test
+    fun capitalsOnlyListsEveryStoredCapitalByItsSpelling() {
+        // Settled `Dennis` and unsettled `Ma` (one sentence start too many) both list, by
+        // their capital; `casa` has none and drops out. Counts and dates ride along.
+        val all = listOf(
+            PersonalWordRows.Row("Dennis", 7, 10L, 20L, capital = "Dennis"),
+            PersonalWordRows.Row("ma", 40, 11L, 21L, capital = "Ma"),
+            PersonalWordRows.Row("casa", 3, 12L, 22L),
+        )
+        val caps = PersonalWordRows.capitalsOnly(all)
+        assertEquals(listOf("Dennis", "Ma"), caps.map { it.word })
+        assertEquals(listOf(7, 40), caps.map { it.count })
+        assertEquals(
+            listOf("Ma", "Dennis"),
+            PersonalWordRows.ordered(caps, PersonalWordRows.Order.MOST_USED).map { it.word },
+        )
+    }
 }

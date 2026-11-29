@@ -11,7 +11,8 @@ successor to the discontinued Nintype (also known as Keyboard69), written from s
 public IME APIs: no fork, no third-party gesture library.
 
 **No network permission.** Nothing you type can leave the phone. Decoding, prediction and learning
-run on the device; password and private fields turn off suggestions, trails and learning.
+run on the device; password and private fields turn off suggestions, trails and learning. A
+password manager's own autofill pills still show there.
 
 Typing SOMETHING:
 
@@ -26,6 +27,18 @@ https://github.com/user-attachments/assets/7bfdabe4-c265-4b40-8db1-c9eb0d9b14d7
 ## Themes
 
 <img width="3978" height="1630" alt="Themes" src="https://github.com/user-attachments/assets/2f3935ab-51e2-45b7-befe-e52cf2b9b96a" />
+
+## New in 3.2
+
+- Autofill suggestions: a password manager's pills in the bar's place, Android 11 and later.
+- Brazilian Portuguese.
+- Learned words in four orders, and a filter for the capitals they carry.
+- The spacebar takes a swipe up or down as a shortcut; with Follow it shows the language you type.
+- An unfolded phone held upright takes the landscape sizes.
+- Optional: a shift tap changes a word's case; the long-press menu opens on lift.
+- A mark after a swiped word takes its space: `hello. World`. English `I` has its own switch.
+
+The full list is in the [3.2 release notes](https://github.com/EZ-eta/kinetica/releases/tag/v3.2.0).
 
 ## New in 3.1
 
@@ -126,6 +139,9 @@ channel can install and update over the other.
   as typed.
 - A retype button (off by default) takes the word back, and the bar then offers what else the
   gesture could have been.
+- Autofill suggestions (Suggestion bar, on): a password manager's pills in the bar's place, password
+  fields too, Android 11 and later. The password manager fills them; the keyboard never sees what
+  they hold.
 
 ### Editing
 
@@ -137,16 +153,20 @@ channel can install and update over the other.
   and gestures > Swipes and slides > *Hold shift to swap the slide step*, off).
 - An editing page, opened by a slide up on `?123`: Select, Select all, Copy, Paste, Ctrl, Cut, Tab,
   Home, End, the arrows, word left and right, Page up and down, Undo, Redo and forward delete. Held keys
-  repeat. Any key can be changed, up to four rows (Keys > Editing page). Its `?123` opens the symbols,
-  a slide right on it the number pad.
+  repeat, and each names what it did on the spacebar. Any key can be changed, up to four rows,
+  Shift+Tab among them (Keys > Editing page). Its `?123` opens the symbols, a slide right on it the
+  number pad.
 - Slide left from backspace to mark words for deletion; slide back to keep them, lift to delete.
-  The distance per word can be set, and the slide can stop at punctuation, so a link goes a piece
-  at a time (Shortcuts and gestures > Swipes and slides). A word step stops at each line break.
+  The distance per word can be set, and word slides, backspace's and the spacebar's, can stop at
+  punctuation, so a link goes a piece at a time (Shortcuts and gestures > Swipes and slides). A
+  contraction is one step, and a word step stops at each line break.
 - A tap on backspace can take back the last tap or swipe of the word in progress, or of the word
   just written with its automatic space (Typing, off).
 - Swipe shift up for `ABC`, right for `Abc`, down for `abc`, or hold it for the menu: on the word at
   the cursor or on selected text. The swipes are edge swipes like any other, so they can be changed.
-  A double tap on shift locks caps, at a sentence start too.
+  A double tap on shift locks caps, at a sentence start too. *Shift tap changes a word's case*
+  (Keys, off): with the cursor in a word or text selected, a tap cycles lowercase, Title case,
+  UPPERCASE.
 - Enter searches, sends or goes where the app asks for it, and its label says which; hold it for a
   new line (Typing, on). In a chat box, *Hold enter to send* swaps the two (Typing, off).
 - Keys that fit the field: `@` on the comma in an email field, `/` in a web address, `.com`, `.net`
@@ -156,15 +176,23 @@ channel can install and update over the other.
   as a shortcut action or on the keyboard's own paste (Typing, off). The rest of the link stays as
   written.
 - Clipboard history (Typing > Clipboard history, off): the last 20 copies, newest first, from the
-  Clipboard history shortcut; a tap pastes, a cross deletes. Each clip goes a day after it was copied,
-  or after 5 minutes. Kept encrypted on the phone, never in a backup or an export; nothing from a
-  password field or a copy an app marks sensitive. Turning it off deletes them.
-- A new field opens on the letters, wherever the last one was left (Typing, on).
+  Clipboard history shortcut, on the bar by default; a tap pastes, a cross deletes. Each clip goes
+  a day after it was copied, or after 5 minutes. Kept encrypted on the phone, never in a backup or an
+  export; nothing from a password field or a copy an app marks sensitive. Turning it off deletes
+  them.
+- *Reset the keyboard in every new field* (Typing, on): a new field opens on the letters with caps
+  lock off, wherever the last one was left.
 - *Letters after a space on symbols* (Typing, off): a space on a symbols page goes back to the
   letters. The number pad stays.
-- Tidy spaces: never two spaces in a row and none before a closing quote (Typing > Spacing, off).
+- Tidy spaces: one space tap after a space is dropped, later taps write theirs; none before a
+  closing quote (Typing > Spacing, off).
 - The marks that take back an automatic space are a list you can edit (Typing > Spacing > *No space
   before*), and a band on the bar shows the wait before the space lands.
+- *Space after punctuation* (Typing > Spacing, on): a mark that takes back a swiped or picked word's
+  space writes it after itself, `hello. World`; a space tap right after it is taken. Tapped text
+  such as `e.g.` or `3.14` stays as typed.
+- *Capitalize English I* (Typing, on): `i`, `i'm` and `i'd` as `I`, `I'm` and `I'd`, apart from
+  *Capitalize sentences*. Off, they stay as typed.
 
 ### Shortcuts
 
@@ -172,8 +200,8 @@ channel can install and update over the other.
   space+`l` are two chords. Defaults: `?123`+`l` switches language, `?123`+`p` toggles peck-type;
   both can be removed. Hold the trigger still and each key shows its chord (Shortcuts and gestures,
   on); a small drift keeps them showing.
-- Edge swipes: swipe off any key in any direction. Defaults: backspace up `!`, enter up `?`, and
-  shift up, right and down for the word's case.
+- Edge swipes: swipe off any key in any direction; the spacebar takes up and down. Defaults:
+  backspace up `!`, enter up `?`, and shift up, right and down for the word's case.
 - Text expansions: a short trigger becomes longer text, fired by the Expand action. A trigger can
   have several targets, picked on the bar, and targets can chain. A capital in the trigger can be
   matched exactly, ignored, or carried into the text (`Andor` gives `And/or`), set on the Text
@@ -203,6 +231,8 @@ channel can install and update over the other.
   (`:paste`). Swipe up on the top row, or down on the bottom row, for the key's corner character.
 - The letter menus follow your languages: turn German on and `s` offers `ß`, turn it off and `ß`
   leaves. A list you wrote keeps everything else as written.
+- *Open the long-press menu on lift* (Keys, off): the menu opens when you lift, then a tap picks, so
+  the long-press time can be very short.
 - Numbers row above the letters (Keys, off). The keyboard grows so the letters keep their size.
 - Middle row width (Size and layout): spreads `a s d f g h j k l` toward the edges, for hands used to
   a board without the half-key indent.
@@ -220,7 +250,7 @@ channel can install and update over the other.
   presses; a configurable comma and period key.
 - The symbol pages can be rewritten as text, a line per row, and every symbol key can have its own
   long-press list (Keys > Symbol pages).
-- Emoji: 1 906 of them, Unicode 16 with sequences and flags. Search in 14 languages from the pane's
+- Emoji: 1 906 of them, Unicode 16 with sequences and flags. Search in 15 languages from the pane's
   Search or the Emoji search shortcut: a panel takes the bar's place and the keys type the query;
   what you pick joins Frequently used. Also on the comma's long-press (Keys, off). People and hands
   in one skin tone of your choice (Keys > Emoji skin tone).
@@ -233,16 +263,17 @@ channel can install and update over the other.
 - Key borders, on or off, in the theme's colour and a width of your choice.
 - A background image under the keyboard, fitted separately for portrait and landscape, with its
   own opacity and the keys' (Theme and look).
-- A swipe shows as a trail, as the keys it crosses lighting up, or both; in one colour, a colour
-  you type, the theme's colour, or rainbow. The trail can stay until the word ends (Theme and look,
-  off).
+- A swipe shows as a trail from where the finger lands, as the keys it crosses lighting up, or
+  both, and a tap as a dot; in one colour, a colour you type, the theme's colour, or rainbow. The
+  trail can stay until the word ends (Theme and look, off).
 - Day and night looks (Theme and look, off): a second look, with its own theme, colours, image,
   trail and borders, shows while the phone is in dark theme. Switching it on starts it as a copy
   of the day look.
 
 ### Languages
 
-- English, Italian, Spanish, Polish, Czech, Dutch, German, French, Norwegian and Romanian;
+- English, Italian, Spanish, Polish, Czech, Dutch, German, French, Norwegian, Romanian and
+  Brazilian Portuguese;
   Russian, Ukrainian, Hebrew and Arabic are experimental, each with its own board. 46k to 50k words
   per language with real corpus frequencies, and up to 100k word pairs.
 - Switch with a chord without leaving the field; the active language shows on the spacebar.
@@ -253,7 +284,7 @@ channel can install and update over the other.
   also offers the schwa, `ə` and `ɜ`, learned like any other spelling.
 - Languages in suggestions (Languages): one at a time (the default); mix,
   the active language and the next enabled one in one list; or follow the language I type, up to
-  three as equals, the one you are typing weighs most (experimental).
+  three as equals, the one you are typing weighs most and shows on the spacebar (experimental).
 - British spelling for English.
 - A language is data plus registration, so new ones can be contributed:
   [ADDING_A_LANGUAGE.md](ADDING_A_LANGUAGE.md).
@@ -268,8 +299,12 @@ channel can install and update over the other.
   have taught it complete from their first letters (`fakeco` offers `FakeCompanyName`); tapped as
   `Fake`, shift, `CompanyName`, it stays one word past the automatic space.
 - Phrase learning (optional): which word you tend to type after which.
-- Dictionary: learned and blocked words per language, with search; import of an AOSP word list,
-  merged on the phone.
+- Dictionary: learned and blocked words per language, with search, by most used, A to Z, newest
+  added or last used. *Capitals only* lists the words kept with a capital; a tick writes them
+  lowercase again. Import of an AOSP word list, merged on the phone.
+- *Slides learn in private fields* (Typing > Learning, off): in a field that asks for no learning,
+  such as an incognito tab, sliding a held suggestion still changes its weight. Never in a password
+  field.
 - Backup: every setting, learned word and shortcut in one text file, the background image too if
   you tick it, restored with progress; the last restore can be undone.
 
@@ -437,7 +472,7 @@ MotionEvent
 
 Regenerate a language's dictionary with
 `python3 tools/generate_assets.py --lang <code>` (`--dry-run` to preview); the codes are
-en, it, es, pl, cs, nl, de, fr, no, ro, ru, uk, he and ar.
+en, it, es, pl, cs, nl, de, fr, no, ro, pt, ru, uk, he and ar.
 
 - Word frequencies: [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords)
   (OpenSubtitles 2018), MIT. The 50k list per language; Ukrainian from the full list.

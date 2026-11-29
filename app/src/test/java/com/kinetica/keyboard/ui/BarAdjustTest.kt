@@ -195,4 +195,25 @@ class BarAdjustTest {
         // An idle bar holds predictions: nothing of them is in the text.
         assertEquals(BarAdjust.BlockSource.OTHER, src(2, pending = false))
     }
+
+    // ---- A word stroke started on the bar's edge picks nothing ---------
+    //
+    // The bar owns a stroke that lands on it first. Picked by its column alone, a stroke run
+    // down into the keys swapped or corrected the word before.
+
+    @Test
+    fun aLiftOffTheBarPicksNothing() {
+        // A 400 x 40 bar: its edges are on it.
+        assertTrue(BarAdjust.liftInBar(x = 200f, y = 20f, width = 400, height = 40))
+        assertTrue(BarAdjust.liftInBar(x = 0f, y = 40f, width = 400, height = 40))
+        // A stroke from the bar's lower edge down into the top row, as reported.
+        assertFalse(BarAdjust.liftInBar(x = 200f, y = 41f, width = 400, height = 40))
+        assertFalse(BarAdjust.liftInBar(x = 200f, y = 160f, width = 400, height = 40))
+        // Off above or to a side.
+        assertFalse(BarAdjust.liftInBar(x = 200f, y = -1f, width = 400, height = 40))
+        assertFalse(BarAdjust.liftInBar(x = 401f, y = 20f, width = 400, height = 40))
+        // The swap's own travel still fits on the bar: 20 px down from the top row.
+        assertTrue(BarAdjust.recentSwap(dx = 2f, dy = 20f, swipePx = 16f))
+        assertTrue(BarAdjust.liftInBar(x = 30f, y = 6f + 20f, width = 400, height = 40))
+    }
 }

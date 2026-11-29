@@ -26,11 +26,13 @@ package com.kinetica.keyboard.ime
 
 import android.content.ClipboardManager
 import android.util.Log
+import androidx.preference.PreferenceManager
 import com.kinetica.keyboard.R
 import com.kinetica.keyboard.data.Clip
 import com.kinetica.keyboard.data.ClipVault
 import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.settings.KeyboardHeights
+import com.kinetica.keyboard.settings.Prefs
 import com.kinetica.keyboard.ui.ClipPaneView
 import com.kinetica.keyboard.ui.KeyboardTheme
 
@@ -120,14 +122,10 @@ internal class ClipKeeper(private val ime: KineticaIME) {
     fun open(src: String) {
         if (active) return
         // No pane in a password field: a clip shown there is a clip read over a shoulder.
-        if (ime.editorState.privateMode) {
+        val pane = ClipIntake.paneFor(ime.editorState.privateMode, ime.config.clipHistory)
+        if (pane == ClipIntake.Pane.REFUSED) {
             DecodeTrace.log { "  clip pane refused why=private" }
             ime.commands.showSpacebarNotice(ime.getString(R.string.clips_private))
-            return
-        }
-        if (!ime.config.clipHistory) {
-            DecodeTrace.log { "  clip pane refused why=off" }
-            ime.commands.showSpacebarNotice(ime.getString(R.string.clips_off))
             return
         }
         val container = ime.containerView ?: return
@@ -143,6 +141,7 @@ internal class ClipKeeper(private val ime: KineticaIME) {
                 onDelete = { delete(it) },
                 onClearAll = { clearAll() },
                 onClose = { close("x") },
+                onTurnOn = { turnOn() },
             ).also { view = it }
         } catch (e: RuntimeException) {
             // The bar stays: an optional pane that does not open is the right failure.
@@ -154,7 +153,7 @@ internal class ClipKeeper(private val ime: KineticaIME) {
         container.showClipPane(v, ime.views.dpToPx(KeyboardHeights.emojiSearchDp(ime.config.suggestionBarDp)))
         active = true
         val n = refresh()
-        DecodeTrace.log { "  clip pane open src=$src n=$n" }
+        DecodeTrace.log { "  clip pane open src=$src n=$n off=${pane == ClipIntake.Pane.OFFER}" }
     }
 
     fun close(why: String) {
@@ -169,6 +168,10 @@ internal class ClipKeeper(private val ime: KineticaIME) {
 
     /** The pane shows the clips alive now; an expired one is deleted on this read. */
     private fun refresh(): Int {
+        if (!ime.config.clipHistory) {
+            view?.showOffer()
+            return 0
+        }
         val clips = ClipVault.live(ime, System.currentTimeMillis())
         view?.show(clips)
         return clips.size
@@ -186,6 +189,16 @@ internal class ClipKeeper(private val ime: KineticaIME) {
         close("paste")
         DecodeTrace.log { "  clip paste len=${text.length} age_s=${(now - clip.copiedAt) / 1000}" }
         ime.commands.pasteText(text)
+    }
+
+    /**
+     * The pane's offer taken: the switch written as Settings writes it. The config reload runs
+     * [configure], which starts listening and redraws the pane, empty until the next copy.
+     */
+    private fun turnOn() {
+        ime.views.vibrateForKeyPress()
+        PreferenceManager.getDefaultSharedPreferences(ime).edit().putBoolean(Prefs.CLIP_HISTORY, true).apply()
+        DecodeTrace.log { "  clip history on src=pane" }
     }
 
     private fun delete(clip: Clip) {

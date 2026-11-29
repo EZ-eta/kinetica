@@ -59,7 +59,7 @@ class ContractionCollisionTest {
     }
 
     private class NoCallbacks : WordComposer.Callbacks {
-        override fun onCandidates(candidates: List<WordCandidate>, tentative: WordCandidate?, literal: String, generation: Int) = Unit
+        override fun onCandidates(candidates: List<WordCandidate>, tentative: WordCandidate?, literal: String, generation: Int, literalScore: Float) = Unit
     }
 
     private val predictors = HashMap<String, WordPredictor>()

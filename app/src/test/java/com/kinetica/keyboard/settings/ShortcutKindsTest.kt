@@ -49,9 +49,23 @@ class ShortcutKindsTest {
         assertTrue(ShortcutKind.Action(EditorAction.ARROW_LEFT) in kinds)
     }
 
+    /** Shift+Tab, a key "Ctrl + key" cannot make, sits beside Tab on the editing page's list. */
+    @Test
+    fun anEditingPageKeyMayBeShiftTab() {
+        val kinds = ShortcutKinds.editPage
+        assertEquals(kinds.indexOf(ShortcutKind.Action(EditorAction.TAB)) + 1, kinds.indexOf(ShortcutKind.ShiftTab))
+        assertEquals("combo:shift+tab", ShortcutKinds.encode(ShortcutKind.ShiftTab, ""))
+        assertEquals(ShortcutKind.ShiftTab to "", ShortcutKinds.decode("combo:shift+tab"))
+        assertFalse(ShortcutKinds.usesField(ShortcutKind.ShiftTab))
+        // A page key the page keeps: a combination, not a letter.
+        assertNull(com.kinetica.keyboard.keys.EditPage.problem("combo:shift+tab"))
+        val combo = com.kinetica.keyboard.keys.KeyCombo.parse("combo:shift+tab")!!
+        assertTrue(combo.shift && !combo.ctrl && combo.key == "tab")
+    }
+
     @Test
     fun everyKindReadsBackFromWhatItStores() {
-        for (kinds in listOf(ShortcutKinds.chords, ShortcutKinds.edgeSwipes, ShortcutKinds.expansions)) {
+        for (kinds in listOf(ShortcutKinds.chords, ShortcutKinds.edgeSwipes, ShortcutKinds.expansions, ShortcutKinds.editPage)) {
             for (kind in kinds) {
                 val field = when (kind) {
                     ShortcutKind.Text -> "hello"

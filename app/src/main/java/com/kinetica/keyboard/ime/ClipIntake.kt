@@ -36,6 +36,19 @@ internal object ClipIntake {
      */
     const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
 
+    /** What the pane shows when opened. */
+    enum class Pane { REFUSED, OFFER, CLIPS }
+
+    /**
+     * A password field never shows a clip; with the history off the pane offers the switch, so
+     * the action on the bar by default leads somewhere.
+     */
+    fun paneFor(privateMode: Boolean, historyOn: Boolean): Pane = when {
+        privateMode -> Pane.REFUSED
+        !historyOn -> Pane.OFFER
+        else -> Pane.CLIPS
+    }
+
     fun skipReason(
         enabled: Boolean,
         teachesNothing: Boolean,

@@ -71,6 +71,12 @@ class ShiftState(private val clock: () -> Long = { SystemClock.uptimeMillis() })
         lastShiftTapAt = NEVER
     }
 
+    /** Caps lock off, as a new field asks; a shift a sentence start set is left to auto-shift. */
+    fun endCapsLock() {
+        if (state == State.CAPS_LOCK) state = State.NONE
+        lastShiftTapAt = NEVER
+    }
+
     /** Auto-shift from cursor caps mode at input start / after sentence end. */
     fun autoShift(enable: Boolean) {
         if (state != State.CAPS_LOCK) {

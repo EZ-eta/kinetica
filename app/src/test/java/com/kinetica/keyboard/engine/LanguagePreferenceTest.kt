@@ -65,6 +65,7 @@ class LanguagePreferenceTest {
             tentative: WordCandidate?,
             literal: String,
             generation: Int,
+            literalScore: Float,
         ) = Unit
     }
 

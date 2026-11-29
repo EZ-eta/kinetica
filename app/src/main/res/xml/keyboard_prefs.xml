@@ -81,6 +81,12 @@
                 app:singleLineTitle="false"
                 android:summary="@string/pref_auto_capitalize_summary"
                 android:defaultValue="true" />
+            <SwitchPreferenceCompat
+                android:key="pref_capitalize_i"
+                android:title="@string/pref_capitalize_i_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_capitalize_i_summary"
+                android:defaultValue="true" />
             <PreferenceScreen
                 android:key="pref_group_spacing"
                 android:title="@string/pref_group_spacing_title"
@@ -154,6 +160,12 @@
                     android:summary="@string/pref_no_space_before_summary"
                     android:defaultValue="@string/pref_no_space_before_default" />
                 <SwitchPreferenceCompat
+                    android:key="pref_space_after_mark"
+                    android:title="@string/pref_space_after_mark_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_space_after_mark_summary"
+                    android:defaultValue="true" />
+                <SwitchPreferenceCompat
                     android:key="pref_spaceless_space"
                     android:title="@string/pref_spaceless_space_title"
                     app:singleLineTitle="false"
@@ -188,6 +200,12 @@
                     android:max="48"
                     app:min="8"
                     app:showSeekBarValue="true" />
+                <SwitchPreferenceCompat
+                    android:key="pref_private_weight_slide"
+                    android:title="@string/pref_private_weight_slide_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_private_weight_slide_summary"
+                    android:defaultValue="false" />
                 <SwitchPreferenceCompat
                     android:key="pref_learn_phrases"
                     android:title="@string/pref_learn_phrases_title"
@@ -365,6 +383,12 @@
                     <extra android:name="set" android:value="bar" />
                 </intent>
             </Preference>
+            <SwitchPreferenceCompat
+                android:key="pref_autofill_pills"
+                android:title="@string/pref_autofill_pills_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_autofill_pills_summary"
+                android:defaultValue="true" />
             <SwitchPreferenceCompat
                 android:key="pref_bar_compact"
                 android:title="@string/pref_bar_compact_title"
@@ -837,6 +861,12 @@
                     app:singleLineTitle="false"
                     android:summary="@string/pref_wide_arrangement_summary"
                     android:defaultValue="true" />
+                <SwitchPreferenceCompat
+                    android:key="pref_square_as_landscape"
+                    android:title="@string/pref_square_as_landscape_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_square_as_landscape_summary"
+                    android:defaultValue="true" />
                 <SeekBarPreference
                     android:key="pref_side_pad_dp_landscape"
                     android:title="@string/pref_side_pad_landscape_title"
@@ -1066,6 +1096,18 @@
                 app:singleLineTitle="false"
                 android:defaultValue="500"
                 app:sliderSteps="@array/timing_steps_long_press" />
+            <SwitchPreferenceCompat
+                android:key="pref_hold_menu_on_lift"
+                android:title="@string/pref_hold_menu_on_lift_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_hold_menu_on_lift_summary"
+                android:defaultValue="false" />
+            <SwitchPreferenceCompat
+                android:key="pref_shift_tap_recases"
+                android:title="@string/pref_shift_tap_recases_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_shift_tap_recases_summary"
+                android:defaultValue="false" />
             <SwitchPreferenceCompat
                 android:key="pref_typing_speed"
                 android:title="@string/pref_typing_speed_title"

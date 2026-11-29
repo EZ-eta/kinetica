@@ -78,11 +78,32 @@ class ActionRowTest {
     }
 
     @Test
-    fun theDefaultsAreTheFourAtTheFront() {
+    fun theDefaultsAreTheFourAtTheFrontAndTheClipboard() {
         // New actions append, so turning one on does not move cells a user already knows.
-        assertEquals(ActionRow.DEFAULT, ActionRow.ALL.take(4).map { it.name }.toSet())
+        assertEquals(ActionRow.DEFAULT - EditorAction.CLIPS.name, ActionRow.ALL.take(4).map { it.name }.toSet())
+        // With the history off by default too: its pane offers the switch.
+        assertTrue(EditorAction.CLIPS.name in ActionRow.DEFAULT)
+        assertEquals(EditorAction.CLIPS, ActionRow.resolve(ActionRow.DEFAULT, 2, 10).last())
         for (name in ActionRow.DEFAULT) {
             assertTrue(name, ActionRow.ALL.any { it.name == name })
+        }
+    }
+
+    /** An editing page key says what it sent, as a chord does; text says nothing. */
+    @Test
+    fun anEditingPageKeySaysWhatItSent() {
+        assertEquals(ActionRow.Notice.Sent(EditorAction.HOME), ActionRow.pageKeyNotice(EditorAction.HOME.output, state()))
+        assertEquals(ActionRow.Notice.Combo("Ctrl+Left"), ActionRow.pageKeyNotice("combo:ctrl+left", state()))
+        assertEquals(ActionRow.Notice.Combo("Shift+Tab"), ActionRow.pageKeyNotice("combo:shift+tab", state()))
+        // A toggle names the state it leaves.
+        assertEquals(
+            ActionRow.Notice.Toggle(EditorAction.SELECT_MODE, true),
+            ActionRow.pageKeyNotice(EditorAction.SELECT_MODE.output, state()),
+        )
+        assertEquals(null, ActionRow.pageKeyNotice("™", state()))
+        // Every key of the default page says something.
+        for (out in EditPage.DEFAULT.rows.flatten()) {
+            assertTrue(out, ActionRow.pageKeyNotice(out, state()) != null)
         }
     }
 

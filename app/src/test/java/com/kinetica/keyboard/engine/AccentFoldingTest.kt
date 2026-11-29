@@ -69,6 +69,11 @@ class AccentFoldingTest {
         assertEquals("si", AccentFolder.fold("şi"))
         assertEquals("caini", AccentFolder.fold("câini"))
         assertEquals("intrebare", AccentFolder.fold("întrebare"))
+        // Portuguese: tilde, circumflex and cedilla.
+        assertEquals("coracao", AccentFolder.fold("coração"))
+        assertEquals("voce", AccentFolder.fold("você"))
+        assertEquals("tres", AccentFolder.fold("três"))
+        assertEquals("avo", AccentFolder.fold("avô"))
         val plain = "already plain"
         assertTrue(plain === AccentFolder.fold(plain))
     }

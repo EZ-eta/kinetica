@@ -36,7 +36,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         UserWord::class, ChordShortcut::class, BlockedWord::class, EmojiUse::class,
         UserBigram::class, Expansion::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class KineticaDb : RoomDatabase() {
@@ -138,6 +138,17 @@ abstract class KineticaDb : RoomDatabase() {
             }
         }
 
+        /**
+         * v7 -> v8: when a learned word was added, for the list's sort. No row kept the date, so an
+         * existing one takes its last learn, the nearest there is. The default matches the entity's.
+         */
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_words ADD COLUMN addedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE user_words SET addedAt = updatedAt")
+            }
+        }
+
         fun get(context: Context): KineticaDb =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -146,7 +157,7 @@ abstract class KineticaDb : RoomDatabase() {
                     "user_dict.db",
                 ).addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-                    MIGRATION_6_7,
+                    MIGRATION_6_7, MIGRATION_7_8,
                 ).build().also { instance = it }
             }
     }

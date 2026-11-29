@@ -122,7 +122,9 @@
     <string name="pref_key_arrangement_summary">Quale lettera sta su quale tasto; accenti, cifre e simboli restano dove sono. AZERTY vale solo per il francese e sposta anche la M nella riga centrale. Scegliendo il francese passa ad AZERTY, a meno che tu non abbia scelto una disposizione qui</string>
     <string name="pref_layout_mode_title">Modalità tastiera</string>
     <string name="pref_auto_capitalize_title">Maiuscola a inizio frase</string>
-    <string name="pref_auto_capitalize_summary">Maiuscola dopo il punto. Se disattivato, la tastiera non mette mai maiuscole da sola</string>
+    <string name="pref_auto_capitalize_summary">Maiuscola dopo il punto. Se disattivato, nessuna lì. La I inglese ha un suo interruttore</string>
+    <string name="pref_capitalize_i_title">I inglese maiuscola</string>
+    <string name="pref_capitalize_i_summary">i, i\'m e i\'d scritti come I, I\'m e I\'d. Se disattivato, come li scrivi</string>
     <string name="pref_autospace_title">Spazio automatico dopo uno swipe</string>
     <string name="pref_word_ends_on_space_title">La parola finisce solo con uno spazio</string>
     <string name="pref_word_ends_on_space_summary">Nessun timer: tocchi e swipe continuano la stessa parola, per quanto tempo ci metti, finché non arriva uno spazio, la punteggiatura o Invio. Per le parole lunghe scritte a pezzi</string>
@@ -135,6 +137,8 @@
     <string name="pref_autospace_timer_title">Mostra l\'attesa dello spazio</string>
     <string name="pref_autospace_timer_summary">Una banda nella barra dei suggerimenti si accorcia fino all\'arrivo dello spazio</string>
     <string name="pref_no_space_before_title">Nessuno spazio prima di</string>
+    <string name="pref_space_after_mark_title">Spazio dopo la punteggiatura</string>
+    <string name="pref_space_after_mark_summary">Un segno dopo una parola tracciata o scelta prende il suo spazio: ciao. Mondo. Il testo toccato, come e.g. o 3.14, resta com\'è</string>
     <string name="pref_no_space_before_summary">Segni che tolgono uno spazio automatico, scritti di seguito. Con gli spazi ordinati attivi, nessuno spazio automatico va nemmeno davanti a loro</string>
     <string name="pref_autospace_retract_title">Togli lo spazio entro (ms)</string>
     <string name="pref_autospace_retract_summary">Dopo uno spazio automatico, per quanto tempo una lettera lo annulla e riunisce la parola</string>
@@ -171,7 +175,7 @@
     <string name="pref_retype_button_dp_summary">Più è largo, più è facile da prendere con una cover. Lo spazio viene tolto alle parole</string>
     <string name="pref_british_spelling_title">Ortografia britannica</string>
     <string name="pref_british_spelling_summary">Mette colour, centre e organise prima delle grafie americane. Solo inglese</string>
-    <string name="pref_enabled_languages_summary">Le lingue tra cui passa il cambio lingua (ordine: English, Italiano, Español, Polski, Čeština, Nederlands, Deutsch, Français, Norsk, Română, poi le sperimentali Русский, עברית, العربية, Українська)</string>
+    <string name="pref_enabled_languages_summary">Le lingue tra cui passa il cambio lingua (ordine: English, Italiano, Español, Polski, Čeština, Nederlands, Deutsch, Français, Norsk, Română, Português, poi le sperimentali Русский, עברית, العربية, Українська)</string>
     <string name="pref_peck_mode_title">Modalità tasto per tasto</string>
     <string name="pref_peck_mode_summary">Niente swipe, suggerimenti o correzione automatica: ogni tocco scrive esattamente la sua lettera. Per il gergo e le parole che il dizionario continua a cambiare. Quando è attiva, la barra spaziatrice mostra TAP</string>
     <string name="pref_sync_system_language_title">Segui la lingua della tastiera di sistema</string>
@@ -180,6 +184,10 @@
     <string name="pref_language_mode_summary">Una: solo la lingua attiva. Mescola: la successiva tra quelle attive entra nell\'elenco e passa davanti solo dove si adatta meglio. Segui: fino a tre alla pari, conta di più quella che stai usando, e le parole di un\'altra lingua entrano molto più spesso</string>
     <string name="pref_long_press_title">Durata della pressione lunga (ms)</string>
     <string name="pref_long_press_summary">Sotto i 150 ms circa, un tocco rapido può aprire il menu invece di scrivere la lettera</string>
+    <string name="pref_shift_tap_recases_title">Maiuscolo cambia le maiuscole di una parola</string>
+    <string name="pref_shift_tap_recases_summary">Con il cursore dentro una parola, o del testo selezionato, un tocco su maiuscolo la rende minuscola, Iniziale maiuscola, MAIUSCOLA a turno. Altrove maiuscolo funziona come prima</string>
+    <string name="pref_hold_menu_on_lift_title">Apri il menu della pressione lunga al rilascio</string>
+    <string name="pref_hold_menu_on_lift_summary">Una pressione oltre la durata apre il menu quando sollevi il dito, poi un tocco sceglie. Scorrere via prima lo annulla. Permette una durata molto breve</string>
     <string name="slider_value_ms">%1$d ms</string>
     <string name="pref_autocorrect_title">Correzione automatica</string>
     <string name="pref_reinforce_title">Rinforzo di un suggerimento</string>
@@ -188,6 +196,8 @@
     <string name="pref_badges_while_adjusting_summary">Il peso di una parola compare mentre la tieni premuta e scorri. Se disattivato, tutti i pesi sono sempre visibili</string>
     <string name="pref_reinforce_step_title">Distanza di scorrimento di un suggerimento (dp)</string>
     <string name="pref_reinforce_step_summary">Quanto scorre un suggerimento tenuto premuto per ogni passo. Ogni passo raddoppia o dimezza il peso della parola; sotto il passo più basso la parola viene bloccata. Più basso è più sensibile</string>
+    <string name="pref_private_weight_slide_title">Lo scorrimento impara nei campi privati</string>
+    <string name="pref_private_weight_slide_summary">In un campo che chiede di non imparare, come una scheda in incognito, scorrere un suggerimento tenuto premuto ne cambia comunque il peso. Lì non si impara nient\'altro. Mai in un campo password</string>
     <string name="pref_retype_avoids_title">Riscrivi propone una parola diversa</string>
     <string name="pref_retype_avoids_summary">Dopo il pulsante Riscrivi, la parola rifiutata va in fondo alla barra invece di essere riproposta per prima. Resta selezionabile</string>
     <string name="pref_group_look_title">Tema e aspetto</string>
@@ -311,10 +321,12 @@
     <string name="shortcut_key_or">oppure un tasto che non scrive nulla:</string>
     <string name="shortcut_key_enter">Invio</string>
     <string name="shortcut_key_backspace">Cancella</string>
+    <string name="shortcut_key_space">Spazio</string>
     <string name="shortcut_key_shift">Shift</string>
     <string name="chord_kind_label">Questo accordo</string>
     <string name="chord_kind_text">Testo</string>
     <string name="chord_kind_combo">Ctrl + tasto</string>
+    <string name="chord_kind_shift_tab">Maiusc+Tab</string>
     <string name="combo_key_unsendable">Non è un tasto che Ctrl può premere: una lettera, una cifra o un nome come Del, Tab o Left</string>
     <string name="combo_key_hint">Tasto da premere con Ctrl: c, v, a, Del, Backspace, Tab, Left, Home…; Shift+ o Alt+ davanti aggiunge anche quello</string>
     <string name="chord_kind_paste">Incolla</string>
@@ -445,6 +457,8 @@
     <string name="pref_trigger_case_summary">Se un\'abbreviazione scritta con la maiuscola si attiva comunque e passa la maiuscola all\'espansione</string>
     <string name="pref_wide_arrangement_title">Schermi larghi disposti come in orizzontale</string>
     <string name="pref_wide_arrangement_summary">Un telefono aperto o un tablet tenuto in verticale, largo 600 dp o più, usa la disposizione orizzontale invece di tasti allungati su tutto lo schermo</string>
+    <string name="pref_square_as_landscape_title">Schermi quasi quadrati con le misure orizzontali</string>
+    <string name="pref_square_as_landscape_summary">Un telefono aperto tenuto in verticale, quasi quadrato e di almeno 600 dp sul lato corto, usa le misure e l\'altezza orizzontali</string>
     <string name="pref_chord_labels_title">Mostra gli accordi tenendo premuto un tasto di attivazione</string>
     <string name="pref_chord_labels_summary">Ogni tasto con un accordo mostra cosa fa, dopo che ?123 o la barra spaziatrice sono stati tenuti fermi per un attimo</string>
     <string name="pref_space_chord_wiggle_title">Gli accordi della barra spaziatrice tollerano un piccolo spostamento</string>
@@ -455,6 +469,8 @@
     <string name="pref_recent_swipe_reversed_summary">Swipe in su su una parola recente per quella sopra, in giù per quella sotto. Se disattivato, in giù porta la parola sopra, come scorre un elenco</string>
     <string name="pref_bar_text_pct_title">Dimensione del testo dei suggerimenti (%)</string>
     <string name="pref_bar_text_pct_summary">Le parole della barra, rispetto alla dimensione data dall\'altezza della barra</string>
+    <string name="pref_autofill_pills_title">Suggerimenti di compilazione automatica</string>
+    <string name="pref_autofill_pills_summary">Le proposte del gestore di password al posto della barra, anche nei campi password. La tastiera non vede mai cosa compilano. Android 11 e successivi</string>
     <string name="pref_bar_compact_title">Suggerimenti compatti</string>
     <string name="pref_bar_compact_summary">Le parole stanno una accanto all\'altra con un piccolo spazio, invece di dividersi la barra in parti uguali. Ne entrano di più per pagina</string>
     <string name="pref_bar_middle_cut_title">Taglia al centro le parole lunghe</string>
@@ -477,7 +493,8 @@
     <string name="pref_clip_clear_title">Svuota la cronologia appunti</string>
     <string name="pref_clip_clear_summary">Cancella subito ogni copia tenuta</string>
     <string name="pref_clip_cleared">Cronologia appunti svuotata</string>
-    <string name="clips_off">Cronologia appunti disattivata: Impostazioni, Scrittura</string>
+    <string name="clips_off_offer">Cronologia appunti disattivata. Tiene le ultime 20 copie, cifrate, solo su questo telefono</string>
+    <string name="clips_turn_on">Attiva</string>
     <string name="clips_private">Niente cronologia appunti in un campo password</string>
     <string name="clips_empty">Nessuna copia. Copia un testo e compare qui</string>
     <string name="clips_clear_all">Svuota</string>
@@ -500,8 +517,8 @@
     <string name="pref_now_problem_open_quote">Un apice non è chiuso: il resto è scritto così com\'è</string>
     <string name="pref_numpad_for_numbers_title">Tastierino numerico nei campi numerici</string>
     <string name="pref_numpad_for_numbers_summary">Un campo che accetta solo numeri, un numero di telefono o una data si apre sul tastierino numerico. Se disattivato, sulle lettere, così si può ancora scrivere ed espandere una parola</string>
-    <string name="pref_letters_on_new_field_title">Lettere in ogni nuovo campo</string>
-    <string name="pref_letters_on_new_field_summary">Un nuovo campo si apre sulle lettere, non sulla pagina di simboli o numeri lasciata nel campo precedente</string>
+    <string name="pref_letters_on_new_field_title">Ripristina la tastiera in ogni nuovo campo</string>
+    <string name="pref_letters_on_new_field_summary">Un nuovo campo si apre sulle lettere con il blocco maiuscole spento, non come era rimasto il precedente</string>
     <string name="pref_letters_after_space_title">Lettere dopo uno spazio sui simboli</string>
     <string name="pref_letters_after_space_summary">Uno spazio scritto su una pagina di simboli torna alle lettere. Il tastierino numerico resta</string>
     <string name="pref_enter_action_summary">Invio cerca, invia o va avanti quando il campo lo prevede, e il tasto mostra cosa fa. Tienilo premuto per andare a capo. Se disattivato, va a capo in ogni campo su più righe</string>
@@ -511,7 +528,7 @@
     <string name="enter_label_next">Avanti</string>
     <string name="enter_label_done">Fatto</string>
     <string name="enter_label_previous">Indietro</string>
-    <string name="pref_tidy_spaces_summary">Mai due spazi di fila: il secondo viene tolto, o chiude la frase se il punto con doppio spazio è attivo. Nessuno spazio automatico prima di virgolette o parentesi di chiusura, o dei segni in Nessuno spazio prima di</string>
+    <string name="pref_tidy_spaces_summary">Uno spazio toccato dopo uno spazio viene tolto, o chiude la frase se il punto con doppio spazio è attivo; i tocchi successivi scrivono il loro spazio. Nessuno spazio automatico prima di virgolette o parentesi di chiusura, o dei segni in Nessuno spazio prima di</string>
     <string name="pref_number_row_title">Riga dei numeri</string>
     <string name="pref_number_row_summary">Cifre in una riga tutta loro sopra le lettere, solo a tocchi. La tastiera cresce di una riga, così le lettere restano grandi uguali</string>
     <string name="pref_recent_words_summary">Le ultime due parole restano a sinistra della barra, ognuna con sopra e sotto le due alternative scartate. Toccane una per scambiarla. La barra si allarga per contenerle</string>
@@ -583,9 +600,17 @@
     <string name="dict_manage_personal">Rivedi le parole apprese (%1$d)…</string>
     <string name="dict_manage_personal_title">Parole apprese: %1$s</string>
     <string name="dict_word_row_taken_back">%1$s · ritirata, non suggerita</string>
-    <string name="dict_words_help">Il numero dice quante volte hai scritto la parola; trascinarla in su sulla barra lo aumenta. Da %1$d viene suggerita, sotto resta ma non viene suggerita. Spunta le parole per eliminarle o alzarle.</string>
+    <string name="dict_words_help">Il numero dice quante volte hai scritto la parola; trascinarla in su sulla barra lo aumenta. Da %1$d viene suggerita, sotto resta ma non viene suggerita. Spunta le parole per eliminarle o alzarle; con Solo maiuscole, per scriverle in minuscolo.</string>
     <string name="dict_word_raise_checked">Alza le spuntate</string>
+    <string name="dict_words_capitals_only">Solo maiuscole</string>
+    <string name="dict_word_lowercase_checked">Minuscole le spuntate</string>
+    <plurals name="dict_words_lowercased">
+        <item quantity="one">%d parola di nuovo in minuscolo</item>
+        <item quantity="other">%d parole di nuovo in minuscolo</item>
+        <item quantity="many">%d parole di nuovo in minuscolo</item>
+    </plurals>
     <string name="dict_word_search_hint">Cerca tra le parole apprese</string>
+    <string name="dict_words_order_hint">Ordine</string>
     <string name="dict_word_search_empty">Nessuna parola appresa trovata.</string>
     <string name="dict_word_delete_checked">Elimina le spuntate</string>
     <string name="dict_reset_personal">Azzera il dizionario personale</string>
@@ -609,8 +634,8 @@
     <string name="pref_backspace_char_slide_summary">Trascinando a sinistra da cancella si seleziona una lettera alla volta invece di una parola. Niente viene cancellato finché non sollevi il dito; tornando indietro si annulla</string>
     <string name="pref_retype_button_title">Pulsante Riscrivi sulla barra dei suggerimenti</string>
     <string name="pref_retype_button_summary">Un pulsante ↻ all\'estremità destra della barra. Un tocco toglie la parola che stai scrivendo, o quella appena finita, per rifarla con uno swipe</string>
-    <string name="pref_backspace_punctuation_stops_title">Il trascinamento di cancella si ferma alla punteggiatura</string>
-    <string name="pref_backspace_punctuation_stops_summary">Trascinando per parole, un link o un percorso si seleziona un pezzo alla volta, quindi esempio.it/pagina richiede tre passi. Nel testo normale una parola va ancora con la sua virgola</string>
+    <string name="pref_backspace_punctuation_stops_title">Gli scorrimenti per parole si fermano alla punteggiatura</string>
+    <string name="pref_backspace_punctuation_stops_summary">Trascinando cancella o la barra spaziatrice per parole, un link o un percorso si attraversa un pezzo alla volta, quindi esempio.it/pagina richiede tre passi. Nel testo normale una parola va ancora con la sua virgola e le parole con apostrofo restano intere</string>
     <string name="pref_backspace_step_title">Distanza di trascinamento di cancella</string>
     <string name="pref_backspace_step_summary">Quanto trascinare a sinistra da cancella per selezionare una parola in più. Una lettera richiede poco meno della metà. Più basso è più veloce</string>
     <string name="pref_shortcuts_button_title">Pulsante scorciatoie sulla barra dei suggerimenti</string>
@@ -671,6 +696,7 @@
     <string name="edge_swipe_add">Aggiungi uno swipe sui tasti</string>
     <string name="edge_swipe_reset">Torna ai predefiniti</string>
     <string name="edge_swipe_reset_confirm">Sostituire tutti gli swipe sui tasti con quelli predefiniti?</string>
+    <string name="edge_swipe_space_vertical">Lo spazio accetta uno scorrimento in su o in giù: di lato sposta il cursore</string>
     <string name="edge_swipe_shadow_note">Sostituisce %1$s</string>
     <string name="edge_swipe_shadow_cursor">il trascinamento della barra spaziatrice per spostare il cursore</string>
     <string name="edge_swipe_shadow_delete">il trascinamento di cancella per eliminare parole</string>

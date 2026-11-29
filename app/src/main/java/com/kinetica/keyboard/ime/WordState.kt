@@ -52,6 +52,10 @@ internal class WordState {
     var lastTentative: WordCandidate? = null
     var lastLiteral = ""
 
+    // The literal's best reading in either language's list: a tapped word that spells a word is
+    // changed only by a lead well above it (WordPredictor.tapAutocorrect). Set with lastLiteral.
+    var lastLiteralScore = Float.NaN
+
     // Language of each candidate currently on offer, keyed by its display form
     // (lowercased). The bar and the commit path work in strings, so this is how
     // a picked or committed word finds the dictionary it came from.

@@ -466,4 +466,54 @@ class DeleteSpanTest {
         assertEquals(listOf(3, 7, 8, 9, 14), forward)
         assertEquals(listOf(9, 8, 7, 4, 0), back)
     }
+
+    @Test
+    fun aContractionIsOnePiece() {
+        // An apostrophe between letters is inside the word, as the word step reads it.
+        assertEquals("don't", tailOf("I don't", DeleteSpan.pieces("I don't", 1)))
+        assertEquals("don't, ", tailOf("I don't, ", DeleteSpan.pieces("I don't, ", 1)))
+        assertEquals("it\u2019s", tailOf("so it\u2019s", DeleteSpan.pieces("so it\u2019s", 1)))
+        assertEquals("we're", tailOf("so we're", DeleteSpan.pieces("so we're", 1)))
+        assertEquals("I'll ", tailOf("and I'll ", DeleteSpan.pieces("and I'll ", 1)))
+        // An elision stays two pieces (anElisionIsTwoPieces): its tail is a word.
+        assertEquals("altro", tailOf("e l'altro", DeleteSpan.pieces("e l'altro", 1)))
+        // Quotes around a word still open and close it; a link still goes a piece at a time.
+        assertEquals("'hi' ", tailOf("say 'hi' ", DeleteSpan.pieces("say 'hi' ", 1)))
+        assertEquals("dogs' ", tailOf("the dogs' ", DeleteSpan.pieces("the dogs' ", 1)))
+        assertEquals("path", tailOf("example.com/path", DeleteSpan.pieces("example.com/path", 1)))
+    }
+
+    @Test
+    fun theForwardPieceStepLandsWhereTheBackStepDoes() {
+        // The spacebar with the punctuation stop: right through a link and a contraction.
+        val t = "see example.com/path, don't\nstop"
+        val forward = ArrayList<Int>()
+        var i = 0
+        while (i < t.length) {
+            i += DeleteSpan.piecesForward(t.substring(i), 1)
+            forward.add(i)
+        }
+        val back = ArrayList<Int>()
+        var j = t.length
+        while (j > 0) {
+            j -= DeleteSpan.pieces(t.substring(0, j), 1)
+            back.add(j)
+        }
+        // see | example. | com/ | path, | don't | break | stop
+        assertEquals(listOf(3, 12, 16, 21, 27, 28, 32), forward)
+        assertEquals(listOf(28, 27, 22, 16, 12, 4, 0), back)
+        assertEquals("don't", headOf(" don't stop", DeleteSpan.piecesForward(" don't stop", 1)).trim())
+    }
+
+    @Test
+    fun aWordAtALineStartGoesAlone() {
+        // A slide at the end of a line's only word takes the word, never the blank line above;
+        // at the start of a line, one step takes one break and never the word above it.
+        for (g in listOf(Granularity.WORDS, Granularity.PIECES)) {
+            assertEquals("$g", "bravo", tailOf("alpha\n\nbravo", DeleteSpan.staged(0, "alpha\n\nbravo", 1, g)))
+            assertEquals("$g", "\n", tailOf("alpha\n\n", DeleteSpan.staged(0, "alpha\n\n", 1, g)))
+            assertEquals("$g", "\n", tailOf("alpha\n", DeleteSpan.staged(0, "alpha\n", 1, g)))
+            assertEquals("$g", "alpha\n", tailOf("alpha\n", DeleteSpan.staged(0, "alpha\n", 2, g)))
+        }
+    }
 }

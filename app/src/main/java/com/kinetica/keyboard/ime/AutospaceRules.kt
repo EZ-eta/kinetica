@@ -338,6 +338,27 @@ internal fun hugsPreviousWord(text: String, hugging: String = Prefs.DEFAULT_NO_S
     text.length == 1 && text[0] in hugging
 
 /**
+ * Whether a typed [mark] writes the keyboard's space after itself: swiped `hello`, `.` gives
+ * `hello. `, not `hello.World` at the next swipe.
+ *
+ * [owned]: the word before the mark had the keyboard's space, written or still waiting (a swipe,
+ * a pick, a space already moved past a mark). A tapped word never has, so `e.g.`, `3.14` and
+ * `example.com` stay as typed. [after], the text after the cursor: no space before whitespace,
+ * a closer or another hugging mark, as tidy spaces holds the autospace.
+ */
+internal fun spaceFollowsMark(
+    on: Boolean,
+    owned: Boolean,
+    mark: String,
+    after: CharSequence?,
+    hugging: String = Prefs.DEFAULT_NO_SPACE_BEFORE,
+): Boolean {
+    if (!on || !owned || !hugsPreviousWord(mark, hugging)) return false
+    if (!after.isNullOrEmpty() && after[0].isWhitespace()) return false
+    return autospaceWanted(true, after, hugging)
+}
+
+/**
  * How much one backspace removes with tidy spaces on: a run of spaces before the cursor
  * becomes one, so the next press takes the last; anything else is one character.
  */
@@ -357,12 +378,53 @@ internal enum class SpaceTap { WRITE, SWALLOW, SENTENCE_END }
  *
  * [keyboardSpace]: the space there is the keyboard's (autospace, a pick's space). A full stop
  * takes two spaces the user tapped, so that tap is dropped and the space becomes the user's.
+ *
+ * [swallowed]: what this run of taps already did in place of a space ([SpaceRun]). A run drops one
+ * tap and writes every tap after it, so a run of spaces can still be typed. The full stop is the
+ * exception: the tap after an adopted space still makes it, and after it every tap is written.
  */
-internal fun tidySpaceTap(before: CharSequence, doubleSpacePeriod: Boolean, keyboardSpace: Boolean): SpaceTap = when {
+internal fun tidySpaceTap(
+    before: CharSequence,
+    doubleSpacePeriod: Boolean,
+    keyboardSpace: Boolean,
+    swallowed: SpaceTap?,
+): SpaceTap = when {
     before.isEmpty() || before[before.length - 1] != ' ' -> SpaceTap.WRITE
+    swallowed == SpaceTap.SENTENCE_END -> SpaceTap.WRITE
+    swallowed == SpaceTap.SWALLOW ->
+        if (doubleSpacePeriod && doubleSpaceEndsSentence(before)) SpaceTap.SENTENCE_END else SpaceTap.WRITE
     keyboardSpace -> SpaceTap.SWALLOW
     doubleSpacePeriod && doubleSpaceEndsSentence(before) -> SpaceTap.SENTENCE_END
     else -> SpaceTap.SWALLOW
+}
+
+/**
+ * What a run of spacebar taps already did in place of a space, for [tidySpaceTap].
+ *
+ * A run is taps at the cursor the last one left, with no other key down between: a key, a
+ * gesture, a pick or a cursor move starts a new one.
+ */
+internal class SpaceRun {
+    private var did: SpaceTap? = null
+    private var at = NO_CURSOR
+
+    /** What the run ending at [cursor] dropped or turned into a full stop; null for a new run. */
+    fun swallowed(cursor: Int): SpaceTap? = if (cursor == at) did else null
+
+    /** A tap's [result], with what the run had done [before] it and the [cursor] it left. */
+    fun record(result: SpaceTap, before: SpaceTap?, cursor: Int) {
+        did = if (result == SpaceTap.WRITE) before else result
+        at = cursor
+    }
+
+    fun end() {
+        did = null
+        at = NO_CURSOR
+    }
+
+    private companion object {
+        const val NO_CURSOR = Int.MIN_VALUE
+    }
 }
 
 /**

@@ -60,6 +60,7 @@ class PersonalBoostBoundTest {
             tentative: WordCandidate?,
             literal: String,
             generation: Int,
+            literalScore: Float,
         ) = Unit
     }
 

@@ -72,6 +72,10 @@ class WordComposer(
          * not an empty bar: the candidates are still shown
          * and pickable, so the languages are ranked together, not swapped.
          *
+         * [literalScore] is the best reading of [literal] in either language's list ([literalScore]
+         * of the composer), what a tapped word that spells a word must be outscored by before
+         * autocorrect may change it. NaN when [literal] is empty.
+         *
          * Main thread.
          */
         fun onCandidates(
@@ -79,6 +83,7 @@ class WordComposer(
             tentative: WordCandidate?,
             literal: String,
             generation: Int,
+            literalScore: Float,
         )
     }
 
@@ -429,8 +434,9 @@ class WordComposer(
             // Tapped words merge too: skipped, a tapped English word with
             // Polish active was never found and was learned into Polish.
             // tapLeadAllowed and WordPredictor.tapAutocorrect keep autocorrect sound.
+            var other: List<WordCandidate> = emptyList()
             val merged = if (alternate != null) {
-                val other = if (beside != null) {
+                other = if (beside != null) {
                     val done = awaitBeside(beside) ?: continue
                     DecodeTrace.write(done.second)
                     done.first
@@ -452,19 +458,32 @@ class WordComposer(
             } else {
                 Merged(active, active.firstOrNull(), foreignKept = 0, reason = "single")
             }.let { rescueHeld(it) }
-            deliver(request, merged)
+            val score = if (request.literal.isEmpty()) Float.NaN else literalScore(request.literal, listOf(merged.candidates, active, other))
+            deliver(request, merged, score)
         }
     }
 
-    private fun deliver(request: DecodeRequest, merged: Merged) {
+    private fun deliver(request: DecodeRequest, merged: Merged, literalScore: Float = Float.NaN) {
         mainExecutor.execute {
             if (request.generation == generation.get()) {
                 callbacks.onCandidates(
                     merged.candidates, merged.tentative,
-                    request.literal, request.generation,
+                    request.literal, request.generation, literalScore,
                 )
             }
         }
+    }
+
+    /**
+     * The best score [literal] reads at, as spelled, in any of [lists]: the merged list and both
+     * languages' own. The merge drops the other language's reading of a spelling both lists hold,
+     * so Italian `ti` would otherwise be judged by the English list's rare `ti`. 0 when no list
+     * reads it.
+     */
+    internal fun literalScore(literal: String, lists: List<List<WordCandidate>>): Float {
+        var best = 0f
+        for (list in lists) for (c in list) if (c.score > best && c.word.equals(literal, ignoreCase = true)) best = c.score
+        return best
     }
 
     /**

@@ -24,7 +24,6 @@
 
 package com.kinetica.keyboard.onboarding
 
-import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -45,6 +44,7 @@ import com.kinetica.keyboard.layout.Key
 import com.kinetica.keyboard.layout.LayoutLoader
 import com.kinetica.keyboard.settings.KeyboardConfig
 import com.kinetica.keyboard.settings.LookSets
+import com.kinetica.keyboard.settings.ScreenOrientation
 import com.kinetica.keyboard.ui.GhostPath
 import com.kinetica.keyboard.ui.KeyboardTheme
 import com.kinetica.keyboard.ui.TutorPathView
@@ -69,9 +69,10 @@ class TutorActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         val pad = (16 * resources.displayMetrics.density).toInt()
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         val config = KeyboardConfig.from(
-            PreferenceManager.getDefaultSharedPreferences(this),
-            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+            prefs,
+            ScreenOrientation.landscape(resources.configuration, prefs),
             LookSets.systemNight(resources.configuration.uiMode),
         )
         letters = try {

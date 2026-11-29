@@ -55,7 +55,7 @@ class EqualFootingTest {
     private class Capture : WordComposer.Callbacks {
         var candidates: List<WordCandidate> = emptyList()
         var tentative: WordCandidate? = null
-        override fun onCandidates(candidates: List<WordCandidate>, tentative: WordCandidate?, literal: String, generation: Int) {
+        override fun onCandidates(candidates: List<WordCandidate>, tentative: WordCandidate?, literal: String, generation: Int, literalScore: Float) {
             this.candidates = candidates
             this.tentative = tentative
         }

@@ -31,7 +31,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
@@ -236,7 +235,7 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
 
     /** Each orientation's header opens and closes its rows; [SizeGroups] says which starts open. */
     private fun wireSizeGroups() {
-        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val landscape = ScreenOrientation.landscape(resources.configuration, preferenceManager.sharedPreferences ?: return)
         for ((headerKey, rowsKey) in SizeGroups.GROUPS) {
             val header = findPreference<Preference>(headerKey) ?: continue
             val rows = findPreference<PreferenceCategory>(rowsKey) ?: continue

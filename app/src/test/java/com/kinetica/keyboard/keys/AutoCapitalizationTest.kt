@@ -57,7 +57,7 @@ class AutoCapitalizationTest {
 
     @Test
     fun everyOtherWordIsUntouched() {
-        for (lang in listOf("en", "it", "es", "pl", "cs", "nl", "de", "fr", "no", "ro", "ru", "he", "ar")) {
+        for (lang in listOf("en", "it", "es", "pl", "cs", "nl", "de", "fr", "no", "ro", "pt", "ru", "he", "ar")) {
             for (w in listOf("in", "if", "is", "it", "ii", "a", "o", "island", "iowa", "")) {
                 assertEquals("$w changed under $lang", w, AutoCapitalization.forWord(w, lang))
             }
@@ -101,5 +101,20 @@ class AutoCapitalizationTest {
         for (w in listOf("im", "ive", "ill", "id", "it's", "i'", "i''", "i'2", "in'", "island's")) {
             assertEquals("$w changed", w, AutoCapitalization.forWord(w, "en"))
         }
+    }
+
+    @Test
+    fun aLoneIStaysLowerWithItsSwitchOff() {
+        // Capitalize English I off (#62): a lone `i` stays as written, and a shifted `I` stays too.
+        assertEquals("i", AutoCapitalization.forWord("i", "en", on = false))
+        assertEquals("I", AutoCapitalization.forWord("I", "en", on = false))
+        assertEquals("I", AutoCapitalization.forWord("i", "en", on = true))
+    }
+
+    @Test
+    fun thePronounsContractionsStayLowerWithItsSwitchOff() {
+        assertEquals("i'm", AutoCapitalization.forWord("i'm", "en", on = false))
+        assertEquals("i'd", AutoCapitalization.forWord("i'd", "it", wordLang = "en", on = false))
+        assertEquals("I'm", AutoCapitalization.forWord("I'm", "en", on = false))
     }
 }

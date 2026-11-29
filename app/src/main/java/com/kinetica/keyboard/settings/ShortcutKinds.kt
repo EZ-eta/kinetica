@@ -40,6 +40,12 @@ sealed class ShortcutKind {
     /** Opens the emoji picker; edge swipes only. */
     object Emoji : ShortcutKind()
 
+    /**
+     * Presses Tab with Shift held: back a field, or a list item outdented. The editing page's own,
+     * since "Ctrl + key" always holds Ctrl.
+     */
+    object ShiftTab : ShortcutKind()
+
     data class Action(val action: EditorAction) : ShortcutKind()
 }
 
@@ -59,9 +65,16 @@ object ShortcutKinds {
     val expansions: List<ShortcutKind> = listOf(ShortcutKind.Text, ShortcutKind.CtrlKey) +
         actions.filter { it.action !in EditorAction.NOT_EXPANSION_TARGETS }
 
-    /** An editing page key's: no emoji picker, and not the page's own action, which would only close it. */
+    /**
+     * An editing page key's: no emoji picker, and not the page's own action, which would only close
+     * it. Shift+Tab beside Tab's own action.
+     */
     val editPage: List<ShortcutKind> = listOf(ShortcutKind.Text, ShortcutKind.CtrlKey) +
         actions.filter { it.action != EditorAction.EDIT_PAGE }
+            .flatMap { if (it.action == EditorAction.TAB) listOf(it, ShortcutKind.ShiftTab) else listOf(it) }
+
+    /** What [ShortcutKind.ShiftTab] stores. */
+    val SHIFT_TAB: String = KeyCombo(ctrl = false, shift = true, alt = false, key = "tab").encode()
 
     /** Whether [kind] reads the editor's text field. */
     fun usesField(kind: ShortcutKind): Boolean = kind == ShortcutKind.Text || kind == ShortcutKind.CtrlKey
@@ -71,12 +84,14 @@ object ShortcutKinds {
         ShortcutKind.Text -> text.takeIf { it.isNotEmpty() }
         ShortcutKind.CtrlKey -> KeyCombo.typed(text)?.encode()
         ShortcutKind.Emoji -> EdgeSwipeBindings.ACTION_EMOJI
+        ShortcutKind.ShiftTab -> SHIFT_TAB
         is ShortcutKind.Action -> kind.action.output
     }
 
     /** The kind and field text an editor shows for a stored [output]; null is a new shortcut. */
     fun decode(output: String?): Pair<ShortcutKind, String> {
         if (output == null) return ShortcutKind.Text to ""
+        if (output == SHIFT_TAB) return ShortcutKind.ShiftTab to ""
         KeyCombo.parse(output)?.let { return ShortcutKind.CtrlKey to KeyCombo.typedOf(it) }
         if (output == EdgeSwipeBindings.ACTION_EMOJI) return ShortcutKind.Emoji to ""
         EditorAction.of(output)?.let { return ShortcutKind.Action(it) to "" }
@@ -88,6 +103,7 @@ object ShortcutKinds {
         ShortcutKind.Text -> R.string.chord_kind_text
         ShortcutKind.CtrlKey -> R.string.chord_kind_combo
         ShortcutKind.Emoji -> R.string.edge_swipe_action_emoji
+        ShortcutKind.ShiftTab -> R.string.chord_kind_shift_tab
         is ShortcutKind.Action -> ActionLabels.labelRes(kind.action)
     }
 

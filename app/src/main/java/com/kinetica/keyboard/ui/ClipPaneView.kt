@@ -51,6 +51,7 @@ class ClipPaneView(
     private val onDelete: (Clip) -> Unit,
     private val onClearAll: () -> Unit,
     private val onClose: () -> Unit,
+    private val onTurnOn: () -> Unit,
 ) : LinearLayout(context) {
 
     private val clearAll = TextView(context)
@@ -58,6 +59,7 @@ class ClipPaneView(
     private val row = LinearLayout(context).apply { orientation = HORIZONTAL }
     private val rowScroll = HorizontalScrollView(context)
     private var shown: List<Clip> = emptyList()
+    private var offering = false
 
     /** Resolved colour roles, pushed from the service like [EmojiSearchView.theme]. */
     var theme: KeyboardTheme = KeyboardTheme.fromResources(context)
@@ -107,8 +109,46 @@ class ClipPaneView(
         applyTheme()
     }
 
+    /** The history is off: what it does, and a button that turns it on. */
+    fun showOffer() {
+        offering = true
+        shown = emptyList()
+        row.removeAllViews()
+        clearAll.visibility = INVISIBLE
+        row.addView(
+            TextView(context).apply {
+                text = context.getString(R.string.clips_off_offer)
+                textSize = 14f
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), 0, dp(12), 0)
+                setTextColor(theme.keyHint)
+            },
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT),
+        )
+        row.addView(
+            TextView(context).apply {
+                text = context.getString(R.string.clips_turn_on)
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(dp(16), 0, dp(16), 0)
+                setTextColor(theme.keyText)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(theme.chip)
+                }
+                isClickable = true
+                setOnClickListener { onTurnOn() }
+            },
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply {
+                setMargins(dp(4), dp(4), dp(4), dp(4))
+            },
+        )
+        rowScroll.scrollTo(0, 0)
+    }
+
     /** Shows [clips], newest first; an empty list says how one gets here. */
     fun show(clips: List<Clip>) {
+        offering = false
         shown = clips
         row.removeAllViews()
         clearAll.visibility = if (clips.isEmpty()) INVISIBLE else VISIBLE
@@ -169,7 +209,7 @@ class ClipPaneView(
         clearAll.setTextColor(theme.suggestionText)
         close.setTextColor(theme.suggestionText)
         // The cells take the colour when built, so the shown ones are built again.
-        show(shown)
+        if (offering) showOffer() else show(shown)
     }
 
     private fun dp(v: Int): Int =

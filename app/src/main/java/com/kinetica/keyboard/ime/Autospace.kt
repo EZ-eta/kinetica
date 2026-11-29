@@ -55,6 +55,11 @@ internal class Autospace(private val ime: KineticaIME) {
     // Only that kind is provisional: a swipe's space follows a finished gesture, so a letter
     // after it starts a new word.
     var fromTaps = false
+    // The space before the cursor was moved past a mark (spaceFollowsMark): one space tap takes
+    // it, tidy spaces or not, so a habit of tapping a space after `.` still gives one.
+    var afterMark = false
+    // The key down that cut a swiped word's waiting space short; read by the mark it typed.
+    private var cutAtKeyDown = false
     private var writtenAt = 0L
     // The shift press that stopped that space's retract clock, or -1; see stopRetractClockAtShift.
     private var shiftAt = -1L
@@ -351,6 +356,32 @@ internal class Autospace(private val ime: KineticaIME) {
         if (shiftAt < 0) shiftAt = now
     }
 
+    /** [cancel] at a key's touch-down, remembering whether a swiped word's space was waiting. */
+    fun cancelAtKeyDown() {
+        cutAtKeyDown = pending && swipeWouldSpace()
+        cancel()
+    }
+
+    /**
+     * Whether the word before a mark had the keyboard's space: written after a swipe or a pick,
+     * or cut short by this key's touch-down. Read once, before [eatBefore] clears the flags.
+     */
+    fun ownsSpace(): Boolean {
+        val owned = (inserted && !fromTaps) || cutAtKeyDown
+        cutAtKeyDown = false
+        return owned
+    }
+
+    /** The timer's own swipe question, asked of the word in hand. */
+    private fun swipeWouldSpace(): Boolean {
+        val comp = ime.composer ?: return false
+        return comp.hasPendingWord && autospacesSwipedWord(
+            hasSwipeToken = comp.hasSwipeToken(),
+            addressField = ime.editorState.addressField,
+            carriesNoToken = ime.wordState.seededWithoutTokens,
+        )
+    }
+
     fun cancel() {
         cancelStaleTimeout()
         if (pending) {
@@ -372,6 +403,7 @@ internal class Autospace(private val ime: KineticaIME) {
         ime.expectAfter(1, 0)
         inserted = false
         fromTaps = false
+        afterMark = false
         // Punctuation against the word says it was over.
         ime.commitMarks.unspaceAt(ime.cursorExpected())
         DecodeTrace.log { "  autospace eat punct=$text" }
@@ -404,6 +436,7 @@ internal class Autospace(private val ime: KineticaIME) {
     fun forget() {
         inserted = false
         fromTaps = false
+        afterMark = false
     }
 
     /**

@@ -113,4 +113,23 @@ class WordCaseTest {
         assertEquals("(Quoted) Text", WordCase.TITLE.applyToText("(quoted) text"))
         assertEquals("Don't Stop", WordCase.TITLE.applyToText("don't stop"))
     }
+
+    /** A shift tap cycles lower, Title, UPPER, skipping a case that would change nothing. */
+    @Test
+    fun aShiftTapCyclesLowerTitleUpper() {
+        var word = "hello"
+        val seen = ArrayList<String>()
+        repeat(4) {
+            word = WordCase.nextOnTap(word).applyToText(word)
+            seen.add(word)
+        }
+        assertEquals(listOf("Hello", "HELLO", "hello", "Hello"), seen)
+        // One letter has two cases: it takes turns.
+        assertEquals(WordCase.TITLE, WordCase.nextOnTap("a"))
+        assertEquals(WordCase.LOWER, WordCase.nextOnTap("A"))
+        // A selection of several words, each capitalized on Title.
+        assertEquals("Two Words", WordCase.nextOnTap("two words").applyToText("two words"))
+        // Mixed case reads by its first letter.
+        assertEquals(WordCase.TITLE, WordCase.nextOnTap("iPhone"))
+    }
 }

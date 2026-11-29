@@ -32,7 +32,8 @@ import androidx.room.Transaction
 interface UserWordDao {
     // Two statements instead of INSERT..ON CONFLICT DO UPDATE: that upsert
     // syntax needs SQLite 3.24+, but API 26 devices ship 3.18.
-    @Query("INSERT OR IGNORE INTO user_words (word, lang, frequency, updatedAt) VALUES (:word, :lang, 0, :now)")
+    // addedAt only here: a row that exists keeps the date it was first written.
+    @Query("INSERT OR IGNORE INTO user_words (word, lang, frequency, updatedAt, addedAt) VALUES (:word, :lang, 0, :now, :now)")
     fun insertIfAbsent(word: String, lang: String, now: Long)
 
     // MAX(0, ...) so a negative amount, a correction taking back a mistaken commit, never

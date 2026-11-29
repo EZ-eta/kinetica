@@ -27,6 +27,7 @@ package com.kinetica.keyboard.settings
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -164,5 +165,17 @@ class SettingsWiringSourceTest {
         val entries = body(src, "private fun collectEntries(")
         assertTrue("night rows must not be found while the switch is off", entries.contains("LookGroups.NIGHT_ROWS) && !lookSetsOn()) continue"))
         assertTrue(entries.contains("getString(R.string.pref_look_night_title)"))
+    }
+
+    @Test
+    fun lowercaseTickedClearsTheCapitalAndKeepsTheCount() {
+        // The capital and its votes go, the row and its count stay; the keyboard reloads.
+        val src = source("DictionarySettingsActivity.kt")
+        val body = src.substringAfter("private fun lowercaseWords(").substringBefore("\n    private fun ")
+        assertTrue(body.contains("dao.setCase(w.lowercase(), lang, null, 0)"))
+        assertTrue(body.contains("bumpGeneration()"))
+        assertFalse(body.contains("dao.delete("))
+        assertTrue(src.contains("if (capitalsOnly) lowercaseWords(lang, words) else raiseWords(lang, words)"))
+        assertTrue(src.contains("capital = row.display,"))
     }
 }

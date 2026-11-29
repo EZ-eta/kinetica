@@ -133,6 +133,14 @@ class EdgeSwipeBindings(
             }
         }
 
+        /**
+         * Whether the editor refuses a binding on [keyId] in [direction]. The spacebar's sideways
+         * swipe is its cursor slide, armed at 8dp, so a sideways binding there could never fire.
+         */
+        fun refused(keyId: String, direction: EdgeSwipeBinding.Direction): Boolean =
+            keyId == "space" && (direction == EdgeSwipeBinding.Direction.LEFT ||
+                direction == EdgeSwipeBinding.Direction.RIGHT)
+
         /** The keys a typed trigger cannot name, offered as buttons: they type no character. */
         val SPECIAL_KEY_IDS = listOf("enter", "backspace", "shift", "mode")
 

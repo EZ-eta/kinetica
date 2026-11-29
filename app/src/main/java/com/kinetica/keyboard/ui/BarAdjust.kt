@@ -123,6 +123,14 @@ object BarAdjust {
         kotlin.math.abs(dy) > swipePx && kotlin.math.abs(dy) > kotlin.math.abs(dx)
 
     /**
+     * Whether a lift at ([x], [y]) is on the bar, [width] by [height]. A word stroke that starts
+     * on the bar's edge belongs to the bar and runs into the keys; picked by its column alone, it
+     * swapped or corrected the word before. Only a lift on the bar picks.
+     */
+    fun liftInBar(x: Float, y: Float, width: Int, height: Int): Boolean =
+        x >= 0f && x <= width && y >= 0f && y <= height
+
+    /**
      * Whether a swap of [dy] brings the word above into place: a downward drag does, as a list
      * scrolls under the thumb. [reversed] is the setting for those who read it the other way, the
      * swipe pointing at the word it fetches.

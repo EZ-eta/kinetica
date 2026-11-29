@@ -41,7 +41,8 @@ import java.util.concurrent.Executor
  * What the keyboard learns from use: each word's personal count, its learned capital, the pairs
  * it follows, and the emoji picks. The live maps change at once, Room on [dbExecutor] behind them.
  *
- * Nothing is learned where the field [EditorState.teachesNothing]. [languageOf] is the service's
+ * Nothing is learned where the field [EditorState.teachesNothing], but a weight slide the switch
+ * lets through ([weightSlideLearns]). [languageOf] is the service's
  * provenance for a word on offer; [wordPending] and [reload] belong to the dictionary reload,
  * which never swaps a predictor mid-word.
  */
@@ -107,9 +108,12 @@ internal class Learner(
      * [amount] may be negative (slide-to-de-reinforce); both the live map here
      * and the DAO (`MAX(0, ...)`) clamp at zero so a downgrade can never drive
      * a count negative. False when the word was refused, so a take-back has no count to remove.
+     *
+     * [slide]: a weight slide on the bar, the one learn a no-learning field may let through.
      */
-    fun learnWord(word: String, amount: Int = 1, lang: String = languageOf(word)): Boolean {
-        if (editorState().teachesNothing) return false
+    fun learnWord(word: String, amount: Int = 1, lang: String = languageOf(word), slide: Boolean = false): Boolean {
+        val field = editorState()
+        if (field.teachesNothing && !(slide && weightSlideLearns(true, field.privateMode, config().privateWeightSlide))) return false
         val w = word.lowercase()
         if (!learnable(w)) return false
         // A blocked word is not learned back: its row would count up again behind the block.

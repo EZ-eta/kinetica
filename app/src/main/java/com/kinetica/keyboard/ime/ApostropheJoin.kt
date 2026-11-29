@@ -65,6 +65,38 @@ internal fun apostropheJoins(
     }
 }
 
+/**
+ * Whether a tapped apostrophe joins [word], a tapped word in hand, as the start of a contraction no
+ * lexicon holds yet (`y'all`, `o'`): its next key decides ([contractionOpen]). Refused for an elision head
+ * of an enabled eliding language ([heads]: `l'altro`, `qu'il` stay two words), and on a board no
+ * language in its script writes contractions on: one outside [ELIDING_LANGUAGES] has to be resident.
+ */
+internal fun opensContraction(
+    word: String,
+    residents: List<Pair<String, WordPredictor>>,
+    alphabet: Alphabet,
+    heads: Set<String>,
+): Boolean {
+    if (word.isEmpty() || alphabet.apostrophe < 0 || !learnable(word.lowercase())) return false
+    if (word.lowercase() in heads) return false
+    return residents.any { (lang, p) -> lang !in ELIDING_LANGUAGES && p.alphabet === alphabet }
+}
+
+/**
+ * Whether [word], the word in hand, holds a tapped apostrophe that only [opensContraction] took: no
+ * lexicon outside [ELIDING_LANGUAGES] of the board's script goes on from it, so a stroke after it would
+ * decode nothing and the word ends before the stroke, and a word ending on it learns its letters alone.
+ */
+internal fun contractionOpen(word: String, residents: List<Pair<String, WordPredictor>>, alphabet: Alphabet): Boolean =
+    '\'' in word && residents.none { (lang, p) -> lang !in ELIDING_LANGUAGES && p.alphabet === alphabet && p.isLivePrefix(word) }
+
+/**
+ * What a committed [word] is learned and remembered as when [open] ([contractionOpen]): without a
+ * trailing apostrophe no letter followed (`hello'`, a closing quote, is `hello`, as the break gave).
+ */
+internal fun openTailDropped(word: String, open: Boolean): String =
+    if (open && word.length > 1 && word.endsWith('\'')) word.dropLast(1) else word
+
 /** Whether [languages], the enabled ones, include one whose apostrophe elides. */
 internal fun elidingEnabled(languages: Collection<String>): Boolean = languages.any { it in ELIDING_LANGUAGES }
 

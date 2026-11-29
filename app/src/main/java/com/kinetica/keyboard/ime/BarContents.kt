@@ -104,7 +104,7 @@ internal class BarContents(private val ime: KineticaIME) {
 
     /** A recent word's alternative as its column shows it: cased like the word, then the pronoun rule. */
     private fun recentAlternate(written: CharSequence, alt: String, languages: Map<String, String>): String =
-        AutoCapitalization.forWord(matchCase(written, alt), ime.config.language, languages[alt.lowercase()] ?: ime.config.language)
+        AutoCapitalization.forWord(matchCase(written, alt), ime.config.language, languages[alt.lowercase()] ?: ime.config.language, ime.config.capitalizeI)
 
     /**
      * Swaps a recent word for one it beat, where the editor still holds it: the text from the
@@ -133,15 +133,17 @@ internal class BarContents(private val ime: KineticaIME) {
         ime.forgetCommitMarks()
         ime.ich.replaceBeforeCursor(span, rewritten)
         ime.expectAfter(span, rewritten.length, rewritesWord = true)
-        recentWords.onReplaced(back, replacement)
+        // The swap is the user's correction, so the weight moves as a correction pick's does,
+        // and the pairs with its neighbours move with it. The old word goes back where it was
+        // filed, at any depth; the entry keeps the new word's filing for the next swap.
+        val lang = ime.filedLanguage(replacement, entry.languages[word.lowercase()] ?: ime.languageOf(replacement))
+        val oldLang = swapTakeBackLanguage(entry, ime.languageOf(entry.word))
+        recentWords.onReplaced(back, replacement, lang)
         if (back == 0) ime.lastCommit.onReplaced(replacement)
         ime.composer?.replaceCommit(back, entry.word.lowercase(), replacement.lowercase())
-        DecodeTrace.log { "  recent pick back=$back old=${entry.word} new=$replacement" }
-        // The swap is the user's correction, so the weight moves as a correction pick's does,
-        // and the pairs with its neighbours move with it.
-        val lang = ime.filedLanguage(replacement, entry.languages[word.lowercase()] ?: ime.languageOf(replacement))
+        DecodeTrace.log { "  recent pick back=$back old=${entry.word} new=$replacement from=$oldLang to=$lang" }
         ime.learner.learnWord(replacement, lang = lang)
-        if (!entry.word.equals(replacement, ignoreCase = true)) ime.learner.unlearnWord(entry.word)
+        if (!entry.word.equals(replacement, ignoreCase = true)) ime.learner.unlearnWord(entry.word, filed = oldLang)
         // A neighbour counts only across whitespace: `end. Next` is no pair, as learnPair agrees.
         val prev = if (back + 1 < aligned.size) {
             val p = entries[entries.size - 2 - back].word
@@ -158,7 +160,6 @@ internal class BarContents(private val ime: KineticaIME) {
             null
         }
         // The pairs taken back were learned with the old word, in its language.
-        val oldLang = entry.languages[entry.word.lowercase()] ?: ime.languageOf(entry.word)
         for (m in recentPairMoves(prev, entry.word, replacement, next)) {
             ime.learner.adjustPair(m.prev, m.word, pairMoveLanguage(m, oldLang, lang), m.delta)
         }
@@ -190,7 +191,7 @@ internal class BarContents(private val ime: KineticaIME) {
         val prev = previousWordForPrediction(ime.ich.textBeforeCursor(PREDICT_TAIL_CHARS))
         val found = if (prev == null) emptyList() else predictNext(prev).filter { it.word.lowercase() !in ime.residents.blockedSpellings }
         // The pronoun's own capital, which a prediction never went through displayWord for.
-        val shown = found.map { AutoCapitalization.forWord(it.word, ime.config.language, it.language.ifEmpty { ime.config.language }) }
+        val shown = found.map { AutoCapitalization.forWord(it.word, ime.config.language, it.language.ifEmpty { ime.config.language }, ime.config.capitalizeI) }
         // Against what the bar shows now: it can be cleared behind these predictions' back.
         if (found.isNotEmpty() && bar.showsWords(shown)) {
             barPredictions = found
@@ -234,7 +235,7 @@ internal class BarContents(private val ime: KineticaIME) {
             }
             return false
         }
-        val shown = found.map { AutoCapitalization.forWord(it.word, ime.config.language, it.language.ifEmpty { ime.config.language }) }
+        val shown = found.map { AutoCapitalization.forWord(it.word, ime.config.language, it.language.ifEmpty { ime.config.language }, ime.config.capitalizeI) }
         barPredictions = found
         besideShown = true
         ime.wordState.candidateLanguages = found.filter { it.language.isNotEmpty() }
@@ -313,7 +314,7 @@ internal class BarContents(private val ime: KineticaIME) {
             asWritten = keepsAsWritten(ws.reloadedWord, ws.tentativeWord),
         ) {
             if (p == null || threshold == null) null
-            else p.tapAutocorrect(ws.lastLiteral, ws.lastTentative, threshold)?.let { ime.displayWord(it.word) }
+            else p.tapAutocorrect(ws.lastLiteral, ws.lastTentative, threshold, ws.lastLiteralScore)?.let { ime.displayWord(it.word) }
         }
     }
 
@@ -457,15 +458,16 @@ internal class BarContents(private val ime: KineticaIME) {
 
     /** Long-press weight adjustment from the bar: signed, scaled by config. */
     fun onSuggestionReinforced(word: String, delta: Int) {
-        if (ime.editorState.teachesNothing || delta == 0) return
+        val field = ime.editorState
+        if (delta == 0 || !weightSlideLearns(field.teachesNothing, field.privateMode, ime.config.privateWeightSlide)) return
         if (expansionsOnBar()) {
             DecodeTrace.log { "  weight refused word=$word src=expansion" }
             return
         }
         // A recent word learns in the language it was decoded in, as its swap does.
         val lang = recentWords.languageOf(word) ?: ime.languageOf(word)
-        DecodeTrace.log { "  weight slide word=$word delta=$delta lang=$lang" }
-        ime.learner.learnWord(word, delta, lang)
+        DecodeTrace.log { "  weight slide word=$word delta=$delta lang=$lang private=${field.teachesNothing}" }
+        ime.learner.learnWord(word, delta, lang, slide = true)
         ime.views.vibrateForKeyPress()
         // Redraw so the adjusted badge appears under the finger, on the columns too.
         pushSuggestions()

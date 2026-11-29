@@ -88,11 +88,24 @@ class ClipSourceTest {
     @Test
     fun noPaneAndNoPasteInAPasswordField() {
         val open = body(keeper, "fun open(src: String)")
-        val refuse = open.indexOf("if (ime.editorState.privateMode)")
+        assertTrue(open.contains("val pane = ClipIntake.paneFor(ime.editorState.privateMode, ime.config.clipHistory)"))
+        val refuse = open.indexOf("if (pane == ClipIntake.Pane.REFUSED) {")
         assertTrue(refuse >= 0)
         assertTrue(refuse < open.indexOf("container.showClipPane("))
-        assertTrue(open.indexOf("if (!ime.config.clipHistory)") < open.indexOf("container.showClipPane("))
+        assertTrue(open.substring(refuse, open.indexOf("container.showClipPane(")).contains("return"))
         assertTrue(body(keeper, "private fun paste(clip: Clip)").contains("ime.editorState.privateMode ||"))
+    }
+
+    /** With the history off the pane opens on the offer, and shows no clip until it is on. */
+    @Test
+    fun theOffPaneOffersTheSwitch() {
+        val refresh = body(keeper, "private fun refresh(): Int")
+        val off = refresh.indexOf("if (!ime.config.clipHistory) {")
+        assertTrue(off >= 0)
+        assertTrue(refresh.indexOf("view?.showOffer()", off) > off)
+        assertTrue(off < refresh.indexOf("ClipVault.live("))
+        assertTrue(keeper.contains("onTurnOn = { turnOn() },"))
+        assertTrue(body(keeper, "private fun turnOn()").contains("putBoolean(Prefs.CLIP_HISTORY, true)"))
     }
 
     @Test

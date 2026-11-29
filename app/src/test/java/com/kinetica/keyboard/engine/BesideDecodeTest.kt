@@ -62,7 +62,7 @@ class BesideDecodeTest {
 
     private class Capture : WordComposer.Callbacks {
         var candidates: List<WordCandidate> = emptyList()
-        override fun onCandidates(candidates: List<WordCandidate>, tentative: WordCandidate?, literal: String, generation: Int) {
+        override fun onCandidates(candidates: List<WordCandidate>, tentative: WordCandidate?, literal: String, generation: Int, literalScore: Float) {
             this.candidates = candidates
         }
     }

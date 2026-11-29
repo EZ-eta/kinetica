@@ -156,10 +156,26 @@ object KineticaConstants {
      * but 19 empty decodes; 0.25 cost three autocorrections. 0.49 and 0.51 leave every captured lead and
      * top five as 0.5 does. Negative: off.
      */
-    const val TAP_EDIT_PEN_KW = 0.5064f
+    const val TAP_EDIT_PEN_KW = 0.4905f
 
     /** Fewest taps before one may be skipped or a letter added: a short word has too many neighbours. Reasoned, not swept. */
     const val TAP_EDIT_MIN_TAPS = 5
+
+    /**
+     * Taps up to which the fuzzy and transposed passes run on a full list too. `kr` and `thr` fill
+     * the list with their own completions, so `or` and `the` were never read. 3 reaches `thr`;
+     * 2 does not; 4 adds churn and no row.
+     */
+    const val TAP_FALLBACK_FULL_HEAP_MAX_TAPS = 3
+
+    /**
+     * Tapped letters that spell a list word are written as typed unless the lead scores this many
+     * times their own best reading in either list (`WordPredictor.tapAutocorrect`). The lowest fix
+     * read in the captures is 1.58 (`yo` to `to`), the highest word meant 1.47 (`id` for `i'd`); 1.5
+     * moves the same rows, 1.75 drops `fi` to `di` and `yo` to `to`, 1.0 rewrites 18 kept commits
+     * against 5. Negative: off.
+     */
+    const val TAP_LITERAL_YIELD_RATIO = 1.55f
 
     /**
      * Trie nodes a list-prefix walk visits before it answers yes. Apostrophe subtrees are a few
@@ -179,7 +195,7 @@ object KineticaConstants {
      * turns onto it from the travel. About 60 keeps the gentle bend of a letter passed on the way.
      * Reasoned on the elision goldens; 59.7 and 61.2 read every captured row and gate row alike.
      */
-    const val LEAD_IN_TURN_DEG = 60.61f
+    const val LEAD_IN_TURN_DEG = 60.49f
 
     /**
      * Radius, kw, around the apostrophe key's centre inside which a stroke passes over it. The key is
@@ -194,7 +210,7 @@ object KineticaConstants {
      * the key 1.4 reads 3 more `peter's`, 1.7 reads 7, 2.0 and 2.5 no more; none lost. 1.666 and 1.734 read
      * the rows 1.7 reads. One key contact only: an overshoot onto the key crosses two.
      */
-    const val APOSTROPHE_TOUCH_ARC_KW = 1.684f
+    const val APOSTROPHE_TOUCH_ARC_KW = 1.697f
 
     /**
      * Distance, kw, from the corner past the apostrophe key within which the first letter of the word
@@ -559,7 +575,7 @@ object KineticaConstants {
      * at every charge; on its own run 1.0 kw (keep 0.5) loses a polyline and a corpus row, 3.0 kw (keep
      * 0.1) gives up a traced row; a lead over 0.6 adds two traced rows and fires more often.
      */
-    const val DROPPED_TAP_COST_KW = 2.006f
+    const val DROPPED_TAP_COST_KW = 2.002f
 
     /** Score factor on a reading that drops a tap, so it leads only a word the strokes fit far better. */
     const val DROPPED_TAP_KEEP = 0.25f
@@ -752,7 +768,7 @@ object KineticaConstants {
      * range of 21-26 kw that loses no row, and 21.97 moves no captured lead from it; at 18 a sloppy
      * `understanding` reads `undertaking`.
      */
-    const val LONG_STROKE_KW = 21.97f
+    const val LONG_STROKE_KW = 21.98f
 
     /** The score's saturation for a buffer whose swipes add up to [arcKw]. */
     fun saturationFor(arcKw: Float): Float =

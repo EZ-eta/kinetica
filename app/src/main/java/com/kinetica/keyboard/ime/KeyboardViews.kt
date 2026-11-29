@@ -24,7 +24,6 @@
 
 package com.kinetica.keyboard.ime
 
-import android.content.res.Configuration
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -41,7 +40,9 @@ import com.kinetica.keyboard.layout.LandscapeArrangement
 import com.kinetica.keyboard.layout.LayoutLoader
 import com.kinetica.keyboard.layout.SymbolRows
 import com.kinetica.keyboard.settings.KeyboardHeights
+import com.kinetica.keyboard.settings.LanguageMode
 import com.kinetica.keyboard.settings.Prefs
+import com.kinetica.keyboard.settings.ScreenOrientation
 import com.kinetica.keyboard.ui.BackdropCrop
 import com.kinetica.keyboard.ui.BackdropFit
 import com.kinetica.keyboard.ui.EmojiAssets
@@ -164,8 +165,9 @@ internal class KeyboardViews(private val ime: KineticaIME) {
             .edit().putInt(key, pct).apply()
     }
 
-    private fun isLandscape(): Boolean =
-        ime.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    private fun isLandscape(): Boolean = ScreenOrientation.landscape(
+        ime.resources.configuration, PreferenceManager.getDefaultSharedPreferences(ime),
+    )
 
     /** Pushes the current [config] and editor-derived flags into the views. */
     fun applyViewConfig() {
@@ -207,6 +209,7 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         kv.keyBorderDp = ime.config.keyBorderDp
         kv.swipeLook = ime.config.swipeLook
         kv.longPressMs = ime.config.longPressMs
+        kv.holdMenuOnLift = ime.config.holdMenuOnLift
         kv.chordArmMs = ime.config.chordArmMs
         kv.chordLabelsEnabled = ime.config.chordLabels
         kv.spaceWiggle = ime.config.spaceChordWiggle
@@ -287,6 +290,7 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         )
         ime.keyboardView?.setBackdropLook(on, BackdropFit.alpha255(ime.config.keyAlphaPct))
         ime.suggestionBar?.overBackdrop = on
+        ime.autofill?.restyle()
     }
 
     /**
@@ -328,9 +332,20 @@ internal class KeyboardViews(private val ime: KineticaIME) {
      */
     private fun spacebarLabel(): String? {
         val parts = ArrayList<String>(2)
-        if (ime.config.enabledLanguages.size > 1) parts.add(ime.config.language.uppercase())
+        // Under Follow the code is the language the typing leans to.
+        val named = if (ime.config.languageMode == LanguageMode.FOLLOW) {
+            ime.followCue.label(ime.config.language)
+        } else {
+            ime.config.language
+        }
+        if (ime.config.enabledLanguages.size > 1) parts.add(named.uppercase())
         if (ime.config.peckMode) parts.add("TAP")
         return if (parts.isEmpty()) null else parts.joinToString(" · ")
+    }
+
+    /** Redraws the spacebar's code alone, after Follow's lean moves. */
+    fun refreshSpacebarLabel() {
+        ime.keyboardView?.languageLabel = spacebarLabel()
     }
 
     fun keyboardHeightPx(): Int = numberRowPx(

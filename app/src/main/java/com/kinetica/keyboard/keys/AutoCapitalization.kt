@@ -29,7 +29,7 @@ package com.kinetica.keyboard.keys
  *
  * Case otherwise comes from position: [ShiftState] reads taps and the editor's caps mode and knows
  * nothing about the word. English's lone first-person pronoun is the exception, where the
- * language decides: "i" written alone is always "I".
+ * language decides: "i" written alone is "I".
  *
  * Not a dictionary or autocorrect rule: autocorrect never touches a word the dictionary holds,
  * and "i" is in `en_wordlist`. The English list stays lowercase (`FoldCaseInertnessTest`), since a
@@ -39,6 +39,9 @@ package com.kinetica.keyboard.keys
  * The pronoun's contractions, `i'm`, `i've`, `i'd`, follow the word's language, not the active
  * one: only the English list holds them, and an English word typed with Italian active is still
  * English.
+ *
+ * Its own switch, Capitalize English I, apart from Capitalize sentences: some people write all in
+ * lowercase, others want no sentence capitals but still `I`.
  *
  * A pure function in its own file because its caller, `KineticaIME`, has no JVM tests; the rule
  * is test-locked and only its wiring is device-verified.
@@ -51,9 +54,11 @@ object AutoCapitalization {
      * and in Spanish loanwords, so the rule must not fire there.
      *
      * Applied to the word as a unit, so "in" is left alone but the "i" of "i.e." becomes "I",
-     * the accepted cost of the rule and what other keyboards do too.
+     * the accepted cost of the rule and what other keyboards do too. [on] is Capitalize
+     * English I: off, every word comes back as written.
      */
-    fun forWord(word: String, lang: String, wordLang: String = lang): String = when {
+    fun forWord(word: String, lang: String, wordLang: String = lang, on: Boolean = true): String = when {
+        !on -> word
         lang == "en" && word.length == 1 && (word[0] == 'i' || word[0] == 'I') -> "I"
         (lang == "en" || wordLang == "en") && isPronounContraction(word) -> "I" + word.substring(1)
         else -> word

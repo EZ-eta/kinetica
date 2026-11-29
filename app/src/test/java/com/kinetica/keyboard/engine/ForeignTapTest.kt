@@ -53,7 +53,7 @@ class ForeignTapTest {
 
     private class Capture : WordComposer.Callbacks {
         var literal: String? = null
-        override fun onCandidates(candidates: List<WordCandidate>, tentative: WordCandidate?, literal: String, generation: Int) {
+        override fun onCandidates(candidates: List<WordCandidate>, tentative: WordCandidate?, literal: String, generation: Int, literalScore: Float) {
             this.literal = literal
         }
     }

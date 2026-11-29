@@ -64,6 +64,7 @@ class LanguageDetectGoldenTest {
             tentative: WordCandidate?,
             literal: String,
             generation: Int,
+            literalScore: Float,
         ) {
             this.candidates = candidates
             this.tentative = tentative

@@ -116,4 +116,42 @@ object KeyboardHeights {
     /** The suggestion bar's height in dp: one row, or taller with recent words on. */
     fun barDp(settingDp: Int, recentWords: Boolean): Float =
         settingDp * if (recentWords) RECENT_BAR_TALL else 1f
+
+    /** Space above, below and between autofill pills, so two pills never read as one. */
+    const val AUTOFILL_PILL_GAP_DP = 4f
+
+    /** A pill's floor: an icon and one line of text; the bar's slider stops at 24 too. */
+    const val AUTOFILL_PILL_MIN_DP = 24f
+
+    /** A pill's ceiling: a 48 dp touch target. A 72 dp bar would otherwise draw 64 dp pills. */
+    const val AUTOFILL_PILL_MAX_DP = 48f
+
+    /** The narrowest pill: a manager's icon alone, still a 48 dp target. */
+    const val AUTOFILL_PILL_MIN_WIDTH_DP = 48f
+
+    /**
+     * The pills' height in dp, from the bar's one-row setting: the tall recent-words bar keeps
+     * one-row pills. The floor never passes the bar, and it stays under the ceiling, so the range
+     * cannot invert.
+     */
+    fun autofillPillDp(settingDp: Int): Float =
+        (settingDp - 2 * AUTOFILL_PILL_GAP_DP)
+            .coerceIn(minOf(AUTOFILL_PILL_MIN_DP, settingDp.toFloat()), AUTOFILL_PILL_MAX_DP)
+
+    /** The size range a password manager draws its pills in, in px. */
+    data class PillSize(val minWidth: Int, val maxWidth: Int, val height: Int)
+
+    /**
+     * One height for every pill; any width from an icon alone to the screen less its gaps. A
+     * screen narrower than one pill keeps the minimum: max below min is refused by the renderer.
+     */
+    fun autofillPillPx(settingDp: Int, screenWidthPx: Int, density: Float): PillSize {
+        val gap = (AUTOFILL_PILL_GAP_DP * density).toInt()
+        val minWidth = (AUTOFILL_PILL_MIN_WIDTH_DP * density).toInt()
+        return PillSize(
+            minWidth = minWidth,
+            maxWidth = maxOf(screenWidthPx - 2 * gap, minWidth),
+            height = (autofillPillDp(settingDp) * density).toInt().coerceAtLeast(1),
+        )
+    }
 }

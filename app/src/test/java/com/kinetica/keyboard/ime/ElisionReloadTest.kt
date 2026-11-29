@@ -195,4 +195,20 @@ class ElisionReloadTest {
         assertTrue(src.contains("midWordPiece(around, ::isResidentWord, ime::joinsAtApostrophe)"))
         assertTrue(src.contains("midWordStillThere(before, after, offer, ::isResidentWord, ime::joinsAtApostrophe)"))
     }
+    @Test
+    fun aNewContractionJoinedAtTheTapReopensWhole() {
+        // The reload asks the tap's join, so `y'all`, joined as typed, comes back as one word.
+        val en = "en" to english()
+        val it = "it" to italian()
+        val heads = elisionHeadsFor(listOf("en", "it"))
+        val joins: (String) -> Boolean = { w ->
+            apostropheJoins(w, listOf(en, it), Alphabet.LATIN, elidingOn = true, heads = heads) ||
+                opensContraction(w, listOf(en, it), Alphabet.LATIN, heads)
+        }
+        assertEquals("y'all", reloadFragment("y'all", { false }, joins))
+        assertEquals("rock'n'roll", reloadFragment("rock'n'roll", { false }, joins))
+        // Italian on: an elision head still breaks, so `l'al` reopens as `al`.
+        assertEquals("al", reloadFragment("l'al", { false }, joins))
+        assertEquals("ann", reloadFragment("dell'ann", { false }, joins))
+    }
 }

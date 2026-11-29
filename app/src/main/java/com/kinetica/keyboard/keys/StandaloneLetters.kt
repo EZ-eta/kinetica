@@ -57,7 +57,7 @@ object StandaloneLetters {
      * The letters. Each set is a closed list of function words, not a judgement about frequency:
      *
      *  - `en`: the article `a` and the pronoun `I`. `AutoCapitalization` turns a lone `i` into
-     *    `I`, so the pronoun spaces and capitalizes together.
+     *    `I` while Capitalize English I is on, so the pronoun spaces and capitalizes together.
      *  - `it`: `a` (to), `e` (and), `i` (the, masculine plural), `o` (or). `è` (is) folds onto
      *    `e`.
      *  - `es`: `a` (to), `e` and `y` (and), `o` (or).
@@ -76,6 +76,8 @@ object StandaloneLetters {
      *    dialectal `og`). No native-speaker report behind it, so it is the narrowest reading.
      *  - `ro`: `a` (to / has), `e` (is, beside `este`) and `o` (the feminine indefinite
      *    article). `îi`, `ți` and the other clitics are two letters or hyphen-joined.
+     *  - `pt`: `a` (the, to), `e` (and) and `o` (the). `é` (is) and `à` (to the) fold onto `e`
+     *    and `a`.
      *  - `ru`: the one-letter prepositions and conjunctions а в и к о с у я.
      *  - `uk`: а в з і й о у я. Ukrainian writes і for "and" and з for "with".
      *  - `he`, `ar`: empty. Their one-letter words (Hebrew ו ה ב ל מ ש כ, Arabic و ب ل ف) are
@@ -91,6 +93,7 @@ object StandaloneLetters {
         "fr" -> FR
         "no" -> NO
         "ro" -> RO
+        "pt" -> PT
         "ru" -> RU
         "uk" -> UK
         "he" -> HE
@@ -108,6 +111,7 @@ object StandaloneLetters {
     private val FR = setOf('a', 'y')
     private val NO = setOf('a', 'i', 'o')
     private val RO = setOf('a', 'e', 'o')
+    private val PT = setOf('a', 'e', 'o')
     private val RU = setOf('а', 'в', 'и', 'к', 'о', 'с', 'у', 'я')
     private val UK = setOf('а', 'в', 'з', 'і', 'й', 'о', 'у', 'я')
     private val HE = emptySet<Char>()
