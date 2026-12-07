@@ -24,6 +24,9 @@
 
 package com.kinetica.keyboard.ui
 
+import com.kinetica.keyboard.keys.WordCase
+import kotlin.math.abs
+
 /**
  * The word-dropdown bar: the last few words as chips, each opening a list of what could replace
  * it. Pure, so which chips show, which word each list marks and where the list sits are testable
@@ -108,10 +111,86 @@ object WordChips {
         return (rel / (width / MAX)).toInt().takeIf { it < count } ?: -1
     }
 
-    /** How many rows of [rowHeight] the list shows of [options] in the [room] below the bar. */
-    fun rows(options: Int, room: Float, rowHeight: Float): Int {
-        if (rowHeight <= 0f) return 0
-        return minOf(options, (room / rowHeight).toInt()).coerceAtLeast(0)
+    /** What a word's menu offers, opened by a right swipe on it in a list, in the order drawn. */
+    enum class Action {
+        BLOCK,
+        UNLEARN,
+        TITLE,
+        LOWER,
+        UPPER,
+        ;
+
+        /** The case a case row writes, or null for the others. */
+        val case: WordCase?
+            get() = when (this) {
+                TITLE -> WordCase.TITLE
+                LOWER -> WordCase.LOWER
+                UPPER -> WordCase.UPPER
+                else -> null
+            }
+    }
+
+    /** Whether a chip's list ends in a Retype button: a word that is written, not an offer. */
+    fun hasRetype(kind: Kind): Boolean = kind != Kind.NEXT
+
+    /**
+     * A list's shape below the bar: [rows] item rows showing at once, whether a [footer] row
+     * follows them, and how far the items scroll, [maxScroll], 0 when they all show.
+     */
+    data class Shape(val rows: Int, val footer: Boolean, val maxScroll: Float)
+
+    /**
+     * The shape of a list of [items] rows of [rowHeight] in the [room] below the bar. The footer
+     * is there for a [button] (Retype, Back) or for the arrows of a list too long to show whole,
+     * and takes a row from the items.
+     */
+    fun shape(items: Int, room: Float, rowHeight: Float, button: Boolean): Shape {
+        if (rowHeight <= 0f || items <= 0) return Shape(0, button, 0f)
+        val fit = (room / rowHeight).toInt().coerceAtLeast(0)
+        if (!button && items <= fit) return Shape(items, false, 0f)
+        val rows = minOf(items, fit - 1).coerceAtLeast(1)
+        return Shape(rows, true, ((items - rows) * rowHeight).coerceAtLeast(0f))
+    }
+
+    /** Which item a touch at [y] lands on, the items' top at [top] and scrolled by [scroll]; -1 off them. */
+    fun itemAt(y: Float, top: Float, rowHeight: Float, shape: Shape, scroll: Float, items: Int): Int {
+        if (rowHeight <= 0f || y < top || y >= top + shape.rows * rowHeight) return -1
+        val i = ((y - top + scroll) / rowHeight).toInt()
+        return if (i in 0 until items) i else -1
+    }
+
+    /** The footer's three parts: the up arrow at the left, the button, the down arrow at the right. */
+    enum class FooterPart { UP, BUTTON, DOWN }
+
+    /**
+     * Which footer part [x] is on, on a list from [left] [width] wide. The arrows, each
+     * [arrowWidth] wide, are there only when the list scrolls; without them it is all button.
+     */
+    fun footerPartAt(x: Float, left: Float, width: Float, arrowWidth: Float, scrolls: Boolean): FooterPart = when {
+        !scrolls -> FooterPart.BUTTON
+        x < left + arrowWidth -> FooterPart.UP
+        x >= left + width - arrowWidth -> FooterPart.DOWN
+        else -> FooterPart.BUTTON
+    }
+
+    /** An arrow tap: a page of the list on, keeping one row of the last page in view. */
+    fun pageScroll(scroll: Float, shape: Shape, rowHeight: Float, down: Boolean): Float {
+        val step = (shape.rows - 1).coerceAtLeast(1) * rowHeight
+        return (if (down) scroll + step else scroll - step).coerceIn(0f, shape.maxScroll)
+    }
+
+    /** A drag along a row, rightward, by at least [threshold] and mostly sideways: the word's menu. */
+    fun isMenuSwipe(dx: Float, dy: Float, threshold: Float): Boolean = dx >= threshold && dx > abs(dy) * 1.5f
+
+    /**
+     * Where a word blocked from [slot]'s list at [index] was held, which decides whether it can
+     * leave the text too: the word written on the newest chip or in progress, as on the bar.
+     */
+    fun blockSource(slot: Slot, index: Int): BarAdjust.BlockSource = when {
+        index != slot.selected -> BarAdjust.BlockSource.OTHER
+        slot.kind == Kind.TYPING -> BarAdjust.BlockSource.LIVE
+        slot.kind == Kind.COMMITTED && slot.back == 0 -> BarAdjust.BlockSource.NEWEST_RECENT
+        else -> BarAdjust.BlockSource.OTHER
     }
 
     /**
@@ -120,13 +199,6 @@ object WordChips {
      */
     fun listLeft(chipLeft: Float, listWidth: Float, barWidth: Float): Float =
         chipLeft.coerceAtMost(barWidth - listWidth).coerceAtLeast(0f)
-
-    /** Which row of [rows] a touch at [y] below the list's top [top] is on; -1 off the list. */
-    fun rowAt(y: Float, top: Float, rowHeight: Float, rows: Int): Int {
-        if (rowHeight <= 0f || y < top) return -1
-        val r = ((y - top) / rowHeight).toInt()
-        return if (r < rows) r else -1
-    }
 
     /** Drawn on the live chip while a word is in progress and its decode has not come back. */
     const val PENDING_LABEL = "…"

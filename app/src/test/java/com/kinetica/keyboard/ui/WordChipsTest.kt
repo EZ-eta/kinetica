@@ -24,6 +24,7 @@
 
 package com.kinetica.keyboard.ui
 
+import com.kinetica.keyboard.keys.WordCase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -91,10 +92,67 @@ class WordChipsTest {
     }
 
     @Test
-    fun theListShowsOnlyTheRowsTheKeysHaveRoomFor() {
-        assertEquals(4, WordChips.rows(4, room = 600f, rowHeight = 100f))
-        assertEquals(3, WordChips.rows(8, room = 350f, rowHeight = 100f))
-        assertEquals(0, WordChips.rows(3, room = 50f, rowHeight = 100f))
+    fun aShortListWithNoButtonShowsWholeWithNoFooter() {
+        assertEquals(WordChips.Shape(4, footer = false, maxScroll = 0f), WordChips.shape(4, room = 600f, rowHeight = 100f, button = false))
+    }
+
+    @Test
+    fun theRetypeButtonTakesARowBelowTheWords() {
+        assertEquals(WordChips.Shape(4, footer = true, maxScroll = 0f), WordChips.shape(4, room = 600f, rowHeight = 100f, button = true))
+    }
+
+    @Test
+    fun aLongListScrollsAndGetsAFooterForItsArrows() {
+        // Ten words, room for four rows: three words and the footer, seven rows to scroll.
+        assertEquals(WordChips.Shape(3, footer = true, maxScroll = 700f), WordChips.shape(10, room = 450f, rowHeight = 100f, button = false))
+        assertEquals(WordChips.Shape(3, footer = true, maxScroll = 700f), WordChips.shape(10, room = 450f, rowHeight = 100f, button = true))
+    }
+
+    @Test
+    fun anArrowMovesAPageAndStopsAtEitherEnd() {
+        val shape = WordChips.Shape(3, footer = true, maxScroll = 700f)
+        assertEquals(200f, WordChips.pageScroll(0f, shape, 100f, down = true))
+        assertEquals(700f, WordChips.pageScroll(600f, shape, 100f, down = true))
+        assertEquals(0f, WordChips.pageScroll(100f, shape, 100f, down = false))
+    }
+
+    @Test
+    fun theFooterIsAllButtonUnlessTheListScrolls() {
+        assertEquals(WordChips.FooterPart.BUTTON, WordChips.footerPartAt(5f, 0f, 300f, 60f, scrolls = false))
+        assertEquals(WordChips.FooterPart.UP, WordChips.footerPartAt(5f, 0f, 300f, 60f, scrolls = true))
+        assertEquals(WordChips.FooterPart.BUTTON, WordChips.footerPartAt(150f, 0f, 300f, 60f, scrolls = true))
+        assertEquals(WordChips.FooterPart.DOWN, WordChips.footerPartAt(290f, 0f, 300f, 60f, scrolls = true))
+    }
+
+    @Test
+    fun aRightwardDragOpensTheMenuButAScrollDoesNot() {
+        assertEquals(true, WordChips.isMenuSwipe(dx = 80f, dy = 10f, threshold = 60f))
+        assertEquals(false, WordChips.isMenuSwipe(dx = 40f, dy = 0f, threshold = 60f))
+        assertEquals(false, WordChips.isMenuSwipe(dx = 80f, dy = 70f, threshold = 60f))
+        assertEquals(false, WordChips.isMenuSwipe(dx = -80f, dy = 0f, threshold = 60f))
+    }
+
+    @Test
+    fun onlyTheWordWrittenNowCanLeaveTheTextWhenBlocked() {
+        val newest = WordChips.committed("teh", listOf("the"), back = 0)
+        assertEquals(BarAdjust.BlockSource.NEWEST_RECENT, WordChips.blockSource(newest, 0))
+        assertEquals(BarAdjust.BlockSource.OTHER, WordChips.blockSource(newest, 1))
+        assertEquals(BarAdjust.BlockSource.OTHER, WordChips.blockSource(WordChips.committed("teh", emptyList(), back = 1), 0))
+        val typing = WordChips.current(listOf("hello", "help"), bold = 0, pending = true)!!
+        assertEquals(BarAdjust.BlockSource.LIVE, WordChips.blockSource(typing, 0))
+        val next = WordChips.current(listOf("the", "a"), bold = 0, pending = false)!!
+        assertEquals(BarAdjust.BlockSource.OTHER, WordChips.blockSource(next, 0))
+    }
+
+    @Test
+    fun theMenuOffersBlockUnlearnAndTheThreeCases() {
+        assertEquals(
+            listOf(null, null, WordCase.TITLE, WordCase.LOWER, WordCase.UPPER),
+            WordChips.Action.entries.map { it.case },
+        )
+        assertEquals(false, WordChips.hasRetype(WordChips.Kind.NEXT))
+        assertEquals(true, WordChips.hasRetype(WordChips.Kind.COMMITTED))
+        assertEquals(true, WordChips.hasRetype(WordChips.Kind.TYPING))
     }
 
     @Test
@@ -105,10 +163,13 @@ class WordChipsTest {
     }
 
     @Test
-    fun aTouchPicksTheRowItIsOn() {
-        assertEquals(0, WordChips.rowAt(10f, 0f, 100f, 3))
-        assertEquals(2, WordChips.rowAt(299f, 0f, 100f, 3))
-        assertEquals(-1, WordChips.rowAt(300f, 0f, 100f, 3))
-        assertEquals(-1, WordChips.rowAt(-1f, 0f, 100f, 3))
+    fun aTouchPicksTheWordUnderItWhereverTheListIsScrolled() {
+        val shape = WordChips.Shape(3, footer = true, maxScroll = 700f)
+        assertEquals(0, WordChips.itemAt(10f, 0f, 100f, shape, scroll = 0f, items = 10))
+        assertEquals(2, WordChips.itemAt(299f, 0f, 100f, shape, scroll = 0f, items = 10))
+        assertEquals(5, WordChips.itemAt(10f, 0f, 100f, shape, scroll = 500f, items = 10))
+        // The footer's row and above the list are no word.
+        assertEquals(-1, WordChips.itemAt(300f, 0f, 100f, shape, scroll = 0f, items = 10))
+        assertEquals(-1, WordChips.itemAt(-1f, 0f, 100f, shape, scroll = 0f, items = 10))
     }
 }

@@ -37,10 +37,14 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.PopupWindow
+import com.kinetica.keyboard.R
 import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.KineticaConstants
 import com.kinetica.keyboard.keys.ActionRow
+import com.kinetica.keyboard.keys.WordCase
+import kotlin.math.abs
 
 /**
  * Suggestion strip: one row of equal-width zones, each a tappable candidate word. How many share
@@ -103,6 +107,21 @@ class SuggestionBarView @JvmOverloads constructor(
 
         /** A recent word's alternative was tapped: [back] commits before the newest, 0 the newest. */
         fun onRecentPicked(back: Int, word: String)
+
+        /**
+         * A word chip's Retype: [back] commits before the newest, or [WordChips.CURRENT] for the
+         * word in progress. The word goes and the next gesture writes it again.
+         */
+        fun onChipRetype(back: Int)
+
+        /**
+         * A word chip's case action: [word], one of the chip's list, written in [case] in place
+         * of the chip's word. [back] as in [onChipRetype].
+         */
+        fun onChipCased(back: Int, word: String, case: WordCase)
+
+        /** A word chip's Unlearn: forget what was learned of [word], without blocking it. */
+        fun onWordUnlearned(word: String)
     }
 
     /**
@@ -1311,28 +1330,75 @@ class SuggestionBarView @JvmOverloads constructor(
     }
 
     /**
-     * The list under a chip: one row per option, as tall as a bar row, the word written now on a
-     * chip. Drawn with the bar's paints, so it themes with it.
+     * The list under a chip: one row per option, as tall as a bar row, in smaller type, the word
+     * written now marked. A footer row holds Retype and, when the list is longer than the room
+     * below the bar, arrows to page it; a drag up or down scrolls it too. A rightward swipe on a
+     * word turns the list into that word's menu: block, unlearn and its three cases, with Back in
+     * the footer. Drawn with the bar's paints, so it themes with it.
      */
     private inner class DropdownView(private val slot: WordChips.Slot, private val chipLeft: Float) : View(context) {
         private val rowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val wordPaint = Paint(textPaint)
+        private val boldPaint = Paint(primaryPaint)
         private val listRect = RectF()
-        private var downRow = -1
-        private var downInside = false
+        private val itemsRect = RectF()
+        private val arrowPath = android.graphics.Path()
+        private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+
+        /** The word whose menu shows, or null while the list does. */
+        private var menuWord: String? = null
+        private var scroll = 0f
+        private var downX = 0f
+        private var downY = 0f
+        private var lastY = 0f
+        private var downItem = -1
+        private var downFooter: WordChips.FooterPart? = null
+        private var dragging = false
+        private var swiped = false
+        private var shape = WordChips.Shape(0, false, 0f)
 
         private fun rowH(): Float = rowHeight()
+
+        private fun items(): List<String> {
+            val w = menuWord ?: return slot.options
+            return WordChips.Action.entries.map { action ->
+                when (action) {
+                    WordChips.Action.BLOCK -> context.getString(R.string.word_dropdown_block, w)
+                    WordChips.Action.UNLEARN -> context.getString(R.string.word_dropdown_unlearn, w)
+                    else -> action.case!!.applyTo(w)
+                }
+            }
+        }
+
+        /** The footer's button: Back in a menu, Retype under a written word, else none. */
+        private fun button(): String? = when {
+            menuWord != null -> context.getString(R.string.word_dropdown_back)
+            WordChips.hasRetype(slot.kind) -> context.getString(R.string.notice_retype)
+            else -> null
+        }
+
+        private fun arrowWidth(): Float = rowH()
 
         private fun layoutList() {
             val rh = rowH()
             val orn = BarMetrics.scale(rh, density)
-            primaryPaint.textSize = BarMetrics.textSize(rh, textScale)
+            wordPaint.set(textPaint)
+            boldPaint.set(primaryPaint)
+            wordPaint.textSize = BarMetrics.textSize(rh, textScale) * LIST_TEXT_SCALE
+            boldPaint.textSize = wordPaint.textSize
+            val items = items()
+            val label = button()
+            shape = WordChips.shape(items.size, height.toFloat(), rh, label != null)
+            scroll = scroll.coerceIn(0f, shape.maxScroll)
             val pad = TEXT_INSET_DP * density * orn * 2f
-            val widest = slot.options.maxOfOrNull { primaryPaint.measureText(it) } ?: 0f
-            val listW = maxOf(chipWidth(), widest + pad).coerceAtMost(this@SuggestionBarView.width.toFloat())
-            val rows = WordChips.rows(slot.options.size, height.toFloat(), rh)
-            val left = WordChips.listLeft(chipLeft, listW, this@SuggestionBarView.width.toFloat())
-            listRect.set(left, 0f, left + listW, rows * rh)
+            val widest = items.maxOfOrNull { boldPaint.measureText(it) } ?: 0f
+            val footerW = if (shape.footer) (label?.let { boldPaint.measureText(it) } ?: 0f) + pad + 2f * arrowWidth() else 0f
+            val barW = this@SuggestionBarView.width.toFloat()
+            val listW = maxOf(chipWidth(), widest + pad, footerW).coerceAtMost(barW)
+            val left = WordChips.listLeft(chipLeft, listW, barW)
+            itemsRect.set(left, 0f, left + listW, shape.rows * rh)
+            listRect.set(left, 0f, left + listW, itemsRect.bottom + if (shape.footer) rh else 0f)
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -1344,66 +1410,176 @@ class SuggestionBarView @JvmOverloads constructor(
             rowPaint.color = theme.suggestionBg
             rowPaint.alpha = 255
             canvas.drawRoundRect(listRect, corner, corner, rowPaint)
-            textPaint.textSize = BarMetrics.textSize(rh, textScale)
-            primaryPaint.textSize = textPaint.textSize
-            val baseOff = rh / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
-            val rows = WordChips.rows(slot.options.size, height.toFloat(), rh)
+            val baseOff = rh / 2f - (wordPaint.descent() + wordPaint.ascent()) / 2f
             val pad = 4f * density * orn
-            for (r in 0 until rows) {
-                val top = listRect.top + r * rh
-                val selected = r == slot.selected
-                if (selected || r == downRow) {
-                    zoneRect.set(listRect.left + pad, top + pad, listRect.right - pad, top + rh - pad)
+            val items = items()
+            canvas.save()
+            canvas.clipRect(itemsRect)
+            val first = (scroll / rh).toInt()
+            for (i in first..minOf(items.size - 1, first + shape.rows)) {
+                val top = itemsRect.top + i * rh - scroll
+                val selected = menuWord == null && i == slot.selected
+                if (selected || i == downItem) {
+                    zoneRect.set(itemsRect.left + pad, top + pad, itemsRect.right - pad, top + rh - pad)
                     canvas.drawRoundRect(zoneRect, corner, corner, chipPaint)
                 }
-                val paint = if (selected) primaryPaint else textPaint
-                val shown = fit(slot.options[r], paint, listRect.width())
-                canvas.drawText(shown, listRect.centerX(), top + baseOff, paint)
-                if (r > 0) canvas.drawRect(listRect.left + pad, top - 0.5f, listRect.right - pad, top + 0.5f, dividerPaint)
+                val paint = if (selected) boldPaint else wordPaint
+                canvas.drawText(fit(items[i], paint, itemsRect.width()), itemsRect.centerX(), top + baseOff, paint)
+                if (i > first) canvas.drawRect(itemsRect.left + pad, top - 0.5f, itemsRect.right - pad, top + 0.5f, dividerPaint)
             }
+            canvas.restore()
+            if (shape.footer) drawFooter(canvas, rh, pad, baseOff, corner)
             borderPaint.color = theme.accent
             borderPaint.strokeWidth = 1.5f * density * orn
             canvas.drawRoundRect(listRect, corner, corner, borderPaint)
         }
 
+        private fun drawFooter(canvas: Canvas, rh: Float, pad: Float, baseOff: Float, corner: Float) {
+            val top = itemsRect.bottom
+            canvas.drawRect(listRect.left, top - 0.5f, listRect.right, top + 0.5f, dividerPaint)
+            val scrolls = shape.maxScroll > 0f
+            val aw = if (scrolls) arrowWidth() else 0f
+            if (downFooter == WordChips.FooterPart.BUTTON) {
+                zoneRect.set(listRect.left + aw + pad, top + pad, listRect.right - aw - pad, top + rh - pad)
+                canvas.drawRoundRect(zoneRect, corner, corner, chipPaint)
+            }
+            button()?.let {
+                canvas.drawText(fit(it, boldPaint, listRect.width() - 2f * aw), listRect.centerX(), top + baseOff, boldPaint)
+            }
+            if (!scrolls) return
+            val size = CARET_DP * density * BarMetrics.scale(rh, density)
+            val cy = top + rh / 2f
+            drawArrow(canvas, listRect.left + aw / 2f, cy, size, up = true, live = scroll > 0f)
+            drawArrow(canvas, listRect.right - aw / 2f, cy, size, up = false, live = scroll < shape.maxScroll)
+        }
+
+        /** A paging arrow, faint at the end it can go no further toward. */
+        private fun drawArrow(canvas: Canvas, cx: Float, cy: Float, size: Float, up: Boolean, live: Boolean) {
+            val tip = if (up) -size / 2f else size / 2f
+            arrowPath.reset()
+            arrowPath.moveTo(cx - size / 2f, cy - tip / 2f)
+            arrowPath.lineTo(cx + size / 2f, cy - tip / 2f)
+            arrowPath.lineTo(cx, cy + tip / 2f)
+            arrowPath.close()
+            val alpha = badgePaint.alpha
+            if (!live) badgePaint.alpha = DEAD_ARROW_ALPHA
+            canvas.drawPath(arrowPath, badgePaint)
+            badgePaint.alpha = alpha
+        }
+
+        private fun footerAt(x: Float, y: Float): WordChips.FooterPart? {
+            if (!shape.footer || y < itemsRect.bottom || y > listRect.bottom) return null
+            if (x < listRect.left || x > listRect.right) return null
+            return WordChips.footerPartAt(x, listRect.left, listRect.width(), arrowWidth(), shape.maxScroll > 0f)
+        }
+
+        private fun itemAt(x: Float, y: Float): Int {
+            if (x < itemsRect.left || x > itemsRect.right) return -1
+            return WordChips.itemAt(y, itemsRect.top, rowH(), shape, scroll, items().size)
+        }
+
         override fun onTouchEvent(ev: MotionEvent): Boolean {
             layoutList()
-            val rows = WordChips.rows(slot.options.size, height.toFloat(), rowH())
-            val inside = ev.x >= listRect.left && ev.x <= listRect.right
-            val row = if (inside) WordChips.rowAt(ev.y, listRect.top, rowH(), rows) else -1
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    downInside = row >= 0
                     // Off the list: the list closes and the touch ends there.
-                    if (!downInside) {
+                    if (!listRect.contains(ev.x, ev.y)) {
                         dismissDropdown()
                         return true
                     }
-                    downRow = row
+                    downX = ev.x
+                    downY = ev.y
+                    lastY = ev.y
+                    dragging = false
+                    swiped = false
+                    downFooter = footerAt(ev.x, ev.y)
+                    downItem = if (downFooter == null) itemAt(ev.x, ev.y) else -1
                     invalidate()
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    if (downInside && row != downRow) {
-                        downRow = row
-                        invalidate()
-                    }
-                }
+                MotionEvent.ACTION_MOVE -> onMove(ev)
                 MotionEvent.ACTION_UP -> {
-                    if (downInside && row >= 0) {
-                        performClick()
-                        pickFromDropdown(slot, row)
-                    }
-                    downRow = -1
-                    downInside = false
-                    invalidate()
+                    if (!dragging && !swiped) onLift(ev)
+                    endTouch()
                 }
-                MotionEvent.ACTION_CANCEL -> {
-                    downRow = -1
-                    downInside = false
-                    invalidate()
-                }
+                MotionEvent.ACTION_CANCEL -> endTouch()
             }
             return true
+        }
+
+        private fun onMove(ev: MotionEvent) {
+            if (swiped) return
+            val dx = ev.x - downX
+            val dy = ev.y - downY
+            if (!dragging && downFooter == null && shape.maxScroll > 0f && abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                dragging = true
+                downItem = -1
+            }
+            if (dragging) {
+                scroll = (scroll - (ev.y - lastY)).coerceIn(0f, shape.maxScroll)
+                lastY = ev.y
+                invalidate()
+                return
+            }
+            val word = slot.options.getOrNull(downItem)
+            if (menuWord == null && word != null && WordChips.isMenuSwipe(dx, dy, MENU_SWIPE_DP * density)) {
+                swiped = true
+                menuWord = word
+                scroll = 0f
+                downItem = -1
+                invalidate()
+            }
+        }
+
+        private fun onLift(ev: MotionEvent) {
+            val part = downFooter
+            if (part != null) {
+                if (footerAt(ev.x, ev.y) != part) return
+                performClick()
+                when (part) {
+                    WordChips.FooterPart.UP -> scroll = WordChips.pageScroll(scroll, shape, rowH(), down = false)
+                    WordChips.FooterPart.DOWN -> scroll = WordChips.pageScroll(scroll, shape, rowH(), down = true)
+                    WordChips.FooterPart.BUTTON -> onButton()
+                }
+                return
+            }
+            val item = downItem
+            if (item < 0 || itemAt(ev.x, ev.y) != item) return
+            performClick()
+            val word = menuWord
+            if (word == null) {
+                pickFromDropdown(slot, item)
+            } else {
+                runAction(word, WordChips.Action.entries[item])
+            }
+        }
+
+        private fun onButton() {
+            if (menuWord != null) {
+                menuWord = null
+                scroll = 0f
+                return
+            }
+            if (!WordChips.hasRetype(slot.kind)) return
+            dismissDropdown()
+            listener?.onChipRetype(slot.back)
+        }
+
+        private fun runAction(word: String, action: WordChips.Action) {
+            dismissDropdown()
+            val l = listener ?: return
+            when (action) {
+                WordChips.Action.BLOCK -> l.onSuggestionBlocked(word, WordChips.blockSource(slot, slot.options.indexOf(word)))
+                WordChips.Action.UNLEARN -> l.onWordUnlearned(word)
+                else -> l.onChipCased(slot.back, word, action.case!!)
+            }
+        }
+
+        private fun endTouch() {
+            downItem = -1
+            downFooter = null
+            dragging = false
+            swiped = false
+            invalidate()
         }
 
         override fun performClick(): Boolean {
@@ -1542,6 +1718,12 @@ class SuggestionBarView @JvmOverloads constructor(
         // A chip's caret, the sign it opens a list; and how faint a predicted next word is drawn.
         const val CARET_DP = 7f
         const val NEXT_CHIP_ALPHA = 150
+
+        // A chip's list: its words a size down from the bar's, so more of a long word fits; how
+        // far a rightward swipe on a word goes before its menu opens; how faint a spent arrow is.
+        const val LIST_TEXT_SCALE = 0.8f
+        const val MENU_SWIPE_DP = 32f
+        const val DEAD_ARROW_ALPHA = 60
 
         // U+21BB. A symbol, not an icon: it themes with the text, scales with the bar and needs
         // no drawable.
