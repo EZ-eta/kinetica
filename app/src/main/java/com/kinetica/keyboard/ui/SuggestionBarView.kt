@@ -1334,7 +1334,7 @@ class SuggestionBarView @JvmOverloads constructor(
      * written now marked. A footer row holds Retype and, when the list is longer than the room
      * below the bar, arrows to page it; a drag up or down scrolls it too. A rightward swipe on a
      * word turns the list into that word's menu: block, unlearn and its three cases, with Back in
-     * the footer. Drawn with the bar's paints, so it themes with it.
+     * the footer, and a leftward swipe back to the list. Drawn with the bar's paints, so it themes with it.
      */
     private inner class DropdownView(private val slot: WordChips.Slot, private val chipLeft: Float) : View(context) {
         private val rowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1517,6 +1517,15 @@ class SuggestionBarView @JvmOverloads constructor(
             if (dragging) {
                 scroll = (scroll - (ev.y - lastY)).coerceIn(0f, shape.maxScroll)
                 lastY = ev.y
+                invalidate()
+                return
+            }
+            // A leftward swipe in a menu goes back to the list, as Back does.
+            if (menuWord != null && WordChips.isMenuSwipe(-dx, dy, MENU_SWIPE_DP * density)) {
+                swiped = true
+                menuWord = null
+                scroll = 0f
+                downItem = -1
                 invalidate()
                 return
             }
