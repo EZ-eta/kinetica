@@ -43,6 +43,7 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -68,6 +69,8 @@ import com.kinetica.keyboard.engine.Alphabet
 import com.kinetica.keyboard.ime.AlphaLayouts
 import com.kinetica.keyboard.ime.DictationHandoff
 import com.kinetica.keyboard.ime.KeyboardViews
+import com.kinetica.keyboard.ime.VoiceTap
+import com.kinetica.keyboard.ime.VoiceTapService
 import com.kinetica.keyboard.keys.ActionRow
 import com.kinetica.keyboard.layout.Key
 import com.kinetica.keyboard.layout.LandscapeArrangement
@@ -898,12 +901,90 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
                 true
             }
         }
+        findPreference<Preference>(Prefs.DICTATION_KEYBOARD)?.setOnPreferenceClickListener {
+            pickDictationKeyboard()
+            true
+        }
     }
 
-    /** Names the voice keyboard the voice key opens, read from the phone each time. */
-    private fun refreshDictationStatus() {
-        val pref = findPreference<Preference>(DICTATION_STATUS_KEY) ?: return
+    /**
+     * The second step of choosing a keyboard: the button the voice key presses in it, typed as a
+     * view id, such as its microphone. Blank, or Only switch, presses nothing.
+     */
+    private fun pickVoiceTapButton(keyboard: CharSequence) {
         val ctx = context ?: return
+        val field = EditText(ctx).apply {
+            setSingleLine()
+            hint = getString(R.string.pref_voice_tap_button_hint)
+            setText(VoiceTap.saved(ctx).orEmpty())
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle(getString(R.string.pref_voice_tap_button_title, keyboard))
+            .setMessage(R.string.pref_voice_tap_button_message)
+            .setView(field)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                VoiceTap.save(ctx, field.text.toString())
+                refreshDictationStatus()
+            }
+            .setNeutralButton(R.string.pref_voice_tap_button_none) { _, _ ->
+                VoiceTap.save(ctx, null)
+                refreshDictationStatus()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * The voice key's keyboard: automatic, or any keyboard turned on. One turned off is not
+     * listed; the Keyboard settings row below turns it on.
+     */
+    private fun pickDictationKeyboard() {
+        val ctx = context ?: return
+        val keyboards = DictationHandoff.keyboards(ctx)
+        val rows = listOf(getString(R.string.pref_dictation_keyboard_auto)) +
+            keyboards.map { it.loadLabel(ctx.packageManager).toString() }
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.pref_dictation_keyboard_title)
+            .setItems(rows.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    // The automatic voice keyboard listens by itself: nothing to press.
+                    DictationHandoff.choose(ctx, null)
+                    VoiceTap.save(ctx, null)
+                    refreshDictationStatus()
+                } else {
+                    DictationHandoff.choose(ctx, keyboards[which - 1].id)
+                    refreshDictationStatus()
+                    pickVoiceTapButton(rows[which])
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * Names what the voice key opens, read from the phone each time: the chosen keyboard and the
+     * button pressed in it, or else the voice keyboard.
+     */
+    private fun refreshDictationStatus() {
+        val ctx = context ?: return
+        val chosen = DictationHandoff.chosen(ctx)
+        val keyboard = chosen?.let { id -> DictationHandoff.keyboards(ctx).firstOrNull { it.id == id } }
+        val button = VoiceTap.saved(ctx)
+        findPreference<Preference>(Prefs.DICTATION_KEYBOARD)?.summary = when {
+            chosen == null -> getString(R.string.pref_dictation_keyboard_summary_auto)
+            keyboard == null -> getString(R.string.pref_dictation_keyboard_summary_off)
+            button == null -> getString(R.string.pref_dictation_keyboard_summary_set, keyboard.loadLabel(ctx.packageManager))
+            else -> getString(R.string.pref_dictation_keyboard_summary_button, keyboard.loadLabel(ctx.packageManager), button)
+        }
+        // The presser matters only for a keyboard the user chose, with a button to press in it.
+        findPreference<Preference>(VOICE_TAP_SERVICE_KEY)?.apply {
+            isVisible = chosen != null && button != null
+            summary = getString(
+                if (VoiceTapService.isOn(ctx)) R.string.pref_voice_tap_service_summary_on
+                else R.string.pref_voice_tap_service_summary_off,
+            )
+        }
+        val pref = findPreference<Preference>(DICTATION_STATUS_KEY) ?: return
         val found = DictationHandoff.find(ctx)
         pref.summary = if (found == null) {
             getString(R.string.pref_dictation_status_none)
@@ -1251,6 +1332,7 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         private const val LANGUAGES_KEY = "pref_group_languages"
         private const val HELP_KEY = "pref_group_learn"
         private const val DICTATION_STATUS_KEY = "pref_dictation_status"
+        private const val VOICE_TAP_SERVICE_KEY = "pref_voice_tap_service"
         private const val DICTATION_GET_KEY = "pref_dictation_get"
         private const val DICTATION_GET_FUTO_KEY = "pref_dictation_get_futo"
         // Visible enough to find by eye, faint enough not to read as a selection, and long

@@ -468,8 +468,9 @@ internal class EditorCommands(private val ime: KineticaIME) {
     }
 
     /**
-     * The voice key: the field goes to the voice keyboard the user installed, which hands it back
-     * when done. With none turned on, or a switch the system refuses, the screen naming one opens.
+     * The voice key: the app screen the user chose opens, or else the field goes to the voice
+     * keyboard the user installed, which hands it back when done. With neither, or a start or
+     * switch the system refuses, the screen naming one opens.
      */
     private fun startDictation() {
         ime.autospace.cancel()
@@ -477,6 +478,8 @@ internal class EditorCommands(private val ime: KineticaIME) {
         val found = DictationHandoff.find(ime)
         if (found != null) {
             try {
+                // A button named for that keyboard, such as its microphone: pressed once it shows.
+                VoiceTap.saved(ime)?.let { VoiceTap.arm(found.info.packageName, it, SystemClock.uptimeMillis()) }
                 ime.languageSync.switchTo(found.info.id, found.subtype)
                 DecodeTrace.log { "  dictation handoff to=${found.info.packageName}" }
                 return

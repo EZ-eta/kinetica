@@ -223,7 +223,7 @@
     <string name="pref_group_gestures_title">Scorciatoie e gesti</string>
     <string name="pref_group_gestures_summary">Accordi, swipe sui tasti, espansioni di testo, trascinamenti</string>
     <string name="pref_group_dictation_title">Dettatura</string>
-    <string name="pref_group_dictation_summary">Il tasto voce apre una tastiera vocale che installi tu. Kinetica non registra mai.</string>
+    <string name="pref_group_dictation_summary">Il tasto voce apre una tastiera vocale o una tastiera che scegli. Kinetica non registra mai.</string>
     <string name="pref_dictation_status_title">Tastiera vocale</string>
     <string name="pref_dictation_status_found">%1$s. Il tasto voce la apre.</string>
     <string name="pref_dictation_status_none">Nessuna attiva. Scaricane una qui sotto, poi attivala nelle impostazioni della tastiera.</string>

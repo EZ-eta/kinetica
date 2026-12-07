@@ -629,6 +629,19 @@ object Prefs {
      */
     const val APOSTROPHE_STROKES = "pref_apostrophe_strokes"
 
+    /**
+     * The keyboard the voice key switches to, by input method id: any keyboard turned on, for
+     * one whose own voice button the user wants. Unset: the first voice keyboard, as before.
+     */
+    const val DICTATION_KEYBOARD = "pref_dictation_keyboard"
+
+    /**
+     * A button to press in the keyboard chosen for the voice key, by view id, such as its
+     * microphone: asked right after that keyboard is chosen. The button presser presses it and
+     * switches back when dictation stops. Unset, or with the automatic keyboard: none.
+     */
+    const val VOICE_TAP_BUTTON = "pref_voice_tap_button"
+
 
     /**
      * Bumped whenever dictionary state changes outside the IME (base wordlist imported or
