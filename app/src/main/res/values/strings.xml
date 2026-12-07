@@ -495,6 +495,8 @@
     <string name="pref_space_chord_wiggle_summary">Once the spacebar shows its chords, a small move keeps them; the cursor moves only after a longer slide</string>
     <string name="pref_recent_text_pct_title">Recent words text size (%)</string>
     <string name="pref_recent_text_pct_summary">The recent-word columns, sized separately from the suggestions</string>
+    <string name="pref_word_dropdowns_title">Word dropdowns on the bar</string>
+    <string name="pref_word_dropdowns_summary">The bar shows your last three words. Tap one for a list of words that could replace it, then tap a word to swap it in. Takes the place of recent words while on</string>
     <string name="pref_recent_swipe_reversed_title">Reverse the recent-word swipe</string>
     <string name="pref_recent_swipe_reversed_summary">Swipe up on a recent word for the one above it, down for the one below. Off: down brings the word above, as a list scrolls</string>
     <string name="pref_bar_text_pct_title">Suggestion text size (%)</string>

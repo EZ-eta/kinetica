@@ -33,6 +33,7 @@ import com.kinetica.keyboard.keys.AutoCapitalization
 import com.kinetica.keyboard.ui.BarAdjust
 import com.kinetica.keyboard.ui.BarMark
 import com.kinetica.keyboard.ui.SuggestionBarView
+import com.kinetica.keyboard.ui.WordChips
 
 /**
  * What the suggestion bar shows when it is not the decode's own list: next words, the recent words'
@@ -70,10 +71,11 @@ internal class BarContents(private val ime: KineticaIME) {
      */
     fun pushRecent() {
         val bar = ime.suggestionBar ?: return
+        pushWordChips(bar)
         val entries = recentWords.entries()
         // With a selection up, the text before the cursor is not what the columns name, and a
         // rewrite would replace the selection too (the reason the strip clears there).
-        if (!ime.config.recentWords || ime.editorState.privateMode || entries.isEmpty() || ime.selectionLength() != 0) {
+        if (!ime.config.recentColumns || ime.editorState.privateMode || entries.isEmpty() || ime.selectionLength() != 0) {
             bar.recent = emptyList()
             return
         }
@@ -100,6 +102,30 @@ internal class BarContents(private val ime: KineticaIME) {
             )
         }
         bar.recent = cols
+    }
+
+    /**
+     * The committed words the editor still holds, oldest first, as chips for the word dropdowns,
+     * each listing every word it beat, its own language's first. Taken down on the same terms as
+     * the columns: a selection, private mode, or nothing committed yet.
+     */
+    private fun pushWordChips(bar: SuggestionBarView) {
+        val entries = recentWords.entries()
+        if (!ime.config.wordDropdowns || ime.editorState.privateMode || entries.isEmpty() || ime.selectionLength() != 0) {
+            bar.committedChips = emptyList()
+            return
+        }
+        val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
+        val aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+        val chips = ArrayList<WordChips.Slot>(aligned.size)
+        for (back in 0 until minOf(aligned.size, WordChips.MAX)) {
+            val e = entries[entries.size - 1 - back]
+            val start = before.length - aligned[back]
+            val shown = before.subSequence(start, start + e.word.length)
+            val alts = notBlocked(ownLanguageFirst(e.alternatives, e.languages, e.word, ime.config.language), ime.residents.blockedSpellings)
+            chips.add(0, WordChips.committed(shown.toString(), alts.map { recentAlternate(shown, it, e.languages) }, back))
+        }
+        bar.committedChips = chips
     }
 
     /** A recent word's alternative as its column shows it: cased like the word, then the pronoun rule. */

@@ -433,6 +433,12 @@
                 android:dependency="pref_recent_words"
                 android:defaultValue="false" />
             <SwitchPreferenceCompat
+                android:key="pref_word_dropdowns"
+                android:title="@string/pref_word_dropdowns_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_word_dropdowns_summary"
+                android:defaultValue="false" />
+            <SwitchPreferenceCompat
                 android:key="pref_badges_while_adjusting"
                 android:title="@string/pref_badges_while_adjusting_title"
                 app:singleLineTitle="false"

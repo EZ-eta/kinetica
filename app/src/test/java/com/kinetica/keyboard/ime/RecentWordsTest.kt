@@ -124,6 +124,16 @@ class RecentWordsTest {
     }
 
     @Test
+    fun aDropdownListsTheWordsOwnLanguageFirstAndKeepsTheRest() {
+        val langs = mapOf("word" to "en", "world" to "en", "work" to "en", "mondo" to "it", "parola" to "it")
+        assertEquals(
+            listOf("world", "work", "mondo", "parola"),
+            ownLanguageFirst(listOf("mondo", "world", "parola", "work"), langs, "word", "it"),
+        )
+        assertEquals(listOf("mondo"), ownLanguageFirst(listOf("mondo"), langs, "word", "it"))
+    }
+
+    @Test
     fun aSwapTakesTheOldPairsBackInTheOldWordsLanguage() {
         // All four moves were filed under the new word's language, so an Italian pair
         // taken back from the English store did nothing and the Italian one stayed.

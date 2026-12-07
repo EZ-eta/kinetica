@@ -266,6 +266,8 @@ data class KeyboardConfig(
     val nextWordBesideCount: Int,
     /** Recent words and their alternatives on a taller bar. */
     val recentWords: Boolean,
+    /** The last few words as chips, each opening a list of its replacements; over [recentWords]. */
+    val wordDropdowns: Boolean,
     /** Digits in their own row above the letters. */
     val numberRow: Boolean,
     /** Enabled languages in canonical cycle order; always contains [language]. */
@@ -283,6 +285,9 @@ data class KeyboardConfig(
     /** The editing page's keys. */
     val editPage: EditPage = EditPage.DEFAULT,
 ) {
+    /** The recent-word columns are drawn: the word dropdowns take the bar instead while on. */
+    val recentColumns: Boolean get() = recentWords && !wordDropdowns
+
     /** Page [page]'s three rows, for SymbolRows.apply. */
     fun symbolRows(page: Int): List<String?> =
         List(SymbolRows.ROWS) { symbolRowLines.getOrNull((page - 1) * SymbolRows.ROWS + it) }
@@ -571,6 +576,7 @@ data class KeyboardConfig(
                 prefs.getString(Prefs.NEXT_WORD_BESIDE_COUNT, Prefs.DEFAULT_NEXT_WORD_BESIDE_COUNT),
             ),
             recentWords = prefs.getBoolean(Prefs.RECENT_WORDS, Prefs.DEFAULT_RECENT_WORDS),
+            wordDropdowns = prefs.getBoolean(Prefs.WORD_DROPDOWNS, Prefs.DEFAULT_WORD_DROPDOWNS),
             numberRow = prefs.getBoolean(Prefs.NUMBER_ROW, Prefs.DEFAULT_NUMBER_ROW),
             enabledLanguages = enabledLanguages(prefs),
             britishSpelling = prefs.getBoolean(

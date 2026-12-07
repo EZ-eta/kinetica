@@ -152,6 +152,7 @@ object SettingsSynonyms {
         Prefs.AUTOSPACE_TIMER to listOf("autospace", "timer", "countdown", "progress", "delay", "wait"),
         Prefs.TIDY_SPACES to listOf("space", "spaces", "double space", "compress", "quote", "autospace"),
         Prefs.NUMBER_ROW to listOf("digits", "numbers", "number row", "numeric", "1234"),
+        Prefs.WORD_DROPDOWNS to listOf("dropdown", "drop-down", "menu", "previous word", "replace", "swap", "fix", "chips"),
         Prefs.RECENT_WORDS to listOf("thicc", "thick", "multi-row", "rows", "history", "previous word", "topbar", "swap"),
         Prefs.MENU_ACTIONS to listOf(
             "?123", "123", "hold", "long press", "shortcut", "gear", "undo", "menu",
