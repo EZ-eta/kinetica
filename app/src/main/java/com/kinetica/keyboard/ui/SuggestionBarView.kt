@@ -461,6 +461,14 @@ class SuggestionBarView @JvmOverloads constructor(
             invalidate()
         }
 
+    // Word dropdowns: the chip a touch went down on, or -1; the chip whose list is open, or -1.
+    private var chipDown = -1
+    private var openChip = -1
+    private var openSlot: WordChips.Slot? = null
+    private var dropdownWindow: PopupWindow? = null
+    private val chipOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val caretPath = android.graphics.Path()
+
     init {
         applyThemePaints()
     }
@@ -1133,14 +1141,6 @@ class SuggestionBarView @JvmOverloads constructor(
     }
 
     // ------------------------------------------------------------ word dropdowns
-
-    // The chip a touch went down on, or -1; the chip whose list is open, or -1.
-    private var chipDown = -1
-    private var openChip = -1
-    private var openSlot: WordChips.Slot? = null
-    private var dropdownWindow: PopupWindow? = null
-    private val chipOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val caretPath = android.graphics.Path()
 
     /**
      * The chips on the bar now, oldest first, or none, which leaves the bar to its usual words.
