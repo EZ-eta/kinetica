@@ -1110,7 +1110,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             DecodeTrace.log { "  bar chip case back=$back word=$word to=$case" }
             views.vibrateForKeyPress()
             if (back >= 0) {
-                barContents.onRecentPicked(back, case.applyTo(word), exact = true)
+                barContents.onRecentCased(back, word, case)
                 return
             }
             // The word in hand, or a prediction: written first when it is not the word in hand,

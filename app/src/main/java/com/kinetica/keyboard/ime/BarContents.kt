@@ -30,6 +30,7 @@ import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.KineticaConstants
 import com.kinetica.keyboard.engine.WordPredictor
 import com.kinetica.keyboard.keys.AutoCapitalization
+import com.kinetica.keyboard.keys.WordCase
 import com.kinetica.keyboard.ui.BarAdjust
 import com.kinetica.keyboard.ui.BarMark
 import com.kinetica.keyboard.ui.SuggestionBarView
@@ -136,9 +137,8 @@ internal class BarContents(private val ime: KineticaIME) {
      * Swaps a recent word for one it beat, where the editor still holds it: the text from the
      * word to the cursor is rewritten with the word replaced, as a correction pick rewrites the
      * last one. The word in progress, if any, is part of that tail and comes back unchanged.
-     * [exact] writes [word] as given, a case the user chose, instead of cased like the old word.
      */
-    fun onRecentPicked(back: Int, word: String, exact: Boolean = false) {
+    fun onRecentPicked(back: Int, word: String) {
         if (ime.selectionLength() != 0) {
             pushRecent()
             return
@@ -154,12 +154,8 @@ internal class BarContents(private val ime: KineticaIME) {
         val entry = entries[entries.size - 1 - back]
         val span = aligned[back]
         val start = before.length - span
-        val replacement = if (exact) word else matchCase(before.subSequence(start, start + entry.word.length), word)
+        val replacement = matchCase(before.subSequence(start, start + entry.word.length), word)
         val rewritten = recentRewrite(before, span, entry.word.length, replacement)
-        if (exact && entry.word.equals(replacement, ignoreCase = true)) {
-            recaseRecent(back, entry, span, replacement, rewritten)
-            return
-        }
         ime.commitHistory.replaced(ime.cursorExpected() - span, entry.word, replacement)
         ime.forgetCommitMarks()
         ime.ich.replaceBeforeCursor(span, rewritten)
@@ -198,12 +194,35 @@ internal class BarContents(private val ime: KineticaIME) {
     }
 
     /**
-     * The same word in another case, from a chip's menu: a cosmetic edit, so nothing is learned,
-     * as with shift's re-case. Lowercase says a learned capital is wrong and forgets it.
+     * A chip menu's case row: [word], one of the chip's list, written in [want] in place of the
+     * word [back] commits before the newest. Another word is swapped in first, as a pick from the
+     * list would be, and then re-cased.
      */
-    private fun recaseRecent(back: Int, entry: RecentWords.Entry, span: Int, recased: String, rewritten: String) {
-        if (recased != entry.word) {
-            ime.commitHistory.replaced(ime.cursorExpected() - span, entry.word, recased)
+    fun onRecentCased(back: Int, word: String, want: WordCase) {
+        val entries = recentWords.entries()
+        val entry = entries.getOrNull(entries.size - 1 - back) ?: return pushRecent()
+        if (!entry.word.equals(word, ignoreCase = true)) onRecentPicked(back, word)
+        if (ime.selectionLength() != 0) return pushRecent()
+        val now = recentWords.entries()
+        val e = now.getOrNull(now.size - 1 - back) ?: return pushRecent()
+        val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
+        val aligned = alignRecent(before, ime.wordState.tentativeLength, now.map { it.word })
+        if (back !in aligned.indices) return pushRecent()
+        val span = aligned[back]
+        // The word as the editor holds it, which a capital at a sentence start can differ from.
+        val start = before.length - span
+        val written = before.subSequence(start, start + e.word.length).toString()
+        recaseRecent(back, e, span, written, want.applyTo(written), before)
+    }
+
+    /**
+     * The same word in another case: a cosmetic edit, so nothing is learned, as with shift's
+     * re-case. Lowercase says a learned capital is wrong and forgets it.
+     */
+    private fun recaseRecent(back: Int, entry: RecentWords.Entry, span: Int, written: String, recased: String, before: CharSequence) {
+        if (recased != written) {
+            val rewritten = recentRewrite(before, span, written.length, recased)
+            ime.commitHistory.replaced(ime.cursorExpected() - span, written, recased)
             ime.forgetCommitMarks()
             ime.ich.replaceBeforeCursor(span, rewritten)
             ime.expectAfter(span, rewritten.length, rewritesWord = true)
@@ -211,7 +230,7 @@ internal class BarContents(private val ime: KineticaIME) {
             if (back == 0) ime.lastCommit.onReplaced(recased)
         }
         if (recased == recased.lowercase()) ime.learner.forgetCase(recased)
-        DecodeTrace.log { "  recent recase back=$back old=${entry.word} new=$recased" }
+        DecodeTrace.log { "  recent recase back=$back old=$written new=$recased" }
         pushRecent()
     }
 
