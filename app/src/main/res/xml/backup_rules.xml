@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 11 and before. Everything is backed up as before but the clipboard history, which
-     stays on this phone only. Its folder is left out by Android already; this says so in writing. -->
+     stays on this phone only. Its folder is left out by Android already; this says so in writing.
+     The tap calibration stays too: it is where this phone's keys sit under this user's thumbs. -->
 <full-backup-content>
     <exclude domain="root" path="no_backup/clip_history.sealed" />
+    <exclude domain="sharedpref" path="tap_calibration.xml" />
 </full-backup-content>

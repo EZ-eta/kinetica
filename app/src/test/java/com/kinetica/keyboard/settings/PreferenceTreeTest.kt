@@ -127,6 +127,11 @@ class PreferenceTreeTest {
     fun theLetterArrangementSitsWithTheLanguages() {
         // A language change sets it, so it is read beside the language that chose it.
         assertEquals("pref_group_languages", screenOf(prefsXml())[Prefs.KEY_ARRANGEMENT])
+        // The switch that keeps it for every language is read right under it.
+        val xml = prefsXml()
+        assertEquals("pref_group_languages", screenOf(xml)[Prefs.KEEP_ARRANGEMENT])
+        val order = keys(xml)
+        assertEquals(order.indexOf(Prefs.KEY_ARRANGEMENT) + 1, order.indexOf(Prefs.KEEP_ARRANGEMENT))
     }
 
     @Test
@@ -252,7 +257,7 @@ class PreferenceTreeTest {
 
     @Test
     fun practiseTwoThumbsLeadsHelpAndTheTipsHaveTheirOwnScreen() {
-        // The tutor on top; the tips, 33 rows, on a screen of their own so the version and the
+        // The tutor on top; the tips on a screen of their own so the version and the
         // licenses stay in reach.
         val where = screenOf(prefsXml())
         val help = where.filterValues { it == "pref_group_learn" }.keys

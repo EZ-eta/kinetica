@@ -23,9 +23,13 @@
 
 """Generate Kinetica dictionary assets.
 
-Produces, per language (--lang en|it|es|pl|cs|nl|de|fr|no|ro|pt|ru|he|ar|uk, default en):
+Produces, per language (--lang en|it|es|pl|cs|nl|de|fr|no|ro|pt|pt_pt|ru|he|ar|uk, default en):
   app/src/main/assets/dictionaries/<lang>_wordlist.txt   (word TAB freq)
   app/src/main/assets/dictionaries/<lang>_bigrams.txt    (w1 TAB w2 TAB freq)
+
+With --tail (de, nl, no, pl, it), only:
+  app/src/main/assets/dictionaries/<lang>_tail.txt       (#top TAB count, then word TAB freq)
+  the FrequencyWords <lang>_full.txt rows past the bundled list, decoded as a second tier.
 
 Primary sources (downloaded):
   - hermitdave/FrequencyWords <lang>_50k.txt (MIT) - unigram frequencies from
@@ -43,6 +47,9 @@ resolves to a trie word id at load time.
 Accented languages drop the spellings with accents left off that the subtitle lists
 carry as words, judged by Tatoeba's written use (clean_diacritics).
 
+European Portuguese is read from the full list, and its pre-1990 spellings go to the
+reformed ones the list also writes (reform_spelling).
+
 Offline fallback (English only): /usr/share/dict/words with synthetic Zipf
 frequencies. Zipf ranks are alphabetical-order-free (hash-shuffled) so the
 fallback does not systematically favor early alphabet words.
@@ -54,6 +61,7 @@ import argparse
 import bz2
 import collections
 import hashlib
+import itertools
 import logging
 import math
 import re
@@ -70,9 +78,9 @@ WORDLIST_URL_TMPL = (
 )
 # Ukrainian is read from the full list: the 50k one is a third Russian once cleaned,
 # which leaves too few words (see clean_ukrainian).
-# A language whose FrequencyWords folder is a regional one: pt is the Brazilian list
-# (pt_br); the plain pt folder is European Portuguese.
-FREQUENCYWORDS_DIR = {"pt": "pt_br"}
+# FrequencyWords folders by language code: pt is the Brazilian list (pt_br), and the
+# plain pt folder is European Portuguese, Kinetica's pt_pt.
+FREQUENCYWORDS_DIR = {"pt": "pt_br", "pt_pt": "pt"}
 WORDLIST_FULL_URL_TMPL = (
     "https://raw.githubusercontent.com/hermitdave/FrequencyWords/"
     "master/content/2018/{lang}/{lang}_full.txt"
@@ -120,6 +128,9 @@ WORD_RE = {
     # the diaeresis u of older spellings (lingüiça). Hyphenated clitic forms (disse-lhe,
     # fazê-lo) are left out, as the other lists leave theirs.
     "pt": re.compile(r"^[a-záâãàçéêíóôõúü]+(?:'[a-záâãàçéêíóôõúü]+)*$"),
+    # European Portuguese: the same letters; the diaeresis went in 1945 there, but the
+    # subtitles' Brazilian loans keep it.
+    "pt_pt": re.compile(r"^[a-záâãàçéêíóôõúü]+(?:'[a-záâãàçéêíóôõúü]+)*$"),
     # Russian: the 33 letters, ё included (it folds onto е at load). No apostrophe;
     # hyphenated forms (кто-то) are left out, as the Latin lists leave theirs.
     "ru": re.compile(r"^[а-яё]+$"),
@@ -164,7 +175,7 @@ TATOEBA_LANG_CODE = {
     "no": "nob",
     "ro": "ron",
     # Tatoeba has one Portuguese, Brazilian and European sentences together.
-    "pt": "por",
+    "pt": "por", "pt_pt": "por",
     "ru": "rus", "he": "heb", "ar": "ara", "uk": "ukr",
 }
 
@@ -418,9 +429,9 @@ def fetch(url: str, timeout: int = 120, binary: bool = False) -> str | bytes:
 
 
 def parse_unigrams(
-    raw: str, word_re: re.Pattern[str], lang: str = "en"
+    raw: str, word_re: re.Pattern[str], lang: str = "en", limit: int | None = MAX_WORDS
 ) -> list[tuple[str, int]]:
-    """FrequencyWords format: 'word count' per line, already sorted by count."""
+    """FrequencyWords format: 'word count' per line, already sorted by count. [limit] None reads all."""
     # normalise can merge two source spellings into one stored word (Romanian's
     # cedilla and comma-below s/t), so count by word first: duplicate rows would
     # reach the trie as the same key twice. sorted() is stable, so for a source
@@ -436,7 +447,7 @@ def parse_unigrams(
         if len(word) > MAX_WORD_LEN or not word_re.match(word):
             continue
         counts[word] = counts.get(word, 0) + int(count)
-    return sorted(counts.items(), key=lambda kv: -kv[1])[:MAX_WORDS]
+    return sorted(counts.items(), key=lambda kv: -kv[1])[:limit]
 
 
 def fallback_unigrams(dict_path: Path) -> list[tuple[str, int]]:
@@ -740,7 +751,7 @@ def check_ukrainian_controls(rows: list[tuple[str, int]]) -> list[str]:
 # the accented word's trie node they are offered, and can lead. Subtitle counts cannot
 # tell them from real pairs (`ze`/`że`, `e`/`è`), so written use decides: Tatoeba's
 # sentences for the language, counted by exact spelling. Folding mirrors AccentFolder.
-DIACRITIC_LANGS = ("it", "pl", "es", "cs", "fr", "de", "nl", "no", "ro", "pt")
+DIACRITIC_LANGS = ("it", "pl", "es", "cs", "fr", "de", "nl", "no", "ro", "pt", "pt_pt")
 _FOLD = str.maketrans({
     ch: base
     for chars, base in (
@@ -789,6 +800,7 @@ DIACRITIC_CONTROL_KEEP = {
     # beside să, and asta (this, colloquial) beside ăsta.
     "ro": ("casa", "fata", "masa", "seara", "par", "var", "tine", "pana", "sa", "asta"),
     "pt": ("e", "da", "esta", "por", "pais", "sabia", "secretaria"),
+    "pt_pt": ("e", "da", "esta", "por", "pais", "sabia", "secretaria"),
 }
 DIACRITIC_CONTROL_DROP = {
     "it": ("perche", "piu", "gia", "cosi", "puo", "cioe", "percio", "tornero"),
@@ -801,6 +813,7 @@ DIACRITIC_CONTROL_DROP = {
     "no": ("pa", "ma", "na", "fa", "ogsa", "forste"),
     "ro": ("si", "in", "maine", "fara", "cand", "atat", "sti", "baiat", "masina", "asa"),
     "pt": ("voce", "nao", "entao", "tambem", "ate", "ja", "sao", "mae"),
+    "pt_pt": ("voce", "nao", "entao", "tambem", "ate", "ja", "sao", "mae"),
 }
 
 
@@ -847,14 +860,11 @@ def tatoeba_tokens(compressed: bytes, lang: str) -> collections.Counter[str]:
     return tokens
 
 
-def clean_diacritics(
+def _diacritic_verdicts(
     lang: str, rows: list[tuple[str, int]], tokens: collections.Counter[str]
-) -> tuple[list[tuple[str, int]], dict[str, str]]:
-    """Rows with left-off-accent and corrupt spellings removed, and what each was moved to.
-
-    A removed spelling's count goes to its key's most-written spelling, in place, so every
-    other row keeps its text and position.
-    """
+) -> tuple[dict[str, str], list[tuple[str, str, float]], dict[str, str], list[float]]:
+    """Plain spellings Tatoeba settles as typos, plain ones it saw too rarely to test, corrupt
+    accented ones, and the settled typos' rates against their accented spellings."""
     groups: dict[str, dict[str, int]] = collections.defaultdict(dict)
     for w, c in rows:
         low = w.lower()
@@ -884,25 +894,54 @@ def clean_diacritics(
                     tail.append((s, best, count / accented))
             elif tokens[s] == 0 and count < DIACRITIC_CORRUPT_SHARE * spellings[best]:
                 other_drops[s] = best
-    # The language's usual rate of left-off accents, from the spellings Tatoeba settled.
-    usual = sorted(ratios)[len(ratios) // 2] if ratios else 0.0
+    return plain_drops, tail, other_drops, ratios
+
+
+def diacritic_usual_rate(
+    lang: str, rows: list[tuple[str, int]], tokens: collections.Counter[str]
+) -> float:
+    """The language's usual rate of left-off accents, from the spellings Tatoeba settled."""
+    return _median(_diacritic_verdicts(lang, rows, tokens)[3])
+
+
+def _median(ratios: list[float]) -> float:
+    return sorted(ratios)[len(ratios) // 2] if ratios else 0.0
+
+
+def clean_diacritics(
+    lang: str,
+    rows: list[tuple[str, int]],
+    tokens: collections.Counter[str],
+    usual: float | None = None,
+) -> tuple[list[tuple[str, int]], dict[str, str]]:
+    """Rows with left-off-accent and corrupt spellings removed, and what each was moved to.
+
+    A removed spelling's count goes to its key's most-written spelling, in place, so every
+    other row keeps its text and position. [usual] pins the rate the tail rule compares
+    against; None reads it off [rows].
+    """
+    plain_drops, tail, other_drops, ratios = _diacritic_verdicts(lang, rows, tokens)
+    if usual is None:
+        usual = _median(ratios)
     tail_drops = {s: b for s, b, r in tail if usual > 0 and r < DIACRITIC_TAIL_RATIO * usual}
     drops = {**plain_drops, **tail_drops, **other_drops}
     moved: dict[str, int] = collections.Counter()
     for w, c in rows:
         if w.lower() in drops:
             moved[drops[w.lower()]] += c
+    # One display form per spelling takes the moved count: the most frequent, the first on a tie.
+    receivers: dict[str, tuple[str, int]] = {}
+    for w, c in rows:
+        low = w.lower()
+        if low in moved and (low not in receivers or c > receivers[low][1]):
+            receivers[low] = (w, c)
     out: list[tuple[str, int]] = []
     credited: set[str] = set()
-    receivers: dict[str, str] = {}
     for w, c in rows:
         low = w.lower()
         if low in drops:
             continue
-        # One display form per spelling takes the moved count: the most frequent.
-        if low in moved and low not in receivers:
-            receivers[low] = max((x for x in rows if x[0].lower() == low), key=lambda x: x[1])[0]
-        if receivers.get(low) == w and low not in credited:
+        if low in receivers and receivers[low][0] == w and low not in credited:
             credited.add(low)
             c += moved[low]
         out.append((w, c))
@@ -919,6 +958,159 @@ def check_diacritic_controls(lang: str, rows: list[tuple[str, int]]) -> list[str
     bad = [f"{w} is a word but was dropped" for w in DIACRITIC_CONTROL_KEEP.get(lang, ()) if w not in words]
     bad += [f"{w} is a left-off accent but was kept" for w in DIACRITIC_CONTROL_DROP.get(lang, ()) if w in words]
     return bad
+
+
+# ---------------------------------------------------------------------------
+# European Portuguese spelling (pt_pt only)
+# ---------------------------------------------------------------------------
+# The 1990 agreement, in force in Portugal since 2015, drops a silent c or p before c, ç or t
+# (acção to ação, óptimo to ótimo). The 2018 subtitles still write the old spelling 2 to 4
+# times out of 5, so both reach the list, and a swipe for `ação` passes the c key's
+# neighbourhood and reads `acção` first. An old spelling goes to the reformed one, counts
+# summed, when the full list writes the reformed one too: never a spelling of our own.
+# Kept: consonants Portugal pronounces (facto, contacto, carácter), a word the dropped letter
+# would turn into another (pacto to pato, apto to ato), names and English. Each kept stem was
+# read by hand against the list's pairs; the rewritten rows are listed by the generator's
+# dry run.
+PRE_REFORM_LANGS = ("pt_pt",)
+# The reformed spelling's least count against the old one: under it a pair is a subtitle
+# typo (`helicótero` 1 beside `helicóptero` 5 802, `intato` 6 beside `intacto` 971).
+PRE_REFORM_MIN_SHARE = 0.03
+PRE_REFORM_MIN_COUNT = 5
+PRE_REFORM_VOWELS = "aeiouáâãàéêíóôõú"
+PRE_REFORM_KEEP_WORDS = frozenset((
+    "facto", "factos", "tacto", "artefacto", "artefactos", "estupefacto", "estupefacta",
+    "act", "uct", "dept", "project", "electric", "benedict", "connecticut", "galactica", "ricci",
+))
+PRE_REFORM_KEEP_STEMS = (
+    # Pronounced in Portugal, or kept by both spellings the agreement allows there.
+    "contact", "impact", "intact", "compact", "invict", "convic", "ficç", "fricç", "sucç",
+    "dicç", "carác", "caract", "secç", "subsecç", "sept", "sépt", "facç", "cact", "adapt", "abrupt",
+    "corrup", "interrup", "erup", "egípc", "núpc", "bact", "intelect", "helicópt", "occip",
+    "icter", "neptun", "expect", "veredict", "galáct", "intergaláct", "crípt",
+    "opta", "opte", "opto", "optá", "optou", "optei", "opção", "opções",
+    # Another word once the letter goes: pacto/pato, apto/ato, rapto/rato, captar/catar.
+    "pact", "apt", "inapt", "rapt", "capt", "conect",
+    # Names and English.
+    "victor", "víctor", "victoria", "baptist", "becca", "rebecca", "gupta", "octav", "octáv",
+    "cappucc",
+)
+
+
+PRE_REFORM_CONTROL_KEEP = ("facto", "contacto", "fato", "pacto", "apto", "carácter", "ação", "ótimo")
+PRE_REFORM_CONTROL_DROP = ("acção", "óptimo", "actual", "director", "projecto", "exactamente")
+
+
+def check_reform_controls(rows: list[tuple[str, int]]) -> list[str]:
+    """Control-set violations; empty when the old spellings went and the kept words stayed."""
+    words = {w for w, _ in rows}
+    bad = [f"{w} is kept in Portugal but was moved" for w in PRE_REFORM_CONTROL_KEEP if w not in words]
+    bad += [f"{w} is an old spelling but was kept" for w in PRE_REFORM_CONTROL_DROP if w in words]
+    return bad
+
+
+def _silent_positions(word: str) -> list[int]:
+    """Where an old spelling may hold a silent c or p: after a vowel, before c (then e or i), ç or t."""
+    return [
+        i for i in range(1, len(word) - 1)
+        if word[i] in "cp"
+        and word[i - 1] in PRE_REFORM_VOWELS
+        and (word[i + 1] in "çt" or (word[i + 1] == "c" and i + 2 < len(word) and word[i + 2] in "ei"))
+    ]
+
+
+def _pre_reform_kept(word: str) -> bool:
+    return word in PRE_REFORM_KEEP_WORDS or word.startswith(PRE_REFORM_KEEP_STEMS)
+
+
+def reform_pairs(rows: list[tuple[str, int]], cut: int = MAX_WORDS) -> dict[str, str]:
+    """Old spelling to reformed spelling, for every row the list would ship that the full list
+    writes both ways. Rows past the cut never ship, so they are read as evidence only; each
+    row moved lets one more in, so the cut is widened until no new row comes in."""
+    # The reformed spelling as written, else its key's commonest spelling: the accent pass has
+    # folded a left-off `otimo` into `ótimo`, so `optimo` goes there.
+    counts = dict(rows)
+    by_key: dict[str, tuple[str, int]] = {}
+    for w, c in rows:
+        k = fold_word(w)
+        if k not in by_key or c > by_key[k][1]:
+            by_key[k] = (w, c)
+    pairs: dict[str, str] = {}
+    start = 0
+    while start < min(cut, len(rows)):
+        end = min(cut, len(rows))
+        pairs.update(_reform_range(rows[start:end], counts, by_key))
+        start, cut = end, MAX_WORDS + len(pairs)
+    return pairs
+
+
+def _reform_range(
+    rows: list[tuple[str, int]], counts: dict[str, int], by_key: dict[str, tuple[str, int]]
+) -> dict[str, str]:
+    pairs: dict[str, str] = {}
+    for w, c in rows:
+        pos = _silent_positions(w)
+        if not pos or _pre_reform_kept(w):
+            continue
+        best: tuple[str, int] | None = None
+        for r in range(len(pos), 0, -1):
+            for drop in itertools.combinations(pos, r):
+                cand = "".join(ch for i, ch in enumerate(w) if i not in drop)
+                found = (cand, counts[cand]) if cand in counts else by_key.get(fold_word(cand))
+                if found and found[1] >= max(PRE_REFORM_MIN_COUNT, PRE_REFORM_MIN_SHARE * c) and (
+                    best is None or found[1] > best[1]
+                ):
+                    best = found
+            if best:
+                break
+        if best:
+            pairs[w] = best[0]
+    return pairs
+
+
+def reform_spelling(rows: list[tuple[str, int]]) -> tuple[list[tuple[str, int]], dict[str, str]]:
+    """Rows with each old spelling's count moved to its reformed spelling, re-sorted by count."""
+    pairs = reform_pairs(rows)
+    merged: dict[str, int] = {}
+    for w, c in rows:
+        key = pairs.get(w, w)
+        merged[key] = merged.get(key, 0) + c
+    LOG.info("pre-reform: %d old spellings moved to their reformed spelling", len(pairs))
+    return sorted(merged.items(), key=lambda kv: -kv[1]), pairs
+
+
+def reformed_unigrams(
+    args: argparse.Namespace, lang: str, word_re: re.Pattern[str]
+) -> tuple[list[tuple[str, int]], bytes]:
+    """The full list, accents cleaned, old spellings moved, cut to MAX_WORDS; and the Tatoeba blob.
+
+    The accent pass goes first so a corrupt sibling (`accão` beside `acção`) folds into the old
+    spelling before it moves; run after, it would find `accão` alone on its key and keep it.
+    """
+    raw = (
+        args.wordlist_file.read_text(encoding="utf-8")
+        if args.wordlist_file
+        else fetch(WORDLIST_FULL_URL_TMPL.format(lang=FREQUENCYWORDS_DIR.get(lang, lang)))
+    )
+    blob = (
+        args.bigrams_file.read_bytes()
+        if args.bigrams_file
+        else fetch(TATOEBA_SENTENCES_URL_TMPL.format(code=TATOEBA_LANG_CODE[lang]), binary=True)
+    )
+    LOG.info("sources: wordlist sha256 %s, sentences sha256 %s",
+             hashlib.sha256(raw.encode("utf-8")).hexdigest(), hashlib.sha256(blob).hexdigest())
+    rows = parse_unigrams(raw, word_re, lang, limit=None)
+    tokens = tatoeba_tokens(blob, lang)
+    rows, _ = clean_diacritics(lang, rows, tokens, usual=diacritic_usual_rate(lang, rows[:MAX_WORDS], tokens))
+    before = dict(rows)
+    rows, pairs = reform_spelling(rows)
+    if args.reform_report:
+        args.reform_report.write_text(
+            "".join(f"{w}\t{before[w]}\t{r}\t{before[r]}\n"
+                    for w, r in sorted(pairs.items(), key=lambda kv: -before[kv[0]])),
+            encoding="utf-8",
+        )
+    return rows[:MAX_WORDS], blob
 
 
 def clean_existing(lang: str, out_dir: Path, blob: bytes, dry_run: bool) -> int:
@@ -1102,6 +1294,276 @@ def augment_existing(lang: str, out_dir: Path, dry_run: bool, refresh: bool) -> 
     return 0
 
 
+# ---------------------------------------------------------------------------
+# Short rows a slip writes (en, it)
+# ---------------------------------------------------------------------------
+# Subtitle lists keep two- and three-letter rows one key off a far commoner word: `kr` 231
+# beside `or`, `thr` 274 beside `the`, `jt` beside `it`. A tapped slip then spells a list word
+# and is written as typed. These rows are set to count 1: still words, written as typed when
+# nothing close leads, but a word one key off outscores them. The list is by hand: every row
+# whose neighbour is 1 000 or 3 000 times as frequent (en 148 to 434 rows) also rewrote kept
+# words, Italian `ke` among them.
+SHORT_JUNK_ROWS = {"en": ("kr", "thr", "jt"), "it": ("jt",)}
+SHORT_JUNK_LANGS = tuple(SHORT_JUNK_ROWS)
+SHORT_JUNK_LETTERS = (2, 3)
+# A listed row must have a neighbour (one letter moved to an adjacent key, or two letters
+# swapped) this many times as frequent, as a share of its own list, in either list. The listed
+# rows read 5 488 (`kr`, `or`) to 83 072 (`thr`, `the`); `lf` against `of` reads 488.
+SHORT_JUNK_RATIO = 1000.0
+# Same row 1.0, the row above or below 1.118 (half-key stagger), two keys away 2.0.
+SHORT_JUNK_KEY_REACH = 1.25
+_QWERTY_ROWS = ("qwertyuiop", "asdfghjkl", "zxcvbnm")
+_QWERTY_POS = {
+    ch: (x + (0.0, 0.5, 1.5)[r], float(r)) for r, row in enumerate(_QWERTY_ROWS) for x, ch in enumerate(row)
+}
+_QWERTY_NEAR = {
+    a: tuple(b for b in _QWERTY_POS if b != a and math.dist(_QWERTY_POS[a], _QWERTY_POS[b]) <= SHORT_JUNK_KEY_REACH)
+    for a in _QWERTY_POS
+}
+
+
+def read_wordlist(path: Path) -> list[tuple[str, int]]:
+    return [
+        (w, int(c))
+        for w, c in (line.split("\t") for line in path.read_text(encoding="utf-8").splitlines() if line)
+    ]
+
+
+def slip_ratio(word: str, lang: str, lists: dict[str, list[tuple[str, int]]]) -> tuple[float, str]:
+    """[word]'s commonest neighbour in any list, as a share over [word]'s share of [lang]'s list."""
+    shares: dict[str, dict[str, float]] = {}
+    for code, rows in lists.items():
+        total = sum(c for _, c in rows)
+        table: dict[str, float] = collections.defaultdict(float)
+        for w, c in rows:
+            table[fold_word(w)] += c / total
+        shares[code] = table
+    key = fold_word(word)
+    share = shares[lang].get(key, 0.0)
+    if share == 0.0:
+        return 0.0, ""
+    near = {key[:i] + b + key[i + 1:] for i, a in enumerate(key) for b in _QWERTY_NEAR.get(a, ())}
+    near |= {key[:i] + key[i + 1] + key[i] + key[i + 2:] for i in range(len(key) - 1)}
+    near.discard(key)
+    best = (0.0, "")
+    for code, table in shares.items():
+        for n in near:
+            if table.get(n, 0.0) / share > best[0]:
+                best = (table[n] / share, n if code == lang else f"{n}:{code}")
+    return best
+
+
+def short_junk(lang: str, out_dir: Path, dry_run: bool) -> int:
+    """Offline over the committed list: the slip rows set to count 1, in place.
+
+    Every other row keeps its line and count, so the pass can run again with no change.
+    """
+    if lang not in SHORT_JUNK_ROWS:
+        LOG.error("%s has no short-row pass", lang)
+        return 1
+    lists = {code: read_wordlist(out_dir / f"{code}_wordlist.txt") for code in SHORT_JUNK_LANGS}
+    rows = lists[lang]
+    counts = dict(rows)
+    bad = []
+    for w in SHORT_JUNK_ROWS[lang]:
+        ratio, near = slip_ratio(w, lang, lists)
+        if len(w) not in SHORT_JUNK_LETTERS or w not in counts:
+            bad.append(f"{w} is not a short row of the list")
+        elif counts[w] > 1 and ratio < SHORT_JUNK_RATIO:
+            bad.append(f"{w} is {ratio:.0f}x under {near}, not a slip row")
+        else:
+            LOG.info("  %-4s %8d  %9.0fx  %s", w, counts[w], ratio, near)
+    if bad:
+        for v in bad:
+            LOG.error("short-row check: %s", v)
+        return 1
+    rewritten = [(w, 1 if w in SHORT_JUNK_ROWS[lang] else c) for w, c in rows]
+    LOG.info("%s: %d slip rows set to count 1", lang, sum(1 for a, b in zip(rows, rewritten) if a != b))
+    if dry_run:
+        return 0
+    path = out_dir / f"{lang}_wordlist.txt"
+    path.write_text("".join(f"{w}\t{c}\n" for w, c in rewritten), encoding="utf-8")
+    LOG.info("rewrote %s", path)
+    return 0
+
+# ---------------------------------------------------------------------------
+# Tail lists (de, nl, no, pl, it)
+# ---------------------------------------------------------------------------
+# The rows past the bundled list, decoded as a second tier beside it: the list's lead stays
+# and the tail's words join the rest of the bar. Merged into the list, the same rows lost
+# Italian labelled rows at every size; as a tier none was lost. Compounds are most of what
+# the 50 000-row German list misses (`Steuerreform`, `Fernsehauftritt`).
+TAIL_LANGS = ("de", "nl", "no", "pl", "it")
+# A setting reload with three languages at 200 000 rows each peaked at 96.6 MB, over the
+# 85 MB bound; 100 000 tail rows fit.
+TAIL_ROWS = 100_000
+# Below 5 subtitle sightings a row is mostly names and typos.
+TAIL_MIN_COUNT = 5
+# The diacritics pass's usual rate falls past the list (0.002 at 300 000 rows) and German
+# `ausserdem` is kept; the tail is cleaned at the rate the bundled list was.
+TAIL_RATE_ROWS = MAX_WORDS
+TAIL_TOP_LINE = "#top"
+
+# German compounds Tatoeba saw fewer than CASE_MIN_SIGHTINGS times take a capital from
+# their head: a list noun of 4 letters or more the list writes mostly with a capital, after
+# a prefix that is itself a list word (or one with a linking s, es, n, en, e, er), with no
+# adjective or adverb ending; or a noun suffix. Held out on the 5 718 tail rows Tatoeba
+# settles: 1 268 capitalized, 1 251 right (98.7%). Lowercase is wrong on all 2 966 nouns.
+COMPOUND_MIN_HEAD = 4
+COMPOUND_MIN_PREFIX = 3
+COMPOUND_NOUN_SUFFIXES = ("keit", "heit", "ung", "schaft", "tät", "ismus", "tion")
+COMPOUND_LINKS = ("s", "es", "n", "en", "e", "er")
+COMPOUND_ADJECTIVE_ENDINGS = (
+    "isch", "ig", "lich", "haft", "end", "bar", "sam", "los", "voll", "reich", "arm", "frei",
+    "est", "st", "en", "ern", "eln", "weise", "fach", "falls", "mal",
+)
+COMPOUND_INFLECTIONS = ("", "e", "en", "er", "es", "em", "n", "s")
+COMPOUND_CONTROL_UPPER = ("vollständigkeit", "fernsehauftritt", "steuerreform")
+
+
+class CompoundCapitals:
+    """The head rule over the bundled German list's nouns and words."""
+
+    def __init__(self, shipped: list[tuple[str, int]]) -> None:
+        count = dict(shipped)
+        self.words = {w.lower() for w, _ in shipped}
+        self.nouns = {
+            w.lower()
+            for w, c in shipped
+            if w[:1].isupper() and c >= count.get(w.lower(), 0)
+        }
+
+    @staticmethod
+    def adjective(word: str) -> bool:
+        return any(
+            word.endswith(e + i)
+            for e in COMPOUND_ADJECTIVE_ENDINGS
+            for i in COMPOUND_INFLECTIONS
+            if len(e + i) >= 2
+        )
+
+    def prefix_ok(self, prefix: str) -> bool:
+        if prefix in self.words or prefix + "en" in self.words or prefix + "n" in self.words:
+            return True
+        return any(
+            prefix.endswith(link)
+            and prefix[: -len(link)] in self.words
+            and len(prefix) - len(link) >= COMPOUND_MIN_PREFIX
+            for link in COMPOUND_LINKS
+        )
+
+    def capital(self, word: str) -> bool:
+        if self.adjective(word):
+            return word.endswith(COMPOUND_NOUN_SUFFIXES)
+        if any(
+            word.endswith(s) and len(word) - len(s) >= COMPOUND_MIN_PREFIX
+            for s in COMPOUND_NOUN_SUFFIXES
+        ):
+            return True
+        return any(
+            word[k:] in self.nouns and self.prefix_ok(word[:k])
+            for k in range(COMPOUND_MIN_PREFIX, len(word) - COMPOUND_MIN_HEAD + 1)
+        )
+
+
+def apply_compound_capitals(
+    rows: list[tuple[str, int]],
+    case_counts: dict[str, tuple[int, int]],
+    rule: CompoundCapitals,
+) -> list[tuple[str, int]]:
+    """A lowercase row Tatoeba could not settle takes the head rule's capital; the rest as is."""
+    out = []
+    for w, c in rows:
+        if w == w.lower() and sum(case_counts.get(w, (0, 0))) < CASE_MIN_SIGHTINGS and rule.capital(w):
+            w = w[0].upper() + w[1:]
+        out.append((w, c))
+    return out
+
+
+def select_tail(
+    rows: list[tuple[str, int]], left_out: set[str]
+) -> list[tuple[str, int]]:
+    """The first TAIL_ROWS rows at TAIL_MIN_COUNT or more whose key [left_out] lacks.
+
+    The case pass splits counts, so rows are not sorted past it: a low row is skipped, never
+    a stop. Both spellings of a German tail key (Wort, wort) are kept.
+    """
+    out: list[tuple[str, int]] = []
+    for w, c in rows:
+        if len(out) >= TAIL_ROWS:
+            break
+        if c >= TAIL_MIN_COUNT and fold_word(w) not in left_out:
+            out.append((w, c))
+    return out
+
+
+def write_tail(args: argparse.Namespace, lang: str, word_re: re.Pattern[str]) -> int:
+    """<lang>_tail.txt: the full list's rows past the bundled list, after the list's own passes.
+
+    Leaves out the bundled list's keys and the English list's (subtitles carry English). The
+    first line holds the bundled list's top count, so the tail's frequencies scale against it.
+    """
+    if lang not in TAIL_LANGS:
+        LOG.error("%s ships no tail", lang)
+        return 1
+    shipped = read_wordlist(args.out_dir / f"{lang}_wordlist.txt")
+    english = read_wordlist(args.out_dir / "en_wordlist.txt")
+    raw = (
+        args.wordlist_file.read_text(encoding="utf-8")
+        if args.wordlist_file
+        else fetch(WORDLIST_FULL_URL_TMPL.format(lang=FREQUENCYWORDS_DIR.get(lang, lang)))
+    )
+    blob = (
+        args.bigrams_file.read_bytes()
+        if args.bigrams_file
+        else fetch(TATOEBA_SENTENCES_URL_TMPL.format(code=TATOEBA_LANG_CODE[lang]), binary=True)
+    )
+    LOG.info("sources: wordlist sha256 %s, sentences sha256 %s",
+             hashlib.sha256(raw.encode("utf-8")).hexdigest(), hashlib.sha256(blob).hexdigest())
+    rows = parse_unigrams(raw, word_re, lang, limit=None)
+    head = rows[:TAIL_RATE_ROWS]
+    if lang == "de":
+        vocab = {w for w, _ in rows}
+        case_counts = tatoeba_case_counts(blob, vocab, word_re)
+        violations = check_case_controls(case_counts, vocab)
+        if violations:
+            for v in violations:
+                LOG.error("case control: %s", v)
+            return 1
+        head = apply_case_forms(head, case_counts)
+        rows = apply_compound_capitals(apply_case_forms(rows, case_counts), case_counts, CompoundCapitals(shipped))
+        written = {w for w, _ in rows}
+        missed = [w for w in COMPOUND_CONTROL_UPPER if w[0].upper() + w[1:] not in written]
+        if missed:
+            LOG.error("compound control: %s not capitalized", ", ".join(missed))
+            return 1
+    tokens = tatoeba_tokens(blob, lang)
+    usual = diacritic_usual_rate(lang, head, tokens)
+    rows, _ = clean_diacritics(lang, rows, tokens, usual=usual)
+    violations = check_diacritic_controls(lang, rows)
+    if violations:
+        for v in violations:
+            LOG.error("diacritic control: %s", v)
+        return 1
+    shipped_keys = {fold_word(w) for w, _ in shipped}
+    english_keys = {fold_word(w) for w, _ in english} - shipped_keys
+    tail = select_tail(rows, shipped_keys | english_keys)
+    top = max(c for _, c in shipped)
+    LOG.info(
+        "%s tail: %d rows, counts %d to %d, top %d; %d capitalized",
+        lang, len(tail), tail[0][1] if tail else 0, tail[-1][1] if tail else 0, top,
+        sum(1 for w, _ in tail if w[:1].isupper()),
+    )
+    if args.dry_run:
+        return 0
+    path = args.out_dir / f"{lang}_tail.txt"
+    path.write_text(
+        f"{TAIL_TOP_LINE}\t{top}\n" + "".join(f"{w}\t{c}\n" for w, c in tail), encoding="utf-8"
+    )
+    LOG.info("wrote %s", path)
+    return 0
+
+
 def ukrainian_unigrams(
     args: argparse.Namespace, word_re: re.Pattern[str]
 ) -> tuple[list[tuple[str, int]], bytes]:
@@ -1135,7 +1597,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--lang",
-        choices=("en", "it", "es", "pl", "cs", "nl", "de", "fr", "no", "ro", "pt", "ru", "he", "ar", "uk"),
+        choices=("en", "it", "es", "pl", "cs", "nl", "de", "fr", "no", "ro", "pt", "pt_pt", "ru", "he", "ar", "uk"),
         default="en",
     )
     parser.add_argument(
@@ -1147,7 +1609,8 @@ def main() -> int:
     parser.add_argument(
         "--wordlist-file",
         type=Path,
-        help="local copy of the FrequencyWords <lang>_50k.txt (skips download)",
+        help="local copy of the FrequencyWords <lang>_50k.txt, <lang>_full.txt for pt_pt and "
+        "uk (skips download)",
     )
     parser.add_argument(
         "--bigrams-file",
@@ -1159,6 +1622,12 @@ def main() -> int:
         type=Path,
         help="uk only: local copy of the FrequencyWords ru_full.txt the Russian "
         "cleaning compares against (skips download)",
+    )
+    parser.add_argument(
+        "--reform-report",
+        type=Path,
+        help="pt_pt only: write every old spelling moved, its count, the reformed spelling "
+        "and its count, one per line",
     )
     parser.add_argument(
         "--merge-aosp",
@@ -1186,6 +1655,18 @@ def main() -> int:
         "accents left off, judged by Tatoeba's written use (--bigrams-file or a download)",
     )
     parser.add_argument(
+        "--short-junk",
+        action="store_true",
+        help="offline over the committed en or it list: the two- and three-letter rows one key "
+        "off a far commoner word (SHORT_JUNK_ROWS) set to count 1, in place",
+    )
+    parser.add_argument(
+        "--tail",
+        action="store_true",
+        help="only <lang>_tail.txt (de, nl, no, pl, it): the --wordlist-file <lang>_full.txt rows "
+        "past the committed list, read with --bigrams-file or a download",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="report what would be written without writing files",
@@ -1194,6 +1675,12 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     lang = args.lang
     word_re = WORD_RE[lang]
+
+    if args.short_junk:
+        return short_junk(lang, args.out_dir, args.dry_run)
+
+    if args.tail:
+        return write_tail(args, lang, word_re)
 
     if args.augment_existing:
         return augment_existing(
@@ -1219,6 +1706,13 @@ def main() -> int:
             if violations:
                 for v in violations:
                     LOG.error("ukrainian control: %s", v)
+                return 1
+        elif lang in PRE_REFORM_LANGS:
+            unigrams, blob = reformed_unigrams(args, lang, word_re)
+            violations = check_reform_controls(unigrams)
+            if violations:
+                for v in violations:
+                    LOG.error("pre-reform control: %s", v)
                 return 1
         else:
             raw_unigrams = (
@@ -1300,6 +1794,9 @@ def main() -> int:
     if len(unigrams) < MIN_WORDS:
         LOG.error("wordlist below required minimum")
         return 1
+    # The slip rows go in at count 1, in place, as `--short-junk` writes them.
+    slips = set(SHORT_JUNK_ROWS.get(lang, ()))
+    unigrams = [(w, 1 if w in slips else c) for w, c in unigrams]
 
     if args.dry_run:
         LOG.info("dry run: would write to %s", args.out_dir)

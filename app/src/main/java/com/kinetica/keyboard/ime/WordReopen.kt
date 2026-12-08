@@ -35,9 +35,10 @@ import com.kinetica.keyboard.engine.KineticaConstants
  */
 internal class WordReopen(private val ime: KineticaIME) {
 
-    /** Whether a resident lexicon holds [word], case aside: English `don't` with Italian active. */
-    private fun isResidentWord(word: String): Boolean =
-        ime.residentLanguages().any { ime.predictorFor(it)?.isWordIgnoringCase(word) == true }
+    /** Whether a resident lexicon or its tail holds [word], case aside: English `don't` with Italian active. */
+    private fun isResidentWord(word: String): Boolean = ime.residentLanguages().any { lang ->
+        ime.predictorFor(lang)?.let { it.isWordIgnoringCase(word) || it.holdsInTail(word, ignoringCase = true) } == true
+    }
 
     /**
      * If the cursor now sits at the end of a word (letters immediately before
@@ -56,8 +57,8 @@ internal class WordReopen(private val ime: KineticaIME) {
     ) {
         if (ime.editorState.privateMode) return
         // Peck mode has no prediction to re-seed; reloading would resurrect
-        // the suggestion pipeline through the backspace path.
-        if (ime.config.peckMode) return
+        // the suggestion pipeline through the backspace path. A raw field types as peck mode.
+        if (ime.config.peckMode || ime.editorState.raw) return
         val comp = ime.composer ?: return
         val g = ime.currentGeometry ?: return
         val after = ime.ich.textAfterCursor(1)
@@ -104,7 +105,7 @@ internal class WordReopen(private val ime: KineticaIME) {
         val before = ime.ich.textBeforeCursor(read) ?: return false
         val after = ime.ich.textAfterCursor(read) ?: return false
         if (!cursorInsideWord(before, after)) return false
-        if (ime.editorState.privateMode || ime.config.peckMode) return true
+        if (ime.editorState.privateMode || ime.config.peckMode || ime.editorState.raw) return true
         val comp = ime.composer ?: return true
         val g = ime.currentGeometry ?: return true
         val around = wordAroundCursor(before, after, KineticaConstants.MAX_WORD_LEN) ?: return true

@@ -84,7 +84,7 @@ class SelectionLedgerTest {
         // A report right after an own edit, at a position not predicted, is still the edit's.
         val l = SelectionLedger()
         l.expect(20, 20, now = 0)
-        assertEquals(Verdict.FOREIGN, l.judge(21, 21, now = 50))
+        assertEquals(Verdict.DRIFT, l.judge(21, 21, now = 50))
         assertEquals(Verdict.USER, l.judge(5, 5, now = 1_000))
     }
 

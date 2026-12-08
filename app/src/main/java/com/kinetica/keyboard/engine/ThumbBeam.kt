@@ -243,7 +243,7 @@ internal class ThumbBeam(
         // on the word, so they are not the word's own state. Packed, so a key without them hashes as before.
         val bits: Int,
         // Two heads of one length reaching one tail node are two readings: `dell'` and `nell'`.
-        val jh: Int,
+        val headAt: Int,
     )
 
     private fun keyOf(h: Hyp) = Key(

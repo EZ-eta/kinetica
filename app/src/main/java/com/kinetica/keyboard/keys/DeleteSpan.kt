@@ -27,9 +27,9 @@ package com.kinetica.keyboard.keys
 /**
  * How much of the text before the cursor a staged backspace slide covers.
  *
- * Pure and separate from the touch handling so both granularities are testable:
- * [BackspaceController] turns travel into a unit count, this turns a unit count
- * into a character length, and `KineticaIME` only has to preview and delete it.
+ * Pure and separate from the touch handling so every granularity is testable:
+ * [BackspaceSlide] turns travel into steps, [StagedSteps] keeps them as lengths walked
+ * here, and `KineticaIME` only has to preview and delete them.
  */
 object DeleteSpan {
 
@@ -55,27 +55,6 @@ object DeleteSpan {
     private const val MIN_CHAR_STEP_DP = 16f
 
     /**
-     * Characters a staged slide of [units] covers when the editor already holds a selection of
-     * [selectionLength] characters, counting back from the selection's end.
-     *
-     * A selection is the first unit, whatever the granularity: the user selected it as one
-     * thing, so one step removes it and further steps continue into [before] (the text preceding
-     * the selection start). With no selection this is the plain word or character walk.
-     */
-    fun staged(selectionLength: Int, before: CharSequence, units: Int, granularity: Granularity): Int {
-        if (units <= 0) return 0
-        if (selectionLength <= 0) return walk(before, units, granularity)
-        return selectionLength + walk(before, units - 1, granularity)
-    }
-
-    private fun walk(text: CharSequence, units: Int, granularity: Granularity): Int =
-        when (granularity) {
-            Granularity.CHARS -> chars(text, units)
-            Granularity.WORDS -> words(text, units)
-            Granularity.PIECES -> pieces(text, units)
-        }
-
-    /**
      * Length of the tail of [text] holding the last [units] whitespace-delimited
      * words, trailing whitespace included. Punctuation is part of a word, so one slide step
      * removes "word," and leaves no comma behind.
@@ -88,16 +67,19 @@ object DeleteSpan {
         var i = text.length
         var n = 0
         while (n < units && i > 0) {
-            i = backOverSpaces(text, i)
+            i = wordStart(text, i)
             n++
-            val lineBreak = breakEndingAt(text, i)
-            if (lineBreak > 0) {
-                i -= lineBreak
-                continue
-            }
-            while (i > 0 && !text[i - 1].isWhitespace()) i--
         }
         return text.length - i
+    }
+
+    /** Where the word step ending at [end] starts: [words] one unit at a time. */
+    private fun wordStart(text: CharSequence, end: Int): Int {
+        var i = backOverSpaces(text, end)
+        val lineBreak = breakEndingAt(text, i)
+        if (lineBreak > 0) return i - lineBreak
+        while (i > 0 && !text[i - 1].isWhitespace()) i--
+        return i
     }
 
     /**
@@ -117,21 +99,51 @@ object DeleteSpan {
         var i = text.length
         var n = 0
         while (n < units && i > 0) {
-            i = backOverSpaces(text, i)
-            val lineBreak = breakEndingAt(text, i)
-            if (lineBreak > 0) {
-                i -= lineBreak
-                n++
-                continue
-            }
-            while (i > 0 && isMark(text[i - 1])) i--
-            while (i > 0 && (isPieceChar(text[i - 1]) || isInnerApostrophe(text, i - 1))) i--
-            var open = i
-            while (open > 0 && isMark(text[open - 1])) open--
-            if (open == 0 || text[open - 1].isWhitespace()) i = open
+            i = pieceStart(text, i)
             n++
         }
         return text.length - i
+    }
+
+    /** Where the piece step ending at [end] starts: [pieces] one unit at a time. */
+    private fun pieceStart(text: CharSequence, end: Int): Int {
+        var i = backOverSpaces(text, end)
+        val lineBreak = breakEndingAt(text, i)
+        if (lineBreak > 0) return i - lineBreak
+        while (i > 0 && isMark(text[i - 1])) i--
+        while (i > 0 && (isPieceChar(text[i - 1]) || isInnerApostrophe(text, i - 1))) i--
+        var open = i
+        while (open > 0 && isMark(text[open - 1])) open--
+        if (open == 0 || text[open - 1].isWhitespace()) i = open
+        return i
+    }
+
+    /**
+     * Length of one unit of [granularity] ending at [end] in [text], read on the whole text: one
+     * turn of the walk, so steps taken one at a time land where one walk of as many units does.
+     */
+    fun step(text: CharSequence, end: Int, granularity: Granularity): Int {
+        if (end <= 0) return 0
+        return end - when (granularity) {
+            Granularity.CHARS -> end - grapheme(text, end)
+            Granularity.WORDS -> wordStart(text, end)
+            Granularity.PIECES -> pieceStart(text, end)
+        }
+    }
+
+    /**
+     * Length of the first character of [start] until [end], cut as [grapheme] cuts walking back
+     * from [end]: what a step back returns first from a staged span, so an emoji comes back whole.
+     */
+    fun firstGrapheme(text: CharSequence, start: Int, end: Int): Int {
+        var i = end
+        while (i > start) {
+            val g = grapheme(text, i)
+            if (g <= 0) break
+            if (i - g <= start) return i - start
+            i -= g
+        }
+        return 0
     }
 
     private fun isMark(c: Char): Boolean = !c.isWhitespace() && !isPieceChar(c)

@@ -53,6 +53,18 @@ interface UserWordDao {
     }
 
     /**
+     * A word added by hand: its count raised to [count] if lower, never lowered, and a typed
+     * [display] stored with [votes]. A lowercase add leaves a stored capital as it is.
+     */
+    @Transaction
+    fun addTyped(word: String, lang: String, count: Int, display: String?, votes: Int, now: Long) {
+        insertIfAbsent(word, lang, now)
+        val stored = storedCount(word, lang) ?: 0
+        if (count > stored) addWeight(word, lang, count - stored, now)
+        if (display != null) setCase(word, lang, display, votes)
+    }
+
+    /**
      * The capital and its votes, written whole: decided from the live mirror after a vote, or as
      * a backup or an import carries them.
      */

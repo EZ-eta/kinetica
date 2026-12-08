@@ -94,28 +94,48 @@ class KeyComboTest {
     }
 
     @Test
-    fun aKeyTypedAfterCtrlNamesItsCombination() {
-        // "Ctrl + key" takes the key typed in the field, by character or by name.
-        assertEquals("combo:ctrl+c", KeyCombo.typed("c")!!.encode())
-        assertEquals("combo:ctrl+a", KeyCombo.typed(" A ")!!.encode())
-        assertEquals("combo:ctrl+5", KeyCombo.typed("5")!!.encode())
+    fun aTypedCombinationNamesItsKeyAndModifiers() {
+        // The Key combination field takes Ctrl, Alt and Shift in any mix, the key by character or name.
+        assertEquals("combo:ctrl+c", KeyCombo.typed("Ctrl+C")!!.encode())
+        assertEquals("combo:ctrl+a", KeyCombo.typed(" ctrl + A ")!!.encode())
+        assertEquals("combo:ctrl+5", KeyCombo.typed("control+5")!!.encode())
         // Del is forward delete, as on a PC; Backspace keeps its name.
-        assertEquals("combo:ctrl+delete", KeyCombo.typed("DEL")!!.encode())
-        assertEquals("combo:ctrl+backspace", KeyCombo.typed("Backspace")!!.encode())
-        assertEquals("combo:ctrl+pageup", KeyCombo.typed("Page up")!!.encode())
-        assertEquals("combo:ctrl+shift+left", KeyCombo.typed("shift+left")!!.encode())
-        for (text in listOf("", " ", "ab", "ctrl", "ctrl+a", "meta+a", "shift+shift+a", "é", "+a", "a+")) {
+        assertEquals("combo:ctrl+delete", KeyCombo.typed("Ctrl+DEL")!!.encode())
+        assertEquals("combo:ctrl+backspace", KeyCombo.typed("ctrl+Backspace")!!.encode())
+        assertEquals("combo:ctrl+pageup", KeyCombo.typed("Ctrl+Page up")!!.encode())
+        assertEquals("combo:ctrl+shift+left", KeyCombo.typed("shift+ctrl+left")!!.encode())
+        assertEquals("combo:alt+tab", KeyCombo.typed("Alt+Tab")!!.encode())
+        assertEquals("combo:shift+tab", KeyCombo.typed("Shift+Tab")!!.encode())
+        assertEquals("combo:shift+tab", KeyCombo.typed("Maiusc+Tab")!!.encode())
+        assertEquals("combo:ctrl+alt+delete", KeyCombo.typed("ctrl+alt+del")!!.encode())
+        assertEquals("combo:shift+a", KeyCombo.typed("Shift+A")!!.encode())
+    }
+
+    @Test
+    fun aCombinationNeedsAModifierAndOneKey() {
+        // A bare key would only type itself: "c" was Ctrl+C in the old field and is refused now.
+        for (text in listOf("", " ", "c", "Del", "ab", "ctrl", "ctrl+ab", "meta+a", "win+a", "shift+shift+a",
+            "ctrl+control+a", "é", "+a", "a+", "shift+", "ctrl+é")) {
             assertNull(text, KeyCombo.typed(text))
         }
     }
 
     @Test
     fun theFieldShowsWhatItWouldReadBack() {
-        for (stored in listOf("combo:ctrl+a", "combo:ctrl+delete", "combo:ctrl+backspace", "combo:ctrl+shift+left", "combo:ctrl+pagedown")) {
-            val combo = KeyCombo.parse(stored)!!
-            assertEquals(stored, KeyCombo.typed(KeyCombo.typedOf(combo))!!.encode())
+        // Every stored form, the old editor's Ctrl ones included, reads back byte for byte.
+        val stored = listOf(
+            "combo:ctrl+a", "combo:ctrl+delete", "combo:ctrl+backspace", "combo:ctrl+shift+left", "combo:ctrl+pagedown",
+            "combo:shift+tab", "combo:alt+tab", "combo:ctrl+alt+delete", "combo:ctrl+shift+alt+z", "combo:alt+f",
+        )
+        for (s in stored) {
+            val combo = KeyCombo.parse(s)!!
+            assertEquals(s, combo.encode())
+            assertEquals(s, KeyCombo.typed(KeyCombo.typedOf(combo))!!.encode())
         }
-        assertEquals("Del", KeyCombo.typedOf(KeyCombo.parse("combo:ctrl+delete")!!))
+        assertEquals("Ctrl+Del", KeyCombo.typedOf(KeyCombo.parse("combo:ctrl+delete")!!))
+        assertEquals("Ctrl+Shift+Left", KeyCombo.typedOf(KeyCombo.parse("combo:ctrl+shift+left")!!))
+        assertEquals("Shift+Tab", KeyCombo.typedOf(KeyCombo.parse("combo:shift+tab")!!))
+        assertEquals("Alt+Page down", KeyCombo.typedOf(KeyCombo.parse("combo:alt+pagedown")!!))
     }
 
     @Test

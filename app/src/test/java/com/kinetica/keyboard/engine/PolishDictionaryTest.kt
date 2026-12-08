@@ -82,7 +82,7 @@ class PolishDictionaryTest {
     fun commonPolishSwipesDecodeTop1() {
         val dict = loadDict()
         val g = TestData.qwertyGeometry()
-        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("pl", g))
         for (word in listOf("nie", "jest", "tak", "dobrze", "czas", "dzisiaj")) {
             val result = predictor.decode(
                 listOf(TestData.swipe(word, g, 0, 100L * word.length)), emptyList(),
@@ -96,7 +96,7 @@ class PolishDictionaryTest {
     fun accentRestoredThroughDecodeForms() {
         val dict = loadDict()
         val g = TestData.qwertyGeometry()
-        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("pl", g))
         val result = predictor.decode(
             listOf(TestData.swipe("dziekuje", g, 0, 800)), emptyList(),
         )
@@ -112,7 +112,7 @@ class PolishDictionaryTest {
         // spelling, so exact taps can restore both Polish accents.
         val dict = loadDict()
         val g = TestData.qwertyGeometry()
-        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("pl", g))
         assertFalse(predictor.isWord("pozno"))
         val tokens = "pozno".mapIndexed { i, c -> TestData.tap(c, g, i * 100L) }
         val result = predictor.decode(tokens, emptyList())
@@ -127,7 +127,7 @@ class PolishDictionaryTest {
     fun polishDecodeLatencyIsBounded() {
         val dict = loadDict()
         val g = TestData.qwertyGeometry()
-        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("pl", g))
         val tokens = listOf(TestData.swipe("dobrze", g, 0, 600))
         predictor.decode(tokens, emptyList()) // warmup
         val t0 = System.nanoTime()

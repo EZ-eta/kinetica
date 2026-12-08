@@ -76,4 +76,12 @@ object TouchRules {
      * other draws is too, even when the other lifts first.
      */
     fun holdOpensMenu(otherOnLetters: Boolean, swipeBeside: Boolean): Boolean = !otherOnLetters && !swipeBeside
+
+    /**
+     * A letter's menu, opened or armed by a hold, closes when the other thumb lands on a letter
+     * before the held one moved, and the hold types as the tap it began as. A word's first letter
+     * held while the other thumb comes down wrote `'` for `z` nine times in one gate capture.
+     */
+    fun holdYieldsToTap(menuFromLetter: Boolean, engaged: Boolean, otherOnLetter: Boolean): Boolean =
+        menuFromLetter && !engaged && otherOnLetter
 }

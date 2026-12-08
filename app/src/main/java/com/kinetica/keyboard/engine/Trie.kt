@@ -145,6 +145,19 @@ class Trie private constructor(
     /** Approximate retained size for the memory-budget test. */
     fun sizeBytes(): Int = nodes.size * 4
 
+    /** The packed nodes themselves, for the test that holds the build to its earlier output bit for bit. */
+    internal fun packedNodes(): IntArray = nodes
+
+    /** Keys and raw counts by index. The build reads each key twice: once to size, once to encode. */
+    internal interface Input {
+        val size: Int
+        fun key(i: Int): String
+        fun count(i: Int): Int
+
+        /** The least count frequencies scale against: a tail's list's top, so its bytes read on the list's scale. */
+        val scaleTop: Long get() = 1L
+    }
+
     companion object {
         private const val NO_NODE = -1
 
@@ -158,179 +171,224 @@ class Trie private constructor(
         /**
          * Builds from (word, rawCount) pairs. Raw counts are log-quantized to
          * bytes: prediction needs frequency *ranks* spanning orders of
-         * magnitude, not absolute counts.
+         * magnitude, not absolute counts. A key given twice keeps its stronger
+         * frequency and counts as one word.
          */
-        fun build(words: List<Pair<String, Int>>, alphabet: Alphabet = Alphabet.LATIN): Trie {
-            val valid = ArrayList<Pair<IntArray, Int>>(words.size)
-            var maxCount = 1L
-            for ((w, c) in words) {
-                if (w.isEmpty() || w.length > KineticaConstants.MAX_WORD_LEN) continue
-                val codes = alphabet.encode(w) ?: continue
-                valid.add(codes to c)
-                maxCount = max(maxCount, c.toLong())
-            }
-            // Lexicographic sort: sorted insertion keeps sibling chains letter-
-            // sorted, which the packed layout requires.
-            valid.sortWith { a, b -> compareCodes(a.first, b.first) }
+        fun build(words: List<Pair<String, Int>>, alphabet: Alphabet = Alphabet.LATIN): Trie =
+            build(object : Input {
+                override val size: Int get() = words.size
+                override fun key(i: Int): String = words[i].first
+                override fun count(i: Int): Int = words[i].second
+            }, alphabet)
 
-            val maxCountFinal = maxCount
-
-            // Temporary first-child/next-sibling trie in growable parallel arrays.
-            // Sorted insertion keeps every sibling chain letter-sorted for free.
-            var cap = max(64, valid.size * 3)
-            var letter = IntArray(cap)
-            var flags = IntArray(cap)      // freqByte shl 1 | isWord
-            var firstChild = IntArray(cap)
-            var lastChild = IntArray(cap)
-            var nextSibling = IntArray(cap)
-            var depthOf = IntArray(cap)    // letters from the root
-            var size = 0
-
-            fun newNode(l: Int): Int {
-                if (size == cap) {
-                    cap *= 2
-                    letter = letter.copyOf(cap)
-                    flags = flags.copyOf(cap)
-                    firstChild = firstChild.copyOf(cap)
-                    lastChild = lastChild.copyOf(cap)
-                    nextSibling = nextSibling.copyOf(cap)
-                    depthOf = depthOf.copyOf(cap)
-                }
-                letter[size] = l
-                flags[size] = 0
-                firstChild[size] = NO_NODE
-                lastChild[size] = NO_NODE
-                nextSibling[size] = NO_NODE
-                return size++
-            }
-
-            val tmpRoot = newNode(0)
-            val stack = IntArray(KineticaConstants.MAX_WORD_LEN + 1)
-            stack[0] = tmpRoot
-            var stackDepth = 0
-            var prevCodes = IntArray(0)
-            var uniqueWords = 0
-
-            for ((codes, count) in valid) {
-                val common = minOf(common(codes, prevCodes), stackDepth)
-                stackDepth = common
-                for (d in common until codes.size) {
-                    val node = newNode(codes[d])
-                    depthOf[node] = d + 1
-                    val parent = stack[stackDepth]
-                    if (firstChild[parent] == NO_NODE) firstChild[parent] = node
-                    else nextSibling[lastChild[parent]] = node
-                    lastChild[parent] = node
-                    stackDepth++
-                    stack[stackDepth] = node
-                }
-                val terminal = stack[stackDepth]
-                if (flags[terminal] and 1 == 0) uniqueWords++
-                val freqByte = freqByteFor(count, maxCountFinal)
-                flags[terminal] = (max(freqByte, flags[terminal] shr 1) shl 1) or 1
-                prevCodes = codes
-            }
-
-            // maxDescendantFreq and the longest word below, post-order via explicit stack.
-            val maxDesc = IntArray(size)
-            val maxLen = IntArray(size)
-            run {
-                val st = IntArray(size + 1)
-                val visited = BooleanArray(size)
-                var sp = 0
-                st[sp++] = tmpRoot
-                while (sp > 0) {
-                    val n = st[sp - 1]
-                    if (!visited[n]) {
-                        visited[n] = true
-                        var c = firstChild[n]
-                        while (c != NO_NODE) {
-                            st[sp++] = c
-                            c = nextSibling[c]
-                        }
-                    } else {
-                        sp--
-                        var m = flags[n] shr 1
-                        var len = if (flags[n] and 1 == 1) depthOf[n] else 0
-                        var c = firstChild[n]
-                        while (c != NO_NODE) {
-                            m = max(m, maxDesc[c])
-                            len = max(len, maxLen[c])
-                            c = nextSibling[c]
-                        }
-                        maxDesc[n] = m
-                        maxLen[n] = len
-                    }
-                }
-            }
-
-            // BFS id assignment: children of each node receive consecutive ids.
-            val finalId = IntArray(size) { NO_NODE }
-            val order = IntArray(size)
-            var head = 0
-            var tail = 0
-            order[tail] = tmpRoot
-            finalId[tmpRoot] = tail++
-            while (head < tail) {
-                val n = order[head++]
-                var c = firstChild[n]
-                while (c != NO_NODE) {
-                    order[tail] = c
-                    finalId[c] = tail++
-                    c = nextSibling[c]
-                }
-            }
-
-            val packed = IntArray(size * 2)
-            for (tmp in 0 until size) {
-                val id = finalId[tmp]
-                var count = 0
-                var firstId = 0
-                var c = firstChild[tmp]
-                if (c != NO_NODE) {
-                    firstId = finalId[c]
-                    while (c != NO_NODE) {
-                        count++
-                        c = nextSibling[c]
-                    }
-                }
-                val isWord = flags[tmp] and 1
-                val freq = flags[tmp] shr 1
-                packed[id * 2] = (letter[tmp] and 0x3F) or
-                    (isWord shl 6) or
-                    ((freq and 0xFF) shl 7) or
-                    ((maxDesc[tmp] and 0xFF) shl 15) or
-                    ((maxLen[tmp] and 0x3F) shl 23)
-                packed[id * 2 + 1] = (firstId and 0xFFFFFF) or ((count and 0x3F) shl 24)
-            }
-            // A childless node takes the next id to be handed out, so first-child ids never
-            // decrease in id order and parentOf is one binary search. Nothing reads the field
-            // on a node with no children.
-            var nextFree = 1
-            for (id in 0 until size) {
-                val count = packed[id * 2 + 1] ushr 24 and 0x3F
-                if (count == 0) {
-                    packed[id * 2 + 1] = nextFree and 0xFFFFFF
-                } else {
-                    nextFree = (packed[id * 2 + 1] and 0xFFFFFF) + count
-                }
-            }
-            return Trie(packed, uniqueWords, alphabet)
+        /**
+         * Every array is sized once from the input: the node count is known before the first node,
+         * since sorted keys add their length less the prefix shared with the key before. Each
+         * phase runs in its own call, so its arrays are free once it returns, compiled or not:
+         * the build's peak is about 24 bytes a node, where growing six arrays from 3x the word
+         * count took 3-5x what the trie keeps.
+         */
+        internal fun build(input: Input, alphabet: Alphabet): Trie {
+            var keys: Encoded? = encode(input, alphabet)
+            var order: IntArray? = sortedOrder(keys!!)
+            val nodes = Building(nodeCount(keys, order!!))
+            insert(nodes, keys, order)
+            keys = null
+            order = null
+            summarize(nodes)
+            return Trie(pack(nodes), nodes.words, alphabet)
         }
 
-        private fun common(a: IntArray, b: IntArray): Int {
-            val n = minOf(a.size, b.size)
+        /** The valid keys' letter codes end to end, a key's start in [start], its count in [counts]. */
+        private class Encoded(val codes: ByteArray, val start: IntArray, val counts: IntArray, val maxCount: Long) {
+            val size: Int get() = counts.size
+            fun length(k: Int): Int = start[k + 1] - start[k]
+        }
+
+        private fun encodes(w: String, alphabet: Alphabet): Boolean {
+            if (w.isEmpty() || w.length > KineticaConstants.MAX_WORD_LEN) return false
+            for (ch in w) if (alphabet.codeOf(ch) < 0) return false
+            return true
+        }
+
+        private fun encode(input: Input, alphabet: Alphabet): Encoded {
+            var valid = 0
+            var letters = 0
+            for (i in 0 until input.size) {
+                val w = input.key(i)
+                if (!encodes(w, alphabet)) continue
+                valid++
+                letters += w.length
+            }
+            val codes = ByteArray(letters)
+            val start = IntArray(valid + 1)
+            val counts = IntArray(valid)
+            var maxCount = max(1L, input.scaleTop)
+            var k = 0
+            var at = 0
+            for (i in 0 until input.size) {
+                val w = input.key(i)
+                if (!encodes(w, alphabet)) continue
+                start[k] = at
+                for (ch in w) codes[at++] = alphabet.codeOf(ch).toByte()
+                counts[k] = input.count(i)
+                maxCount = max(maxCount, counts[k].toLong())
+                k++
+            }
+            start[valid] = at
+            return Encoded(codes, start, counts, maxCount)
+        }
+
+        /** Code order, the order children are packed in: letter by letter, a prefix first. */
+        private fun compareKeys(e: Encoded, a: Int, b: Int): Int {
+            val la = e.length(a)
+            val lb = e.length(b)
+            val sa = e.start[a]
+            val sb = e.start[b]
+            for (i in 0 until minOf(la, lb)) {
+                val d = e.codes[sa + i] - e.codes[sb + i]
+                if (d != 0) return d
+            }
+            return la - lb
+        }
+
+        private fun shared(e: Encoded, a: Int, b: Int): Int {
+            val n = minOf(e.length(a), e.length(b))
+            val sa = e.start[a]
+            val sb = e.start[b]
             var i = 0
-            while (i < n && a[i] == b[i]) i++
+            while (i < n && e.codes[sa + i] == e.codes[sb + i]) i++
             return i
         }
 
-        private fun compareCodes(a: IntArray, b: IntArray): Int {
-            val n = minOf(a.size, b.size)
-            for (i in 0 until n) {
-                if (a[i] != b[i]) return a[i] - b[i]
+        /** The keys' indices in code order, by a bottom-up merge sort over two int arrays. */
+        private fun sortedOrder(e: Encoded): IntArray {
+            val n = e.size
+            var src = IntArray(n) { it }
+            var dst = IntArray(n)
+            var width = 1
+            while (width < n) {
+                var lo = 0
+                while (lo < n) {
+                    val mid = minOf(lo + width, n)
+                    val hi = minOf(lo + 2 * width, n)
+                    var i = lo
+                    var j = mid
+                    var k = lo
+                    while (i < mid && j < hi) dst[k++] = if (compareKeys(e, src[j], src[i]) < 0) src[j++] else src[i++]
+                    while (i < mid) dst[k++] = src[i++]
+                    while (j < hi) dst[k++] = src[j++]
+                    lo = hi
+                }
+                val t = src
+                src = dst
+                dst = t
+                width *= 2
             }
-            return a.size - b.size
+            return src
+        }
+
+        private fun nodeCount(e: Encoded, order: IntArray): Int {
+            var count = 1
+            for (k in order.indices) {
+                count += e.length(order[k]) - if (k == 0) 0 else shared(e, order[k], order[k - 1])
+            }
+            return count
+        }
+
+        /**
+         * The trie before its ids are final: nodes in the order sorted insertion makes them, which
+         * is pre-order, so every node's id is below its descendants'. [flags] holds a node's
+         * frequency and word bit until [summarize] turns it into the packed first int.
+         */
+        private class Building(val size: Int) {
+            var letter: ByteArray? = ByteArray(size)
+            var depth: ByteArray? = ByteArray(size)
+            val flags = IntArray(size)
+            val firstChild = IntArray(size) { NO_NODE }
+            val nextSibling = IntArray(size) { NO_NODE }
+            var words = 0
+        }
+
+        private fun insert(b: Building, e: Encoded, order: IntArray) {
+            val letter = b.letter!!
+            val depth = b.depth!!
+            val stack = IntArray(KineticaConstants.MAX_WORD_LEN + 1)
+            var made = 1
+            var prevLength = 0
+            for (k in order.indices) {
+                val w = order[k]
+                val length = e.length(w)
+                val common = if (k == 0) 0 else shared(e, w, order[k - 1])
+                for (d in common until length) {
+                    val node = made++
+                    letter[node] = e.codes[e.start[w] + d]
+                    depth[node] = (d + 1).toByte()
+                    // Sorted keys append a parent's children in letter order. Below the shared
+                    // prefix the parent is new; at it, the key before went on below the parent
+                    // only if it was longer, and then its node there is the parent's last child.
+                    if (d == common && prevLength > common) b.nextSibling[stack[d + 1]] = node
+                    else b.firstChild[stack[d]] = node
+                    stack[d + 1] = node
+                }
+                val terminal = stack[length]
+                if (b.flags[terminal] and 1 == 0) b.words++
+                val freqByte = freqByteFor(e.counts[w], e.maxCount)
+                b.flags[terminal] = (max(freqByte, b.flags[terminal] shr 1) shl 1) or 1
+                prevLength = length
+            }
+        }
+
+        /** Each node's packed first int, children first: a reverse id scan meets every child before its parent. */
+        private fun summarize(b: Building) {
+            val letter = b.letter!!
+            val depth = b.depth!!
+            for (n in b.size - 1 downTo 0) {
+                val f = b.flags[n]
+                var m = f shr 1
+                var len = if (f and 1 == 1) depth[n].toInt() else 0
+                var c = b.firstChild[n]
+                while (c != NO_NODE) {
+                    val p = b.flags[c]
+                    m = max(m, p shr 15 and 0xFF)
+                    len = max(len, p ushr 23 and 0x3F)
+                    c = b.nextSibling[c]
+                }
+                b.flags[n] = (letter[n].toInt() and 0x3F) or
+                    ((f and 1) shl 6) or
+                    (((f shr 1) and 0xFF) shl 7) or
+                    ((m and 0xFF) shl 15) or
+                    ((len and 0x3F) shl 23)
+            }
+            b.letter = null
+            b.depth = null
+        }
+
+        /**
+         * Breadth-first ids: a node's children take the next ids handed out, so its first child is
+         * the queue's tail when it leaves the queue. A childless node keeps that tail too, so
+         * first-child ids never decrease in id order and [parentOf] is one binary search.
+         */
+        private fun pack(b: Building): IntArray {
+            val queue = IntArray(b.size)
+            val packed = IntArray(b.size * 2)
+            var head = 0
+            var tail = 1
+            while (head < tail) {
+                val n = queue[head]
+                packed[head * 2] = b.flags[n]
+                val first = tail
+                var count = 0
+                var c = b.firstChild[n]
+                while (c != NO_NODE) {
+                    queue[tail++] = c
+                    count++
+                    c = b.nextSibling[c]
+                }
+                packed[head * 2 + 1] = (first and 0xFFFFFF) or ((count and 0x3F) shl 24)
+                head++
+            }
+            return packed
         }
     }
 }

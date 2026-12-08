@@ -100,6 +100,13 @@ class LearnedCapitalsTest {
         assertTrue(hasInnerCapital("iPhone"))
     }
 
+    // The shift's capital after `Done. (` is the sentence's, not a learned `He`.
+    @Test
+    fun aCapitalAfterAnOpenerAtASentenceStartVotesNothing() {
+        assertEquals("sentence", vote("He", "he", before = "Done. (").why)
+        assertEquals(CaseVote(1, "He"), vote("He", "he", before = "see ("))
+    }
+
     @Test
     fun aVoteOfNothingNamesItsRule() {
         assertEquals("sentence", vote("Dennis", "dennis", before = "").why)

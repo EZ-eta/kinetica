@@ -49,6 +49,7 @@ import androidx.core.view.setPadding
 import androidx.preference.PreferenceManager
 import com.kinetica.keyboard.R
 import com.kinetica.keyboard.data.DictionaryStore
+import com.kinetica.keyboard.data.ImportGuard
 import com.kinetica.keyboard.data.KineticaDb
 import com.kinetica.keyboard.engine.DictionaryMerger
 import com.kinetica.keyboard.engine.KineticaConstants
@@ -164,6 +165,8 @@ class DictionarySettingsActivity : AppCompatActivity() {
         val hasOverride: Boolean,
         val personalWords: Int,
         val blockedWords: Int,
+        /** Why the import is not in use; the base line then reads the bundled list. */
+        val importFailure: ImportGuard.Failure? = null,
     )
 
     private fun refresh() {
@@ -171,10 +174,11 @@ class DictionarySettingsActivity : AppCompatActivity() {
             val states = langs.map { (lang, label) ->
                 val info = DictionaryStore.readInfo(this, lang)
                 val override = DictionaryStore.wordlistOverride(this, lang)
+                val failure = if (override.exists()) DictionaryStore.failure(this, lang) else null
                 val baseWords: Int
                 val source: String
                 val updatedAt: Long?
-                if (override.exists() && info != null) {
+                if (override.exists() && info != null && failure == null) {
                     baseWords = info.words
                     source = info.source
                     updatedAt = info.updatedAt
@@ -195,7 +199,7 @@ class DictionarySettingsActivity : AppCompatActivity() {
                 }
                 LangState(
                     lang, label, source, baseWords, updatedAt, override.exists(),
-                    personal, blocked,
+                    personal, blocked, failure,
                 )
             }
             main.post { if (!isDestroyed) render(states) }
@@ -244,6 +248,19 @@ class DictionarySettingsActivity : AppCompatActivity() {
                     text = getString(R.string.dict_base_line, s.baseSource, s.baseWords, updated)
                 },
             )
+            s.importFailure?.let { failure ->
+                container.addView(
+                    TextView(this).apply {
+                        text = getString(
+                            when (failure) {
+                                ImportGuard.Failure.MEMORY -> R.string.dict_import_failed_memory
+                                ImportGuard.Failure.SIZE -> R.string.dict_import_failed_size
+                            },
+                        )
+                        setPadding(0, pad / 2, 0, pad / 2)
+                    },
+                )
+            }
             container.addView(
                 TextView(this).apply {
                     text = getString(R.string.dict_personal_line, s.personalWords)
@@ -277,14 +294,13 @@ class DictionarySettingsActivity : AppCompatActivity() {
                     },
                 )
             }
-            if (s.personalWords > 0) {
-                container.addView(
-                    Button(this).apply {
-                        text = getString(R.string.dict_manage_personal, s.personalWords)
-                        setOnClickListener { showPersonalWords(s.lang, s.label) }
-                    },
-                )
-            }
+            // Shown with no word learned too: the list is where a word is added by hand.
+            container.addView(
+                Button(this).apply {
+                    text = getString(R.string.dict_manage_personal, s.personalWords)
+                    setOnClickListener { showPersonalWords(s.lang, s.label) }
+                },
+            )
             container.addView(
                 Button(this).apply {
                     text = getString(R.string.dict_manage_blocked, s.blockedWords)
@@ -412,14 +428,7 @@ class DictionarySettingsActivity : AppCompatActivity() {
                 toastLater(R.string.dict_db_error)
                 return@execute
             }
-            main.post {
-                if (isDestroyed) return@post
-                if (rows.isEmpty()) {
-                    refresh()
-                    return@post
-                }
-                showPersonalWordsDialog(lang, label, rows)
-            }
+            main.post { if (!isDestroyed) showPersonalWordsDialog(lang, label, rows.toMutableList()) }
         }
     }
 
@@ -544,7 +553,7 @@ class DictionarySettingsActivity : AppCompatActivity() {
     private fun showPersonalWordsDialog(
         lang: String,
         label: String,
-        all: List<PersonalWordRows.Row>,
+        all: MutableList<PersonalWordRows.Row>,
     ) {
         val pad = (16 * resources.displayMetrics.density).toInt()
         var rows: List<Pair<String, Int>> = emptyList()
@@ -587,6 +596,31 @@ class DictionarySettingsActivity : AppCompatActivity() {
             setPadding(pad)
             visibility = android.view.View.GONE
         }
+        val addWord = EditText(this).apply {
+            setHint(R.string.dict_words_add_hint)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val addCount = EditText(this).apply {
+            setHint(R.string.dict_words_add_count_hint)
+            setText(LearnedWordAdd.DEFAULT_COUNT.toString())
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_NUMBER
+            minEms = 3
+        }
+        val addButton = Button(this).apply { setText(R.string.dict_words_add) }
+        val addRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(addWord)
+            addView(addCount)
+            addView(addButton)
+        }
+        val addProblem = TextView(this).apply {
+            setPadding(pad, 0, pad, 0)
+            visibility = android.view.View.GONE
+        }
         val help = TextView(this).apply {
             text = getString(R.string.dict_words_help, KineticaConstants.PERSONAL_MERGE_MIN_COUNT)
             setPadding(pad, pad / 2, pad, 0)
@@ -615,6 +649,8 @@ class DictionarySettingsActivity : AppCompatActivity() {
         val view = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(help)
+            addView(addRow)
+            addView(addProblem)
             addView(orderPick)
             addView(search)
             addView(capitalsBox)
@@ -648,6 +684,7 @@ class DictionarySettingsActivity : AppCompatActivity() {
             adapter.addAll(shown.map { rowLabel(it) })
             adapter.notifyDataSetChanged()
             val none = shown.isEmpty()
+            empty.setText(if (rows.isEmpty()) R.string.dict_words_none else R.string.dict_word_search_empty)
             empty.visibility = if (none) android.view.View.VISIBLE else android.view.View.GONE
             list.visibility = if (none) android.view.View.GONE else android.view.View.VISIBLE
             // Ticks on rows the query now hides are kept, so a user can filter, tick,
@@ -679,8 +716,45 @@ class DictionarySettingsActivity : AppCompatActivity() {
             }
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
+        addButton.setOnClickListener {
+            val (add, problem) = LearnedWordAdd.read(addWord.text.toString(), addCount.text.toString())
+            addProblem.visibility = if (problem == null || problem == LearnedWordAdd.Problem.BLANK) {
+                android.view.View.GONE
+            } else {
+                android.view.View.VISIBLE
+            }
+            when (problem) {
+                LearnedWordAdd.Problem.NOT_A_WORD -> addProblem.setText(R.string.dict_words_add_not_a_word)
+                LearnedWordAdd.Problem.COUNT -> addProblem.setText(R.string.dict_words_add_count)
+                else -> Unit
+            }
+            if (add == null) return@setOnClickListener
+            addWord.setText("")
+            addWords(lang, add) {
+                // The row as the reopened list would show it: a typed capital is settled.
+                val old = all.firstOrNull { it.word.lowercase() == add.word }
+                val now = System.currentTimeMillis()
+                val row = PersonalWordRows.Row(
+                    add.display ?: old?.word ?: add.word,
+                    maxOf(old?.count ?: 0, add.count),
+                    old?.addedAt ?: now,
+                    now,
+                    capital = add.display ?: old?.capital,
+                )
+                all.remove(old)
+                all.add(row)
+                Toast.makeText(
+                    this,
+                    getString(R.string.dict_words_added, row.word, row.count),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                reorder()
+                refill()
+            }
+        }
         dialog.show()
         repaintChecks()
+        refill()
         // Overridden after show so a delete does not dismiss the dialog: clearing out several
         // words in a row is the normal case.
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -722,6 +796,28 @@ class DictionarySettingsActivity : AppCompatActivity() {
                         resources.getQuantityString(R.plurals.dict_words_lowercased, words.size, words.size),
                         Toast.LENGTH_SHORT,
                     ).show()
+                    refresh()
+                }
+            }
+        }
+    }
+
+    /**
+     * Writes a word added by hand ([LearnedWordAdd]), then one reload: the dialog stays open, as
+     * adding several in a row is the normal case.
+     */
+    private fun addWords(lang: String, add: LearnedWordAdd.Add, onDone: () -> Unit) {
+        io.execute {
+            try {
+                LearnedWordAdd.write(KineticaDb.get(this).userWords(), lang, add, System.currentTimeMillis())
+            } catch (e: RuntimeException) {
+                toastLater(R.string.dict_db_error)
+                return@execute
+            }
+            main.post {
+                if (!isDestroyed) {
+                    bumpGeneration()
+                    onDone()
                     refresh()
                 }
             }
@@ -815,9 +911,16 @@ class DictionarySettingsActivity : AppCompatActivity() {
                     toastLater(R.string.dict_import_not_wordlist)
                     return@execute
                 }
-                val sb = StringBuilder(result.rows.size * 12)
-                for ((w, c) in result.rows) sb.append(w).append('\t').append(c).append('\n')
-                DictionaryStore.wordlistOverride(this, lang).writeText(sb.toString())
+                // Row by row to a file of its own, renamed once whole: no copy of the list in memory,
+                // and a failure leaves the import in use as it was.
+                val pending = DictionaryStore.pendingOverride(this, lang)
+                pending.bufferedWriter().use { out ->
+                    for ((w, c) in result.rows) out.append(w).append('\t').append(c.toString()).append('\n')
+                }
+                if (!pending.renameTo(DictionaryStore.wordlistOverride(this, lang))) {
+                    pending.delete()
+                    throw IOException("cannot replace the imported list for $lang")
+                }
                 DictionaryStore.writeInfo(
                     this, lang,
                     DictionaryStore.Info(
@@ -827,19 +930,25 @@ class DictionarySettingsActivity : AppCompatActivity() {
                         updatedAt = System.currentTimeMillis(),
                     ),
                 )
+                DictionaryStore.clearFailure(this, lang)
                 main.post {
                     if (!isDestroyed) {
                         bumpGeneration()
-                        Toast.makeText(
-                            this,
-                            getString(R.string.dict_import_done, result.added),
-                            Toast.LENGTH_LONG,
-                        ).show()
+                        val done = if (result.dropped > 0) {
+                            getString(R.string.dict_import_done_capped, result.added, result.dropped)
+                        } else {
+                            getString(R.string.dict_import_done, result.added)
+                        }
+                        Toast.makeText(this, done, Toast.LENGTH_LONG).show()
                         refresh()
                     }
                 }
             } catch (e: IOException) {
                 toastLater(R.string.dict_import_failed)
+            } catch (e: OutOfMemoryError) {
+                // The merge is capped, but the phone's heap may still be short: nothing is written.
+                DictionaryStore.pendingOverride(this, lang).delete()
+                toastLater(R.string.dict_import_too_large)
             }
         }
     }

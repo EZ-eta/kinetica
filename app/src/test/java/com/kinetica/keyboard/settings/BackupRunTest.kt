@@ -96,6 +96,13 @@ class BackupRunTest {
     }
 
     @Test
+    fun theTapCalibrationSwitchStaysOnTheDevice() {
+        // The calibration itself is in a file the export never reads; an import never turns it on.
+        assertFalse(Backup.carried(Prefs.TAP_CALIBRATION))
+        assertTrue(Backup.carried(Prefs.TAP_TOLERANCE))
+    }
+
+    @Test
     fun oneRunAtATime() {
         val p = BackupProgress()
         assertFalse(p.running)

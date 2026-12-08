@@ -27,6 +27,7 @@ package com.kinetica.keyboard.engine
 import com.kinetica.keyboard.engine.models.InputToken
 import com.kinetica.keyboard.engine.models.StreamId
 import com.kinetica.keyboard.engine.models.SwipeToken
+import com.kinetica.keyboard.engine.models.TapToken
 import java.util.Locale
 
 /**
@@ -55,6 +56,12 @@ class GestureEngine(private val listener: Listener) {
     }
 
     var maxPointers: Int = 1
+
+    /**
+     * Where this user's thumbs land on each key, read when a tap's letter is chosen; null reads
+     * every tap on the key it landed on. Main thread, as every pointer call.
+     */
+    var calibration: TapCalibration.Fit? = null
 
     private var geometry: KeyboardGeometry? = null
     private var tapDispKw = 0.5f
@@ -99,7 +106,7 @@ class GestureEngine(private val listener: Listener) {
         if (streams[slot] != null) return false
         val streamId = if (slot == 0) StreamId.LEFT else StreamId.RIGHT
         streams[slot] = GestureStream(
-            streamId, pointerId, g, tapDispKw, xPx, yPx, t, code,
+            streamId, pointerId, g, tapDispKw, xPx, yPx, t, code, calibration,
         ) { keyCode -> listener.onKeyTransition(streamId, keyCode) }
         slotByPointer[pointerId] = slot
         streams[1 - slot]?.let { other -> DecodeTrace.log { nearLine("down", streamId, xPx, yPx, other, g) } }
@@ -138,7 +145,15 @@ class GestureEngine(private val listener: Listener) {
         val other = streams[1 - slotByPointer[pointerId]]
         if (g != null && other != null) DecodeTrace.log { nearLine("up", stream.streamId, xPx, yPx, other, g) }
         val token = stream.finish(t)
-        if (token is SwipeToken && g != null && DecodeTrace.enabled) tracePath(token, g)
+        if (g != null && DecodeTrace.enabled) {
+            if (token is SwipeToken) tracePath(token, g)
+            if (token is TapToken) {
+                traceTap(token, g, stream.peakDispKw, stream.sampleCount)
+                stream.fit?.let { fit ->
+                    calibratedTapLine(token, stream.downCode, g, fit)?.let { line -> DecodeTrace.log { line } }
+                }
+            }
+        }
         release(pointerId)
         listener.onTokenFinalized(token)
         if (activeCount() == 0) listener.onAllPointersUp()
@@ -152,12 +167,36 @@ class GestureEngine(private val listener: Listener) {
     private var tracedEpoch = -1
 
     private fun tracePath(token: SwipeToken, g: KeyboardGeometry) {
+        traceBoard(g)
+        DecodeTrace.log { pathLine(token) }
+    }
+
+    // A tap's letter says which key it took, not where it landed: a replay put every tap on its
+    // key's centre, so a tap low on `j` that read the row below could not be shown.
+    private fun traceTap(token: TapToken, g: KeyboardGeometry, driftKw: Float, samples: Int) {
+        val line = tapLine(token, g, driftKw, samples) ?: return
+        traceBoard(g)
+        DecodeTrace.log { line }
+    }
+
+    /**
+     * Where a spacebar tap landed, in the board's kw, with the key's rect: a letter meant and
+     * the spacebar hit is decided in the view, before any decode sees it.
+     */
+    fun traceSpaceTap(xPx: Float, yPx: Float, leftPx: Float, topPx: Float, rightPx: Float, bottomPx: Float) {
+        val g = geometry ?: return
+        if (!DecodeTrace.enabled) return
+        traceBoard(g)
+        DecodeTrace.log { spaceTapLine(g.keyWidthPx, xPx, yPx, leftPx, topPx, rightPx, bottomPx) }
+    }
+
+    // Once per board and trace epoch, before the first line that is read on it.
+    private fun traceBoard(g: KeyboardGeometry) {
         if (g !== tracedGeometry || tracedEpoch != DecodeTrace.epoch) {
             tracedGeometry = g
             tracedEpoch = DecodeTrace.epoch
             DecodeTrace.log { geometryLine(g, tapDispKw) }
         }
-        DecodeTrace.log { pathLine(token) }
     }
 
     fun cancelPointer(pointerId: Int) {
@@ -246,6 +285,43 @@ class GestureEngine(private val listener: Listener) {
             }
             return sb.toString()
         }
+
+        /**
+         * One letter tap: where it landed from its key's centre, kw (x right, y down), how far it
+         * drifted before the lift, kw, and its samples. Matched to its `decode in` tap by stream and
+         * start time, as a path line is. Null for a tap with no key of its own on the board.
+         */
+        fun tapLine(token: TapToken, g: KeyboardGeometry, driftKw: Float, samples: Int): String? {
+            if (!g.hasKey(token.code) || token.x <= TapToken.NO_KEY_KW) return null
+            return "tap stream=" + token.streamId + " t=" + token.tStart +
+                " off=" + kw(token.x - g.centerX(token.code)) + "," + kw(token.y - g.centerY(token.code)) +
+                " drift=" + kw(driftKw) + " n=" + samples
+        }
+
+        /**
+         * A tap the calibration read on another letter than the key it landed on: both letters and
+         * the read key's offset, kw. Its tap line's `off` is from the read key, so centre plus `off`
+         * is still where it landed. Null when the letters agree.
+         */
+        fun calibratedTapLine(token: TapToken, rawCode: Int, g: KeyboardGeometry, fit: TapCalibration.Fit): String? {
+            if (token.code == rawCode || !g.hasKey(token.code) || !g.hasKey(rawCode)) return null
+            return "calibrated tap stream=" + token.streamId + " t=" + token.tStart +
+                " raw=" + g.alphabet.charOf(rawCode) + " read=" + g.alphabet.charOf(token.code) +
+                " by=" + kw(fit.dx(token.streamId, token.code)) + "," + kw(fit.dy(token.streamId, token.code))
+        }
+
+        /** A spacebar tap's down point and the key's rect, kw, on the board's frame. */
+        fun spaceTapLine(
+            keyWidthPx: Float,
+            xPx: Float,
+            yPx: Float,
+            leftPx: Float,
+            topPx: Float,
+            rightPx: Float,
+            bottomPx: Float,
+        ): String = "space tap at=" + kw(xPx / keyWidthPx) + "," + kw(yPx / keyWidthPx) +
+            " key=" + kw(leftPx / keyWidthPx) + "," + kw(topPx / keyWidthPx) + "," +
+            kw(rightPx / keyWidthPx) + "," + kw(bottomPx / keyWidthPx)
 
         /**
          * The letter keys a capture was typed on, in kw, with the unit, midline and tap radius; the

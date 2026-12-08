@@ -72,6 +72,12 @@ internal class Learner(
     var lastLearnedWord: String? = null
     var lastLearnedWordLang: String? = null
 
+    /** Told of every word taken back or unlearned: the tap calibration's check drops it. */
+    var unlearned: ((String) -> Unit)? = null
+
+    // The filing of the last commit that can name a lone `i`'s language (anchorsPronoun).
+    var lastPronounAnchorLang: String? = null
+
     // A word learned this session is not in the trie until a dictionary load merges it,
     // and nothing else triggers one mid-session.
     private var userDictReloadPending = false
@@ -234,6 +240,7 @@ internal class Learner(
      * capital.
      */
     fun takeBack(lesson: CommitLesson) {
+        unlearned?.invoke(lesson.word)
         DecodeTrace.log {
             "  learn takeback word=${lesson.word} lang=${lesson.lang} case=${lesson.voted} pair=${lesson.pair != null}"
         }
@@ -399,6 +406,7 @@ internal class Learner(
 
     /** Inverse of [learnWord] for commits the user explicitly took back. */
     fun unlearnWord(word: String, filed: String? = null) {
+        unlearned?.invoke(word)
         if (editorState().teachesNothing) return
         val w = word.lowercase()
         if (!learnable(w)) return

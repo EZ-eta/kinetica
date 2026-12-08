@@ -26,6 +26,7 @@ package com.kinetica.keyboard.ime
 
 import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.KineticaConstants
+import com.kinetica.keyboard.keys.DeleteSpan
 import com.kinetica.keyboard.keys.ShiftState
 import com.kinetica.keyboard.keys.WordCase
 import com.kinetica.keyboard.layout.LayoutMutations
@@ -42,6 +43,10 @@ internal class WordEdits(private val ime: KineticaIME) {
     // and a retype aimed at a space must still reach the word it had.
     var retypeRejected: String? = null
 
+    // What the editor held before the cursor after the last retype that deleted, so the next
+    // can go on to the word before it (`retypeChains`). Null after a retype that deleted nothing.
+    private var retypeTail: String? = null
+
     /**
      * Deletes the word in progress, or else the word just committed with what the keyboard put
      * after it, or else the letters before the cursor, and leaves the cursor in place so the
@@ -51,6 +56,7 @@ internal class WordEdits(private val ime: KineticaIME) {
      * finished by the time it is noticed. `retypeSpan` decides which, purely.
      */
     fun retypeCurrentWord() {
+        if (ime.refusedRaw("retype")) return
         ime.autospace.cancel()
         // The bar's button, which no key touch precedes: the offer goes first, so the retype
         // sees the cursor as it would have without one.
@@ -79,8 +85,9 @@ internal class WordEdits(private val ime: KineticaIME) {
             val before = ime.ich.textBeforeCursor(committed.length + KineticaIME.COMMIT_TAIL_CHARS) ?: ""
             commitSpan(before, committed, KineticaIME.COMMIT_TAIL_CHARS)
         }
-        val span = retypeSpan(ime.wordState.tentativeLength, committedSpan, run)
-        val src = retypeSource(ime.wordState.tentativeLength, committedSpan)
+        val wordBefore = retypeWordBefore(midWord)
+        val span = retypeSpan(ime.wordState.tentativeLength, committedSpan, run, wordBefore)
+        val src = retypeSource(ime.wordState.tentativeLength, committedSpan, wordBefore)
         DecodeTrace.log {
             "  retype span=$span src=$src" + (if (midWord) " midword" else "")
         }
@@ -98,9 +105,13 @@ internal class WordEdits(private val ime: KineticaIME) {
             null
         }
         if (span <= 0) {
+            retypeTail = null
             ime.commit.abandonWord()
             return
         }
+        // From the text before the delete, not a read after it: a WebView editor may apply the
+        // delete late, and the chain would read the word still there.
+        retypeTail = ime.ich.textBeforeCursor(CommitPath.KEPT_BAR_TAIL_CHARS + span)?.let { retypeTailAfter(it, span) }
         ime.ich.deleteBeforeCursor(span)
         ime.expectAfter(span, 0)
         if (src == "commit") ime.barContents.recentWords.dropNewest()
@@ -112,6 +123,18 @@ internal class WordEdits(private val ime: KineticaIME) {
         if (src == "commit" && offer.isNotEmpty() && !ime.editorState.privateMode) {
             ime.barContents.showRetypeOffer(offer, offerLanguages)
         }
+    }
+
+    /**
+     * The span of the word before the cursor when this retype goes on from the last one, else -1.
+     * Its own switch, off: a tap on a space otherwise deletes nothing. One step of the backspace
+     * slide's word unit, its trailing space included, so the chain goes the way the slide does.
+     */
+    private fun retypeWordBefore(midWord: Boolean): Int {
+        if (!ime.config.retypeChain || midWord || ime.wordState.tentativeLength > 0) return -1
+        val before = ime.ich.textBeforeCursor(CommitPath.KEPT_BAR_TAIL_CHARS) ?: return -1
+        if (!retypeChains(before, retypeTail)) return -1
+        return if (ime.config.backspacePunctuationStops) DeleteSpan.pieces(before, 1) else DeleteSpan.words(before, 1)
     }
 
     /** Shift's popup cell, by its place in [LayoutMutations.SHIFT_CASE_CELLS]. */
@@ -134,12 +157,17 @@ internal class WordEdits(private val ime: KineticaIME) {
      * - No abandon, so a re-cased word in progress stays writable.
      */
     fun recaseWordInHand(want: WordCase) {
+        if (ime.refusedRaw("recase")) return
         if (ime.selectionLength() != 0 && recaseSelection(want)) return
         if (ime.wordState.tentativeLength == 0 && recaseAroundCursor(want)) return
         // The guard the retype and the reload share. Inside a word was answered above; a
-        // letter after the cursor here starts the next word.
+        // letter after the cursor here starts the next word, re-cased under Shift tap changes a
+        // word's case, else left alone.
         val after = ime.ich.textAfterCursor(1)
-        if (after != null && after.isNotEmpty() && after[0].isLetter()) return
+        if (after != null && after.isNotEmpty() && after[0].isLetter()) {
+            if (ime.wordState.tentativeLength == 0 && ime.config.shiftTapRecases) recaseAfterCursor { want }
+            return
+        }
 
         // The last commit's span is read from the editor, not a remembered length: a stale
         // length ate the word it meant to re-case.
@@ -212,6 +240,8 @@ internal class WordEdits(private val ime: KineticaIME) {
      * else, the word in hand included, the tap is shift's as before.
      */
     fun recaseOnShiftTap(): Boolean {
+        // Refused, the tap is an ordinary shift.
+        if (ime.editorState.raw) return false
         if (ime.selectionLength() != 0) {
             val text = ime.ich.selectedText()?.toString()
             if (!text.isNullOrEmpty()) return recaseSelection(WordCase.nextOnTap(text))
@@ -220,9 +250,32 @@ internal class WordEdits(private val ime: KineticaIME) {
         val read = KineticaConstants.MAX_WORD_LEN + 1
         val before = ime.ich.textBeforeCursor(read) ?: return false
         val after = ime.ich.textAfterCursor(read) ?: return false
-        if (!cursorInsideWord(before, after)) return false
+        if (!cursorInsideWord(before, after)) return recaseAfterCursor(before, after) { WordCase.nextOnTap(it) }
         val word = wordAroundCursor(before, after, KineticaConstants.MAX_WORD_LEN) ?: return false
         return recaseAroundCursor(WordCase.nextOnTap(word.head + word.tail))
+    }
+
+    /**
+     * Re-cases the word the cursor touches from the left ([wordAfterCursor]), the cursor kept
+     * before it. True when there was one, changed or not. Only under Shift tap changes a word's
+     * case: off, shift there sets the next letter's case.
+     */
+    private fun recaseAfterCursor(
+        before: CharSequence? = ime.ich.textBeforeCursor(1),
+        after: CharSequence? = ime.ich.textAfterCursor(KineticaConstants.MAX_WORD_LEN + 1),
+        want: (String) -> WordCase,
+    ): Boolean {
+        if (before == null || after == null) return false
+        val word = wordAfterCursor(before, after, KineticaConstants.MAX_WORD_LEN) ?: return false
+        val case = want(word)
+        val recased = case.applyTo(word)
+        DecodeTrace.log { "  recase to=$case src=after span=${word.length}" }
+        forgetsCapital(case, recased)
+        if (recased == word) return true
+        ime.ich.replaceAroundCursor(0, word.length, "", recased)
+        ime.expectAfter(0, 0, rewritesWord = true)
+        ime.updateAutoShift()
+        return true
     }
 
     /**

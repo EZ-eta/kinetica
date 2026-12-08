@@ -80,6 +80,8 @@ data class WordCandidate(
     val personalBigram: Float = 1f,
     /** Where an elision was joined over the apostrophe key: the `'`'s index (`nell'altro`, 4); -1 none. */
     val joinAt: Int = -1,
+    /** Decoded from the language's tail, the rows past its list: it joins the list's words, never ahead of their lead. */
+    val tail: Boolean = false,
 ) {
     enum class Source {
         EXACT_TAP, SWIPE, MERGED, FUZZY_TAP,

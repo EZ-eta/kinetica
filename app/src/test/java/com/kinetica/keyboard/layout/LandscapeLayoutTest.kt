@@ -179,6 +179,136 @@ class LandscapeLayoutTest {
         }
     }
 
+    /** A board from its JSON asset, one key per line: id, type, output, x, y, w, h. */
+    private fun asset(name: String): KeyboardLayout {
+        val direct = Paths.get("src/main/assets/layouts/$name.json")
+        val p: Path = if (Files.exists(direct)) direct else Paths.get("app/src/main/assets/layouts/$name.json")
+        assumeTrue("$name not found", Files.exists(p))
+        fun field(line: String, f: String): String? =
+            Regex(""""$f": ("([^"]*)"|[-0-9.]+)""").find(line)?.groupValues?.let { it[2].ifEmpty { it[1] } }
+        val keys = Files.readAllLines(p).filter { it.contains("\"id\"") }.map { line ->
+            Key(
+                field(line, "id")!!, KeyType.fromJson(field(line, "type")!!), field(line, "label").orEmpty(),
+                field(line, "output").orEmpty(), field(line, "x")!!.toFloat(), field(line, "y")!!.toFloat(),
+                field(line, "w")!!.toFloat(), field(line, "h")!!.toFloat(),
+            )
+        }
+        return KeyboardLayout(name, "en_US", keys)
+    }
+
+    private fun span(k: Key, arrangement: LandscapeArrangement, b: Float, bridge: Boolean = true): FloatArray =
+        LayoutTransforms.landscapeSpan(k, viewW, 0f, arrangement, b, bridge)
+
+    @Test
+    fun theSymbolPagesTakeTheLettersBlock() {
+        for (name in listOf("symbols", "symbols2")) {
+            val page = asset(name)
+            val ref = LayoutTransforms.blockReference(page, twinned = false)
+            assertEquals(name, 0.1f, ref!!.w, 1e-6f)
+            // Its top row sits on the letters' top row, key for key, in both arrangements.
+            val top = page.keys.filter { it.y == 0f && it.type == KeyType.CHAR }.sortedBy { it.x }
+            val letters = qwerty().filter { it.y == 0f }.sortedBy { it.x }
+            assertEquals(10, top.size)
+            for (arrangement in listOf(LandscapeArrangement.SPLIT, LandscapeArrangement.CENTERED)) {
+                val b = if (arrangement == LandscapeArrangement.SPLIT) splitPx() else blockPx()
+                for (i in top.indices) {
+                    val got = span(top[i], arrangement, b)
+                    val want = span(letters[i], arrangement, b)
+                    assertEquals("$name ${top[i].id} left", want[0], got[0], 1e-2f)
+                    assertEquals("$name ${top[i].id} right", want[1], got[1], 1e-2f)
+                }
+            }
+            // Under the split it tears between 5 and 6, at the gap.
+            val five = span(top[4], LandscapeArrangement.SPLIT, splitPx())
+            val six = span(top[5], LandscapeArrangement.SPLIT, splitPx())
+            assertTrue("$name: ${five[1]} < ${six[0]}", six[0] - five[1] > viewW * 0.4f)
+        }
+    }
+
+    @Test
+    fun theEditingPageAndAWholeNumpadKeepTheFullWidth() {
+        val edit = KeyboardLayout(LayoutTransforms.EDIT_PAGE, "en_US", listOf(Key("tab", KeyType.CHAR, "⇥", "\t", 0f, 0f, 0.1f, 0.25f)))
+        assertEquals(null, LayoutTransforms.blockReference(edit, twinned = false))
+        assertEquals(null, LayoutTransforms.blockReference(asset("numpad"), twinned = false))
+        assertTrue(LayoutTransforms.blockReference(LayoutTransforms.twinPad(asset("numpad")), twinned = true) != null)
+    }
+
+    @Test
+    fun onlyTheLandscapeSplitTwinsTheNumpad() {
+        assertTrue(LayoutTransforms.twinsPad("numpad", LayoutMode.FULL, LandscapeArrangement.SPLIT))
+        assertTrue(!LayoutTransforms.twinsPad("numpad", LayoutMode.FULL, LandscapeArrangement.CENTERED))
+        assertTrue(!LayoutTransforms.twinsPad("numpad", LayoutMode.FULL, null))
+        assertTrue(!LayoutTransforms.twinsPad("numpad", LayoutMode.ONE_HANDED, LandscapeArrangement.SPLIT))
+        assertTrue(LayoutTransforms.twinsPad(LayoutTransforms.EDIT_PAGE, LayoutMode.FULL, LandscapeArrangement.SPLIT))
+        assertTrue(!LayoutTransforms.twinsPad(LayoutTransforms.EDIT_PAGE, LayoutMode.FULL, LandscapeArrangement.CENTERED))
+        assertTrue(!LayoutTransforms.twinsPad("symbols", LayoutMode.FULL, LandscapeArrangement.SPLIT))
+        assertTrue(!LayoutTransforms.twinsPad("qwerty", LayoutMode.FULL, LandscapeArrangement.SPLIT))
+        // Portrait split mode keeps its whole numpad and editing page.
+        assertEquals(LayoutMode.FULL, LayoutTransforms.modeFor(LayoutMode.SPLIT, "numpad"))
+        assertEquals(LayoutMode.FULL, LayoutTransforms.modeFor(LayoutMode.SPLIT, LayoutTransforms.EDIT_PAGE))
+    }
+
+    @Test
+    fun aTwinnedNumpadPutsAWholePadInEachHalf() {
+        val pad = asset("numpad")
+        val twin = LayoutTransforms.twinPad(pad)
+        assertEquals("keys", 2 * pad.keys.size, twin.keys.size)
+        val b = LayoutTransforms.splitBlockPx(
+            viewW, 0f, 0.5f, LayoutTransforms.blockReference(twin, true)!!.w, LayoutTransforms.LANDSCAPE_MIN_KEY_DP * density,
+        )
+        val leftEnd = b / 2f
+        val rightStart = viewW - b / 2f
+        val n = pad.keys.size
+        for ((i, k) in twin.keys.withIndex()) {
+            val s = span(k, LandscapeArrangement.SPLIT, b, bridge = false)
+            if (i < n) {
+                assertTrue("${k.id} left copy ${s.toList()}", LayoutTransforms.inLeftHalf(k) && s[0] >= -1e-3f && s[1] <= leftEnd + 1e-3f)
+            } else {
+                assertTrue("${k.id} right copy ${s.toList()}", !LayoutTransforms.inLeftHalf(k) && s[0] >= rightStart - 1e-3f && s[1] <= viewW + 1e-3f)
+            }
+            // Each copy is the pad as drawn whole, at the half's width.
+            val whole = pad.keys[i % n]
+            assertEquals(k.id, whole.w * b / 2f, s[1] - s[0], 1e-2f)
+            assertEquals(whole.output, k.output)
+        }
+        // Every digit in both halves.
+        for (d in "0123456789") {
+            val at = twin.keys.filter { it.output == "$d" }
+            assertEquals("$d", 2, at.size)
+            assertTrue("$d", LayoutTransforms.inLeftHalf(at[0]) && !LayoutTransforms.inLeftHalf(at[1]))
+        }
+        // A bridging spacebar would cross the gap; the twin's stay home.
+        val leftSpace = twin.keys.first { it.type == KeyType.SPACE }
+        assertTrue("bridged", span(leftSpace, LandscapeArrangement.SPLIT, b, bridge = true)[1] >= rightStart - 1e-3f)
+        assertTrue("home", span(leftSpace, LandscapeArrangement.SPLIT, b, bridge = false)[1] <= leftEnd + 1e-3f)
+    }
+
+    @Test
+    fun aTwinnedEditingPagePutsAWholePageInEachHalf() {
+        val page = com.kinetica.keyboard.keys.EditPage.parse(null).layout()
+        assertEquals(LayoutTransforms.EDIT_PAGE, page.name)
+        val twin = LayoutTransforms.twinPad(page)
+        val ref = LayoutTransforms.blockReference(twin, twinned = true)
+        assertTrue("a reference key", ref != null)
+        val b = LayoutTransforms.splitBlockPx(viewW, 0f, 0.5f, ref!!.w, LayoutTransforms.LANDSCAPE_MIN_KEY_DP * density)
+        val n = page.keys.size
+        for ((i, k) in twin.keys.withIndex()) {
+            val s = span(k, LandscapeArrangement.SPLIT, b, bridge = false)
+            if (i < n) {
+                assertTrue("${k.id} left ${s.toList()}", LayoutTransforms.inLeftHalf(k) && s[1] <= b / 2f + 1e-3f)
+            } else {
+                assertTrue("${k.id} right ${s.toList()}", !LayoutTransforms.inLeftHalf(k) && s[0] >= viewW - b / 2f - 1e-3f)
+            }
+            assertEquals(page.keys[i % n].output, k.output)
+        }
+        // Every action, the arrows and Select alike, in both halves.
+        for (k in page.keys.filter { it.type == KeyType.CHAR }) {
+            val copies = twin.keys.filter { it.id == k.id }
+            assertEquals(k.id, 2, copies.size)
+            assertTrue(k.id, LayoutTransforms.inLeftHalf(copies[0]) && !LayoutTransforms.inLeftHalf(copies[1]))
+        }
+    }
+
     private fun res(rel: String): String {
         val direct = Paths.get("src/main/res/$rel")
         val p: Path = if (Files.exists(direct)) direct else Paths.get("app/src/main/res/$rel")

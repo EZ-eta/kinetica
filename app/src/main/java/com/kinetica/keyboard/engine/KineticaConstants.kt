@@ -99,6 +99,10 @@ object KineticaConstants {
     // from taps and from pieces of up to 12 letters; at 24 none past 24 did. The trie's field holds
     // 63. The asset generator and DictionaryMerger keep their own 20.
     const val MAX_WORD_LEN = 40
+    // The most words an on-device import adds to a bundled list, the strongest kept. A load's peak
+    // runs 3-5x what it keeps: a German list of 120 000 rows beside bundled it and en reloads in
+    // 84.5 MB (HeapProbe), a third of a 256 MB heap; 400 000 rows need 283 MB for one list alone.
+    const val IMPORT_MAX_ADDED_ROWS = 70_000
     // Candidate budget per Search pass, counting words that reach the heap. It feeds the
     // root-fairness slicing in WordPredictor.descend: the nearest-start subtree gets half and the
     // other admissible starts share the rest, so a deep word behind a frequent sibling (`cuñado`
@@ -116,6 +120,13 @@ object KineticaConstants {
     // Decode heap size: two suggestion-bar pages of 5 zones. A larger K lowers the heap minimum
     // and weakens the DTW early-abandon budget, so re-check decodeLatencyIsBounded when it moves.
     const val TOP_K = 10
+
+    /**
+     * Bar places past the lead that the list's own words fill before a tail word may take one, unless the
+     * switch for rare words on the first page is on. Ranked by score alone, tail words pushed 35 of 3 600
+     * kept words off the first page; holding four, none; holding three, 18.
+     */
+    const val TAIL_BAR_LIST_SLOTS = 4
 
     // Ideal-path length band relative to the observed arc length L:
     // accepted words satisfy 0.5*L - 1 <= idealLen <= 1.5*L + 1 (kw).
@@ -147,6 +158,30 @@ object KineticaConstants {
     // Radius: a tap on the next key lands past 1 kw on the phone's board; three traced
     // two-thumb rows need 1.01-1.03 and move no corpus lead. 1.25 loses a traced row.
     const val FUZZY_TAP_RADIUS_KW = 1.1f
+
+    /**
+     * Reach of each tap in a word of up to 3 taps that spells a slip row: the next row's far diagonal
+     * (`j` to `i`, `k` to `o`) sits 1.26-1.44 kw from a key's centre on the phone's boards. Given to every
+     * short tapped word, the reach took the bar from words typed as meant (`or` to `of` after "issue").
+     * Past [FUZZY_TAP_RADIUS_KW] it reads only a key of a row above: round at 1.5 a `jt` tapped low read
+     * the row below (`by`) and never `i`. Upward to 1.7 wrote all six low `jt` of the vc140 gate as `it`
+     * and moved no other row.
+     */
+    const val SLIP_TAP_RADIUS_KW = 1.7f
+
+    /** How far above the tapped key's centre a key's centre sits to count as a row above: rows are 1.17 kw or more apart. */
+    const val SLIP_UP_MIN_RISE_KW = 0.5f
+
+    /**
+     * Reach of each tap in a word typed with taps only, with Typing > Tap tolerance on, charged as the
+     * slip reach is. 1.2 reaches the key straight above or below between the home and bottom rows
+     * (1.17 kw); on the captured taps it wrote 2 words more, lost none, and moved 5 bar leads off a word
+     * typed as meant against 3. 1.3 and 1.5 lost a written word and 8 to 33 bar leads.
+     */
+    const val TAP_ONLY_RADIUS_KW = 1.2f
+
+    /** Highest frequency byte of a slip row, a list row at count 1: byte 10 in en, 11 in it; count 2 is 16 or more. */
+    const val SLIP_ROW_MAX_FREQ_BYTE = 12
     const val FUZZY_TAP_LAMBDA = 0.15f
     const val TRANSPOSE_PENALTY = 0.15f
 
@@ -170,12 +205,49 @@ object KineticaConstants {
 
     /**
      * Tapped letters that spell a list word are written as typed unless the lead scores this many
-     * times their own best reading in either list (`WordPredictor.tapAutocorrect`). The lowest fix
-     * read in the captures is 1.58 (`yo` to `to`), the highest word meant 1.47 (`id` for `i'd`); 1.5
-     * moves the same rows, 1.75 drops `fi` to `di` and `yo` to `to`, 1.0 rewrites 18 kept commits
-     * against 5. Negative: off.
+     * times their own best reading in either list (`WordPredictor.tapAutocorrect`). On the phone's
+     * own scores the slips swapped back by hand read 1.534 (`kr` for `or`) to 1.545, the highest
+     * word meant 1.467 (`id` for `i'd`); 1.5 sits between. 1.45 rewrites `id`, 1.75 drops `fi` to
+     * `di` and `yo` to `to`, 1.0 rewrites 18 kept commits against 5. Negative: off.
      */
-    const val TAP_LITERAL_YIELD_RATIO = 1.55f
+    const val TAP_LITERAL_YIELD_RATIO = 1.5f
+
+    /**
+     * Taps of its own a key is weighed against in a tap calibration, its thumb's mean standing in for
+     * them: a key typed three times keeps 60% of its own offset. On 1 459 traced strokes a per-key
+     * offset held 27% of the residual, a per-thumb one 4.7%, so the key leads and the thumb fills in.
+     */
+    const val TAP_CALIBRATION_PRIOR_TAPS = 2f
+
+    /** Largest offset a tap calibration gives a key, kw: half a key, so a moved key never covers its neighbour's centre. */
+    const val TAP_CALIBRATION_CAP_KW = 0.5f
+
+    /**
+     * Longest slide a calibration run reads as a tap where it landed, kw. A press that drifts past the
+     * 12 dp tap bound is a swipe: 14 of 15 words a run refused as no taps were one such slide, 0.20 to 0.47 kw.
+     * A swiped word travels a key width or more.
+     */
+    const val TAP_CALIBRATION_SLIDE_KW = 0.5f
+
+    /**
+     * How far a key's centre may sit from where a calibration was fitted, kw, and the fit still read:
+     * half the 0.2 kw a measured right thumb lands low. A height or layout change
+     * moves the bottom row further and asks for a new run.
+     */
+    const val TAP_CALIBRATION_BOARD_KW = 0.1f
+
+    /**
+     * How much the key width in dp may change and a calibration still be read: a habit fitted in kw
+     * scales with the key, so 10% moves a 0.25 kw offset by 0.025 kw. A foldable's other screen fails it.
+     */
+    const val TAP_CALIBRATION_BOARD_WIDTH_RATIO = 0.1f
+
+    /**
+     * Kept tapped letters a calibration is checked on before a net loss stops it, and the size of each
+     * of its two buckets. S8's paragraph read 20 gained to 3 lost over 571 taps: at that rate 200
+     * taps hold about 7 gains to 1 loss, so a loss there is the fit's, not the noise's.
+     */
+    const val TAP_CALIBRATION_CHECK_TAPS = 200
 
     /**
      * Trie nodes a list-prefix walk visits before it answers yes. Apostrophe subtrees are a few
@@ -210,7 +282,7 @@ object KineticaConstants {
      * the key 1.4 reads 3 more `peter's`, 1.7 reads 7, 2.0 and 2.5 no more; none lost. 1.666 and 1.734 read
      * the rows 1.7 reads. One key contact only: an overshoot onto the key crosses two.
      */
-    const val APOSTROPHE_TOUCH_ARC_KW = 1.697f
+    const val APOSTROPHE_TOUCH_ARC_KW = 1.725f
 
     /**
      * Distance, kw, from the corner past the apostrophe key within which the first letter of the word
@@ -231,7 +303,7 @@ object KineticaConstants {
      * poorly were not drawn (`m'ad` at 1.01). On 304 real strokes through the key 1.0 to 0.85 lose none and
      * 0.95 takes one more wrong join off the lead, as 0.9452 does; 0.8 loses `sull'erba`.
      */
-    const val ELISION_JOIN_MAX_D_KW = 0.9466f
+    const val ELISION_JOIN_MAX_D_KW = 0.9499f
 
     /**
      * Score kept by `'s` after a list word the list holds no possessive of (`mexico's`), so a list word
@@ -557,7 +629,7 @@ object KineticaConstants {
     const val BEAM_WIDTH = 128
 
     /** Readings the beam may score, each a DTW over every swipe. */
-    const val BEAM_MAX_ATTEMPTS = 303
+    const val BEAM_MAX_ATTEMPTS = 301
 
     /** Beam priority per unit of -ln(best frequency below): pulls common subtrees forward. */
     const val BEAM_FREQ_WEIGHT = 0.4999f
@@ -632,6 +704,20 @@ object KineticaConstants {
      * value on the 18-25 plateau, 135 of 139 hand-labelled commits.
      */
     const val SHARED_WORD_FREQ_MARGIN = 18
+
+    /**
+     * A resident list whose lowercase `i` reaches this frequency byte holds it as a word of its own
+     * (pl 239, no 236, it 226, cs 206), so English's lone `i` asks the words around it. Below it
+     * sits a letter name or a clitic piece: ro 189, pt 174, es 166, fr 165, nl 155.
+     */
+    const val LONE_I_WORD_MIN_FREQ_BYTE = 200
+
+    /**
+     * A word this short, held by two lists or more, says nothing of the language a lone `i` is in:
+     * Polish `on`, `my` file English by the margin. Skipped on 80 traced lone `i` under Follow,
+     * every one written as before but a Polish `i`'s filing, still lowercase.
+     */
+    const val PRONOUN_SKIP_MAX_LETTERS = 2
 
     /**
      * When the stream pass runs: 0 never, 1 when the heap still has room, 3 always. Always
@@ -768,7 +854,7 @@ object KineticaConstants {
      * range of 21-26 kw that loses no row, and 21.97 moves no captured lead from it; at 18 a sloppy
      * `understanding` reads `undertaking`.
      */
-    const val LONG_STROKE_KW = 21.98f
+    const val LONG_STROKE_KW = 21.99f
 
     /** The score's saturation for a buffer whose swipes add up to [arcKw]. */
     fun saturationFor(arcKw: Float): Float =

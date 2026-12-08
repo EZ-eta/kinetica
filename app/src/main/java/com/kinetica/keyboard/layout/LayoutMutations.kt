@@ -209,7 +209,7 @@ object LayoutMutations {
     /**
      * Repurposes the comma key per the comma-key setting.
      *
-     * [mode]: "keep" | "remove" | "char" | "text" | "paste" | "select_all"; [custom] backs the
+     * [mode]: "keep" | "remove" | "char" | "text" | "paste" | "select_all" | "emoji"; [custom] backs the
      * char and text modes and is ignored otherwise. Callers pass pre-coerced values
      * (KeyboardConfig turns invalid combinations back into "keep").
      */
@@ -277,12 +277,16 @@ object LayoutMutations {
             // short text label shrinks like any multi-char key label.
             "paste" -> "\u2398" to ACTION_PASTE
             "select_all" -> "ALL" to ACTION_SELECT_ALL
+            // The picker's own cell, which the IME already opens the pane for.
+            "emoji" -> EMOJI_ALTERNATE to EMOJI_ALTERNATE
             else -> return layout
         }
         if (output.isEmpty()) return layout
+        // An emoji key has no use for the emoji cell in its own menu.
+        val held = if (mode == "emoji") key.alternates.filter { it != EMOJI_ALTERNATE } else key.alternates
         val keys = layout.keys.map { k ->
             if (k === key) {
-                k.copy(label = label, output = output, alternates = ownCharFirst(k.alternates, target))
+                k.copy(label = label, output = output, alternates = ownCharFirst(held, target))
             } else {
                 k
             }

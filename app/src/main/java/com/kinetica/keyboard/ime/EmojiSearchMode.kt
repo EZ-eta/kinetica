@@ -177,7 +177,13 @@ internal class EmojiSearchMode(private val ime: KineticaIME) {
     fun onKeyTap(key: Key): Boolean {
         if (!active) return false
         when (key.type) {
-            KeyType.CHAR -> if (key.output.codePoints().allMatch { Character.isLetterOrDigit(it) }) type(key.output)
+            // A comma or period key set to the picker opens the pane, as the emoji key does.
+            KeyType.CHAR -> if (key.output == LayoutMutations.EMOJI_ALTERNATE) {
+                close("emoji")
+                ime.views.openEmojiPicker()
+            } else if (key.output.codePoints().allMatch { Character.isLetterOrDigit(it) }) {
+                type(key.output)
+            }
             KeyType.SPACE -> space()
             KeyType.BACKSPACE -> delete()
             KeyType.ENTER -> {

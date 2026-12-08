@@ -127,4 +127,12 @@ class EmojiSearchTest {
         assertEquals("🔥", EmojiAssetFiles.top("foc", "ro", "en").first())
         assertTrue(firstScreen("cafea", "ro", "en").contains("☕"))
     }
+
+    @Test
+    fun europeanPortugueseFindsPortugalsWords() {
+        // CLDR's pt is Brazilian; pt-PT over it names the bus `autocarro`.
+        assertEquals("🚌", EmojiAssetFiles.top("autocarro", "pt_pt", "en").first())
+        assertTrue(EmojiAssetFiles.top("autocarro", "pt", "en").none { it == "🚌" })
+        assertTrue(firstScreen("telemóvel", "pt_pt", "en").contains("📱"))
+    }
 }

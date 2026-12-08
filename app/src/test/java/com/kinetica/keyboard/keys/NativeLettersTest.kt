@@ -97,4 +97,18 @@ class NativeLettersTest {
         assertTrue(NativeLetters.of("en").isEmpty())
         assertFalse(NativeLetters.keptBy(listOf("en", "pl")).contains("à"))
     }
+
+    @Test
+    fun everyLatinBoardWithItsOwnAccentsListsThem() {
+        // A language left out keeps its accents on its own board only: a European Portuguese
+        // writer with English active would lose ã and ç to the trim.
+        for (lang in Prefs.ALL_LANGUAGES) {
+            val p = listOf(
+                Paths.get("src/main/assets/layouts/qwerty_$lang.json"),
+                Paths.get("app/src/main/assets/layouts/qwerty_$lang.json"),
+            ).firstOrNull { Files.exists(it) } ?: continue
+            if ("\"nativeAccents\": true" !in String(Files.readAllBytes(p))) continue
+            assertTrue("$lang lists no letters", NativeLetters.of(lang).isNotEmpty())
+        }
+    }
 }

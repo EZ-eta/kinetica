@@ -60,7 +60,10 @@ class EnabledLanguagesSummaryTest {
     @Test
     fun everySummaryNamesEveryLanguageInTheSwitchOrder() {
         // The entries carry "(experimental)" after the name; the summary lists the bare name.
-        val names = items(res("values/arrays.xml"), "language_entries").map { it.substringBefore(" (") }
+        // Two entries of one name (the two Portuguese) keep their region there.
+        val entries = items(res("values/arrays.xml"), "language_entries")
+        val bases = entries.map { it.substringBefore(" (") }
+        val names = entries.indices.map { if (bases.count { b -> b == bases[it] } > 1) entries[it] else bases[it] }
         assertEquals(Prefs.ALL_LANGUAGES.size, names.size)
         val latin = names.take(Prefs.DEFAULT_ENABLED_LANGUAGES.size)
         for (dir in listOf("values", "values-it")) {

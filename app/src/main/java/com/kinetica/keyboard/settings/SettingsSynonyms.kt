@@ -81,6 +81,8 @@ object SettingsSynonyms {
         Prefs.THEME_COLOR_HEX to listOf("colour", "color", "accent", "tint", "hue", "hex", "rgb"),
         Prefs.TRAIL_COLOR_HEX to listOf("swipe", "colour", "color", "hue", "hex", "rgb"),
         Prefs.TRAIL_COLOR to listOf("swipe", "gesture", "line", "path", "rainbow"),
+        Prefs.TRAIL_WIDTH to listOf("swipe", "line", "thick", "thin", "size", "stroke"),
+        Prefs.TRAIL_ALPHA to listOf("swipe", "line", "transparency", "transparent", "alpha", "see through"),
         Prefs.SWIPE_LOOK to listOf("trail", "light", "lit", "highlight", "swipe", "effect", "animation"),
         Prefs.KEY_BORDERS to listOf("outline", "edge", "line", "frame", "stroke"),
         Prefs.KEY_BORDER_WIDTH to listOf("outline", "thick", "thin", "line"),
@@ -145,6 +147,7 @@ object SettingsSynonyms {
         Prefs.BAR_COMPACT to listOf("spacing", "gap", "dense", "compact", "suggestions", "words", "closer"),
         Prefs.BAR_MIDDLE_CUT to listOf("ellipsis", "truncate", "long words", "middle", "cut", "ending", "elide"),
         Prefs.BAR_WORD_MARKS to listOf("mark", "icon", "plus", "unknown", "custom", "learned", "new word", "dictionary"),
+        Prefs.BAR_RARE_FIRST_PAGE to listOf("rare", "compound", "long words", "suggestions", "order", "ranking", "dictionary"),
         Prefs.AUTOFILL_PILLS to listOf(
             "autofill", "password manager", "passwords", "bitwarden", "keepass", "login", "credentials", "pills",
         ),
@@ -165,6 +168,7 @@ object SettingsSynonyms {
         Prefs.BOTTOM_PAD_DP to listOf("margin", "gap", "inset", "navigation", "thumb"),
         Prefs.DRAG_HANDLE_DP to listOf("handle", "grip", "resize"),
         Prefs.KEY_ARRANGEMENT to listOf("qwerty", "qwertz", "qzerty", "azerty", "french", "german"),
+        Prefs.KEEP_ARRANGEMENT to listOf("qwerty", "azerty", "french", "layout", "every language"),
         Prefs.LAYOUT_MODE to listOf("split", "one handed", "onehanded", "thumb", "compact"),
         Prefs.PLAIN_LETTER_ALTERNATES to listOf("accent", "long press", "popup", "alternates"),
         Prefs.POPUP_SHAPE to
@@ -197,6 +201,9 @@ object SettingsSynonyms {
 
         // Typing
         Prefs.AUTOCORRECT_LEVEL to listOf("correction", "spelling", "fix", "aggressive"),
+        Prefs.TAP_TOLERANCE to listOf("typo", "sloppy", "accuracy", "miss", "radius", "fat finger", "precisione"),
+        Prefs.TAP_CALIBRATION_SCREEN to listOf("calibrate", "accuracy", "offset", "thumb", "miss", "fat finger", "precisione"),
+        Prefs.TAP_CALIBRATION to listOf("calibrate", "accuracy", "offset", "thumb", "precisione"),
         Prefs.AUTO_CAPITALIZE to listOf("capital", "uppercase", "shift", "sentence"),
         Prefs.CAPITALIZE_I to listOf("capital", "uppercase", "pronoun", "lowercase", "english"),
         Prefs.LANGUAGE to listOf("dictionary", "locale", "keyboard language"),
@@ -206,6 +213,7 @@ object SettingsSynonyms {
         Prefs.REINFORCE_INCREMENT to listOf("learn", "weight", "boost", "personal"),
         Prefs.LEARN_PHRASES to listOf("bigram", "context", "pairs", "personal"),
         Prefs.RETYPE_AVOIDS_REJECTED to listOf("retype", "again", "reject"),
+        Prefs.RETYPE_CHAIN to listOf("retype", "again", "previous", "delete", "word"),
         Prefs.PRIVATE_WEIGHT_SLIDE to listOf("incognito", "private", "weight", "learn"),
         Prefs.RETYPE_BUTTON to listOf("redo", "again", "undo", "try again"),
         Prefs.RETYPE_BUTTON_DP to listOf("redo", "again", "size", "width"),

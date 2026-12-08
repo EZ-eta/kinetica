@@ -31,6 +31,16 @@ import org.junit.Test
 
 class DeleteSpanTest {
 
+    /**
+     * The span of [units] uniform steps pushed through [StagedSteps]: the old one-count span,
+     * kept so every fixture below still holds the step stack to it.
+     */
+    private fun staged(selectionLength: Int, before: CharSequence, units: Int, granularity: Granularity): Int {
+        val s = StagedSteps(before, selectionLength)
+        repeat(units.coerceAtLeast(0)) { s.forward(granularity) }
+        return s.span
+    }
+
     private fun tailOf(text: String, len: Int) = text.substring(text.length - len)
 
     private fun headOf(text: String, len: Int) = text.substring(0, len)
@@ -180,18 +190,18 @@ class DeleteSpanTest {
         // selection = 5. One step takes the selection and nothing else, in either
         // mode, because the user already picked it out as one thing.
         val before = "hello "
-        assertEquals(5, DeleteSpan.staged(5, before, 1, Granularity.WORDS))
-        assertEquals(5, DeleteSpan.staged(5, before, 1, Granularity.CHARS))
+        assertEquals(5, staged(5, before, 1, Granularity.WORDS))
+        assertEquals(5, staged(5, before, 1, Granularity.CHARS))
     }
 
     @Test
     fun furtherStepsContinueIntoTheTextBeforeTheSelection() {
         val before = "hello "
         // Word mode: the selection, then "hello " as one word with its space.
-        assertEquals(5 + 6, DeleteSpan.staged(5, before, 2, Granularity.WORDS))
+        assertEquals(5 + 6, staged(5, before, 2, Granularity.WORDS))
         // Char mode: the selection, then one character of "hello " at a time.
-        assertEquals(5 + 1, DeleteSpan.staged(5, before, 2, Granularity.CHARS))
-        assertEquals(5 + 2, DeleteSpan.staged(5, before, 3, Granularity.CHARS))
+        assertEquals(5 + 1, staged(5, before, 2, Granularity.CHARS))
+        assertEquals(5 + 2, staged(5, before, 3, Granularity.CHARS))
     }
 
     @Test
@@ -200,22 +210,22 @@ class DeleteSpanTest {
         // counts included.
         val t = "hello world, again"
         for (units in 0..4) {
-            assertEquals(DeleteSpan.words(t, units), DeleteSpan.staged(0, t, units, Granularity.WORDS))
-            assertEquals(DeleteSpan.chars(t, units), DeleteSpan.staged(0, t, units, Granularity.CHARS))
-            assertEquals(DeleteSpan.pieces(t, units), DeleteSpan.staged(0, t, units, Granularity.PIECES))
+            assertEquals(DeleteSpan.words(t, units), staged(0, t, units, Granularity.WORDS))
+            assertEquals(DeleteSpan.chars(t, units), staged(0, t, units, Granularity.CHARS))
+            assertEquals(DeleteSpan.pieces(t, units), staged(0, t, units, Granularity.PIECES))
         }
-        assertEquals(0, DeleteSpan.staged(0, t, -1, Granularity.WORDS))
+        assertEquals(0, staged(0, t, -1, Granularity.WORDS))
     }
 
     @Test
     fun aSelectionAtTheStartOfTheFieldCannotOverrun() {
         // Nothing before it, so every further step is a no-op, never a walk past offset zero.
-        assertEquals(4, DeleteSpan.staged(4, "", 1, Granularity.WORDS))
-        assertEquals(4, DeleteSpan.staged(4, "", 9, Granularity.WORDS))
-        assertEquals(4, DeleteSpan.staged(4, "", 9, Granularity.CHARS))
+        assertEquals(4, staged(4, "", 1, Granularity.WORDS))
+        assertEquals(4, staged(4, "", 9, Granularity.WORDS))
+        assertEquals(4, staged(4, "", 9, Granularity.CHARS))
         // And a zero-unit slide stages nothing even with a selection up: the
         // slide must stay retractable to a no-op.
-        assertEquals(0, DeleteSpan.staged(4, "abc", 0, Granularity.WORDS))
+        assertEquals(0, staged(4, "abc", 0, Granularity.WORDS))
     }
 
     @Test
@@ -228,7 +238,7 @@ class DeleteSpanTest {
             for (granularity in Granularity.values()) {
                 var last = 0
                 for (units in 0..8) {
-                    val span = DeleteSpan.staged(sel, before, units, granularity)
+                    val span = staged(sel, before, units, granularity)
                     assertTrue(
                         "span shrank at units=$units (sel=$sel $granularity)",
                         span >= last,
@@ -257,9 +267,9 @@ class DeleteSpanTest {
     fun aSelectionThenPiecesOfTheLinkBeforeIt() {
         // "see example.com/|path|" with "path" selected: the selection, then "com/".
         val before = "see example.com/"
-        assertEquals(4, DeleteSpan.staged(4, before, 1, Granularity.PIECES))
-        assertEquals(4 + 4, DeleteSpan.staged(4, before, 2, Granularity.PIECES))
-        assertEquals(4 + 12, DeleteSpan.staged(4, before, 2, Granularity.WORDS))
+        assertEquals(4, staged(4, before, 1, Granularity.PIECES))
+        assertEquals(4 + 4, staged(4, before, 2, Granularity.PIECES))
+        assertEquals(4 + 12, staged(4, before, 2, Granularity.WORDS))
     }
 
     @Test
@@ -412,9 +422,9 @@ class DeleteSpanTest {
         // Reported: one step took a whole run of empty lines and the word before them.
         val t = "word\n\n\n"
         for (g in listOf(Granularity.WORDS, Granularity.PIECES)) {
-            assertEquals("$g", "\n", tailOf(t, DeleteSpan.staged(0, t, 1, g)))
-            assertEquals("$g", "\n\n\n", tailOf(t, DeleteSpan.staged(0, t, 3, g)))
-            assertEquals("$g", t, tailOf(t, DeleteSpan.staged(0, t, 4, g)))
+            assertEquals("$g", "\n", tailOf(t, staged(0, t, 1, g)))
+            assertEquals("$g", "\n\n\n", tailOf(t, staged(0, t, 3, g)))
+            assertEquals("$g", t, tailOf(t, staged(0, t, 4, g)))
         }
     }
 
@@ -442,9 +452,9 @@ class DeleteSpanTest {
     fun aSelectionThenOneLineBreakPerStep() {
         // The selection is the first unit; the breaks before it go one per step after it.
         val before = "word\n\n"
-        assertEquals(3 + 1, DeleteSpan.staged(3, before, 2, Granularity.WORDS))
-        assertEquals(3 + 2, DeleteSpan.staged(3, before, 3, Granularity.WORDS))
-        assertEquals(3 + 6, DeleteSpan.staged(3, before, 4, Granularity.WORDS))
+        assertEquals(3 + 1, staged(3, before, 2, Granularity.WORDS))
+        assertEquals(3 + 2, staged(3, before, 3, Granularity.WORDS))
+        assertEquals(3 + 6, staged(3, before, 4, Granularity.WORDS))
     }
 
     @Test
@@ -510,10 +520,10 @@ class DeleteSpanTest {
         // A slide at the end of a line's only word takes the word, never the blank line above;
         // at the start of a line, one step takes one break and never the word above it.
         for (g in listOf(Granularity.WORDS, Granularity.PIECES)) {
-            assertEquals("$g", "bravo", tailOf("alpha\n\nbravo", DeleteSpan.staged(0, "alpha\n\nbravo", 1, g)))
-            assertEquals("$g", "\n", tailOf("alpha\n\n", DeleteSpan.staged(0, "alpha\n\n", 1, g)))
-            assertEquals("$g", "\n", tailOf("alpha\n", DeleteSpan.staged(0, "alpha\n", 1, g)))
-            assertEquals("$g", "alpha\n", tailOf("alpha\n", DeleteSpan.staged(0, "alpha\n", 2, g)))
+            assertEquals("$g", "bravo", tailOf("alpha\n\nbravo", staged(0, "alpha\n\nbravo", 1, g)))
+            assertEquals("$g", "\n", tailOf("alpha\n\n", staged(0, "alpha\n\n", 1, g)))
+            assertEquals("$g", "\n", tailOf("alpha\n", staged(0, "alpha\n", 1, g)))
+            assertEquals("$g", "alpha\n", tailOf("alpha\n", staged(0, "alpha\n", 2, g)))
         }
     }
 }

@@ -28,6 +28,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import com.kinetica.keyboard.engine.models.StreamId
 
 /**
@@ -35,7 +38,9 @@ import com.kinetica.keyboard.engine.models.StreamId
  * [TrailLife.LIFE_MS], or with [keeps] stay whole until [release].
  *
  * One smoothed piece per sample, so a fast swipe does not read as facets; the joins are
- * [TrailPath]'s and are tested there.
+ * [TrailPath]'s and are tested there. The pieces are drawn into one layer, each replacing what
+ * lies under it, and the layer is laid over the keys once at the trail's opacity: where pieces
+ * meet or a trail crosses itself the line is as solid as anywhere else, and the age fade stays.
  */
 class TrailRenderer(private val density: Float) {
 
@@ -54,12 +59,20 @@ class TrailRenderer(private val density: Float) {
     private val hues = floatArrayOf(0f, 0f)
     private val forceNextPoint = BooleanArray(2)
     private val sampling = TrailSampling(MIN_SAMPLE_INTERVAL_MS)
+    // SRC inside the layer: a piece replaces what lies under it, so the round caps where two
+    // pieces meet do not stack their alpha.
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
     }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
+    }
+    private val bounds = TrailBounds()
+    private val layerRect = RectF()
     private val hsv = FloatArray(3)
 
     // Both reused every frame: one piece is drawn at a time, so smoothing allocates nothing.
@@ -78,6 +91,12 @@ class TrailRenderer(private val density: Float) {
 
     /** Points laid from now on stay whole until [release]: the trail kept until the word ends. */
     var keeps = false
+
+    /** Width of a fresh trail, px ([TrailLook.widthPx] tapers it with age). */
+    var fullWidthPx = TrailLook.WIDTH_DEFAULT * density
+
+    /** The layer's alpha, 0-255 ([TrailLook.layerAlpha]). */
+    var layerAlpha = TrailLook.layerAlpha(TrailLook.ALPHA_DEFAULT)
 
     fun startStream(stream: StreamId) {
         val i = stream.ordinal
@@ -178,6 +197,19 @@ class TrailRenderer(private val density: Float) {
     }
 
     fun draw(canvas: Canvas, now: Long) {
+        bounds.reset()
+        for (trail in trails) for (p in trail) bounds.include(p.x, p.y)
+        if (!bounds.any) return
+        // Half the widest line, or a fresh dot's radius, whichever is larger, plus a pixel of
+        // antialiasing.
+        bounds.pad(fullWidthPx * maxOf(0.5f, DOT_RADIUS_PER_WIDTH) + 1f)
+        layerRect.set(bounds.left, bounds.top, bounds.right, bounds.bottom)
+        val saved = canvas.saveLayerAlpha(layerRect, layerAlpha)
+        drawPieces(canvas, now)
+        canvas.restoreToCount(saved)
+    }
+
+    private fun drawPieces(canvas: Canvas, now: Long) {
         for (trail in trails) {
             for (i in trail.indices) {
                 val p = trail[i]
@@ -216,10 +248,10 @@ class TrailRenderer(private val density: Float) {
         hsv[0] = hue
         hsv[1] = saturation
         hsv[2] = value
-        return Color.HSVToColor((200 * f).toInt(), hsv)
+        return Color.HSVToColor(TrailLook.pieceAlpha(f), hsv)
     }
 
-    private fun widthOf(f: Float): Float = (3f + 7f * f) * density
+    private fun widthOf(f: Float): Float = TrailLook.widthPx(f, fullWidthPx)
 
     private companion object {
         const val MIN_SAMPLE_INTERVAL_MS = 8L

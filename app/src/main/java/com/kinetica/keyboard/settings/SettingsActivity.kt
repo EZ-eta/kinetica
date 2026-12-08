@@ -39,6 +39,7 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.SimpleAdapter
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SearchView
 import androidx.core.content.ContextCompat
@@ -59,8 +60,9 @@ import com.kinetica.keyboard.ime.EditorState
  * The fragment sets the toolbar title from its own root, so the title stays right after a
  * rotation and after Back.
  *
- * Nesting hides rows, so there is a search field. It is on the top level only, the fragment
- * with the whole tree inflated to read.
+ * Nesting hides rows, so there is a search field, on every screen: each fragment inflates the
+ * whole tree and reads it from the root. The query stays after a result is opened, and Back from
+ * the result goes back to the results.
  */
 class SettingsActivity :
     AppCompatActivity(),
@@ -69,9 +71,28 @@ class SettingsActivity :
     private var results: ListView? = null
     private var shown: List<SettingsIndex.Entry> = emptyList()
     private var searchItem: MenuItem? = null
+    private var memory = SearchMemory()
+
+    // The collapse blanks the field on its way out; that change is no query typed.
+    private var collapsing = false
+    private var searchOpen = false
+    private var reopenSearch = false
+
+    // Back, or Up, from a result opened from the search: back to the results, the query in the field.
+    private val backToResults = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = returnToResults()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.let {
+            memory = SearchMemory(
+                it.getString(STATE_QUERY).orEmpty(),
+                it.getInt(STATE_SEARCH_DEPTH, SearchMemory.NONE),
+                it.getInt(STATE_RESULT_DEPTH, SearchMemory.NONE),
+            )
+            reopenSearch = it.getBoolean(STATE_SEARCH_OPEN)
+        }
         setContentView(screenWithTryField())
         if (savedInstanceState == null) {
             supportFragmentManager
@@ -86,11 +107,21 @@ class SettingsActivity :
             }
         }
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        // Search belongs to the top level, so the item has to come and go with the stack.
+        onBackPressedDispatcher.addCallback(this, backToResults)
+        // No menu rebuild here: it would collapse a search opened again on the way back.
         supportFragmentManager.addOnBackStackChangedListener {
             closeSearch()
-            invalidateOptionsMenu()
+            syncBack()
         }
+        syncBack()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_QUERY, memory.query)
+        outState.putInt(STATE_SEARCH_DEPTH, memory.searchDepth)
+        outState.putInt(STATE_RESULT_DEPTH, memory.resultDepth)
+        outState.putBoolean(STATE_SEARCH_OPEN, searchOpen)
     }
 
     override fun onPreferenceStartScreen(
@@ -102,6 +133,11 @@ class SettingsActivity :
     }
 
     override fun onSupportNavigateUp(): Boolean {
+        // Up from a result is Back: to the results.
+        if (backToResults.isEnabled) {
+            returnToResults()
+            return true
+        }
         // Up leaves a subscreen before it leaves the activity.
         if (supportFragmentManager.backStackEntryCount > 0) {
             supportFragmentManager.popBackStack()
@@ -172,33 +208,57 @@ class SettingsActivity :
                 override fun onQueryTextSubmit(query: String): Boolean = true
 
                 override fun onQueryTextChange(newText: String): Boolean {
-                    showMatches(newText)
+                    memory.typed(newText, collapsing)
+                    if (!collapsing) showMatches(newText)
                     return true
                 }
             },
         )
         item.setOnActionExpandListener(
             object : MenuItem.OnActionExpandListener {
-                override fun onMenuItemActionExpand(item: MenuItem): Boolean = true
+                override fun onMenuItemActionExpand(item: MenuItem): Boolean {
+                    collapsing = false
+                    searchOpen = true
+                    syncBack()
+                    // Filled with the last query once the field is up, its results shown.
+                    view.post { view.setQuery(memory.query, false) }
+                    return true
+                }
 
                 override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
+                    collapsing = true
+                    searchOpen = false
                     hideResults()
+                    syncBack()
                     return true
                 }
             },
         )
+        if (reopenSearch) {
+            reopenSearch = false
+            item.expandActionView()
+        }
         return true
-    }
-
-    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        menu.findItem(R.id.action_search)?.isVisible =
-            supportFragmentManager.backStackEntryCount == 0
-        return super.onPrepareOptionsMenu(menu)
     }
 
     /** The home screen's search row opens the toolbar's field, the same search. */
     fun openSearch() {
         searchItem?.expandActionView()
+    }
+
+    private fun syncBack() {
+        backToResults.isEnabled = !searchOpen && memory.backReturns(supportFragmentManager.backStackEntryCount)
+    }
+
+    /** Back to the screen the search ran over, the search open again with its query. */
+    private fun returnToResults() {
+        val target = memory.returnDepth(supportFragmentManager.backStackEntryCount)
+        memory.settle()
+        while (supportFragmentManager.backStackEntryCount > target) {
+            if (!supportFragmentManager.popBackStackImmediate()) break
+        }
+        syncBack()
+        openSearch()
     }
 
     private fun topFragment(): KeyboardPrefsFragment? =
@@ -275,8 +335,17 @@ class SettingsActivity :
      * position (see [PersonalWordRows.checkedPositions]).
      */
     private fun openResult(entry: SettingsIndex.Entry) {
+        // Another activity's screen opens over the search, which is still open when it closes.
+        if (entry.screenKey == CHORD_SCREEN || entry.screenKey == SettingsSynonyms.EXPANSIONS_ROW) {
+            revealSetting(entry.screenKey, entry.key)
+            return
+        }
+        val searchAt = supportFragmentManager.backStackEntryCount
         closeSearch()
         revealSetting(entry.screenKey, entry.key)
+        supportFragmentManager.executePendingTransactions()
+        memory.opened(searchAt, supportFragmentManager.backStackEntryCount)
+        syncBack()
     }
 
     /** Opens [screenKey] (null: the top level) and flashes its row [key]; a search hit or a tip. */
@@ -365,6 +434,12 @@ class SettingsActivity :
 
         /** The screen key a chord-screen result navigates to. */
         const val CHORD_SCREEN = "pref_chords"
+
+        // The search across a rotation.
+        private const val STATE_QUERY = "search_query"
+        private const val STATE_SEARCH_DEPTH = "search_depth"
+        private const val STATE_RESULT_DEPTH = "search_result_depth"
+        private const val STATE_SEARCH_OPEN = "search_open"
 
         /** A screen key to open on arrival, and a row in it to reveal. */
         const val EXTRA_SCREEN = "com.kinetica.keyboard.settings.SCREEN"

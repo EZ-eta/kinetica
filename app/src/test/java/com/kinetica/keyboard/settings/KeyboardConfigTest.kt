@@ -145,6 +145,24 @@ class KeyboardConfigTest {
     }
 
     @Test
+    fun rareWordsStartOnTheSecondPageUntilChosen() {
+        assertEquals(false, MapPrefs.config().barRareFirstPage)
+        assertEquals(true, MapPrefs.config(mapOf(Prefs.BAR_RARE_FIRST_PAGE to true)).barRareFirstPage)
+    }
+
+    @Test
+    fun tapToleranceIsOffUntilChosen() {
+        assertEquals(false, MapPrefs.config().tapTolerance)
+        assertEquals(true, MapPrefs.config(mapOf(Prefs.TAP_TOLERANCE to true)).tapTolerance)
+    }
+
+    @Test
+    fun tapCalibrationIsOffUntilARunTurnsItOn() {
+        assertEquals(false, MapPrefs.config().tapCalibration)
+        assertEquals(true, MapPrefs.config(mapOf(Prefs.TAP_CALIBRATION to true)).tapCalibration)
+    }
+
+    @Test
     fun barWordsAreCutAtTheirEndUntilTheMiddleCutIsChosen() {
         assertEquals(false, MapPrefs.config().barMiddleCut)
         assertEquals(true, MapPrefs.config(mapOf(Prefs.BAR_MIDDLE_CUT to true)).barMiddleCut)

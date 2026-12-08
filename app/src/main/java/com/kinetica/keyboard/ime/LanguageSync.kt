@@ -64,7 +64,7 @@ internal class LanguageSync(private val service: InputMethodService, private val
 
     @Suppress("DEPRECATION") // method.xml declares legacy imeSubtypeLocale values.
     private fun subtypeLanguage(subtype: InputMethodSubtype?): String? =
-        kineticaLanguageOf(subtype?.locale?.substringBefore('_'))
+        kineticaLanguageOf(subtype?.locale)
 
     private fun acceptSubtypeLanguage(language: String) {
         // A subtype locale this build has no dictionary for must never reach the
@@ -102,7 +102,7 @@ internal class LanguageSync(private val service: InputMethodService, private val
         val auto = prefs.getBoolean(
             Prefs.ARRANGEMENT_AUTO_APPLIED, Prefs.DEFAULT_ARRANGEMENT_AUTO_APPLIED,
         )
-        val change = arrangementOnLanguageChange(stored, auto, language)
+        val change = arrangementOnLanguageChange(stored, auto, language, config().keepArrangement)
         if (change.arrangement == null && change.autoApplied == auto) return
         val edit = prefs.edit()
         change.arrangement?.let { edit.putString(Prefs.KEY_ARRANGEMENT, it) }

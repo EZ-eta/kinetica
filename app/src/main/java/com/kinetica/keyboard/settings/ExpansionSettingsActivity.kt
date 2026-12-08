@@ -269,7 +269,8 @@ class ExpansionSettingsActivity : AppCompatActivity() {
         // What the expansion does, from ShortcutKinds, shared with the chord and edge-swipe editors
         // (#19: text, Ctrl + a key, or an action), minus the actions an expansion must not fire.
         val kinds = ShortcutKinds.expansions
-        val (wasKind, wasField) = ShortcutKinds.decode(existing?.target)
+        val (wasAt, wasField) = ShortcutKinds.decodeIn(kinds, existing?.target)
+        val wasKind = kinds[wasAt]
         val target = EditText(this).apply {
             // Multi-line: a target may be a bullet block.
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -286,7 +287,7 @@ class ExpansionSettingsActivity : AppCompatActivity() {
                 android.R.layout.simple_spinner_dropdown_item,
                 kinds.map { getString(ShortcutKinds.labelRes(it)) },
             )
-            setSelection(kinds.indexOf(wasKind).coerceAtLeast(0))
+            setSelection(wasAt)
         }
         kindSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
@@ -357,7 +358,7 @@ class ExpansionSettingsActivity : AppCompatActivity() {
                 val t = ExpansionRows.savedTrigger(trigger.text.toString())
                 val v = ShortcutKinds.encode(kind, target.text.toString())
                 if (v == null) {
-                    if (kind == ShortcutKind.CtrlKey) target.error = getString(R.string.combo_key_unsendable)
+                    if (kind == ShortcutKind.Combo) target.error = getString(R.string.combo_key_unsendable)
                     return@setOnClickListener
                 }
                 dialog.dismiss()

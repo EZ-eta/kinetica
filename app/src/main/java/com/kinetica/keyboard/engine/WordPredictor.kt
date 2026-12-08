@@ -30,6 +30,11 @@ import com.kinetica.keyboard.engine.models.StreamId
 import com.kinetica.keyboard.engine.models.SwipeToken
 import com.kinetica.keyboard.engine.models.TapToken
 import com.kinetica.keyboard.engine.models.WordCandidate
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Future
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Turns a merged token sequence into scored word candidates.
@@ -67,6 +72,13 @@ class WordPredictor(
     val language: String = "",
     /** [LoadedDictionary.learned]: spellings in the trie that the bundled list does not hold. */
     private val learnedOnly: Set<String> = emptySet(),
+    /**
+     * The rows past the list, decoded beside it or after it ([decodeTiers]). Null where the
+     * language ships none.
+     */
+    val tail: WordPredictor? = null,
+    /** [LoadedDictionary.blockedSlips]: slip rows the user blocked, read for their reach only. */
+    private val blockedSlips: Set<String> = emptySet(),
 ) {
     /** The letters this predictor's trie and geometry are spelled in. */
     val alphabet: Alphabet get() = trie.alphabet
@@ -95,6 +107,12 @@ class WordPredictor(
      * Off, it is read where it falls in time, as a tap always was.
      */
     @Volatile var ridesApostrophes: Boolean = false
+
+    /**
+     * True with Typing > Tap tolerance on: a word typed with taps only reads each tap out to
+     * [KineticaConstants.TAP_ONLY_RADIUS_KW]. The tail takes it from its list at each decode.
+     */
+    @Volatile var tapOnly: Boolean = false
 
     /**
      * Apostrophes tapped while a stroke was down, taken out of the buffer for this decode: the reading must
@@ -258,6 +276,12 @@ class WordPredictor(
     }
 
     /** Whether [word] is a spelling this lexicon holds case and all: `Haus`, not `haus`. */
+    /** Whether [word] is a slip row here, as [spellsSlipRow] reads one: a list row at count 1. */
+    fun isSlipRow(word: String): Boolean {
+        val node = trie.nodeFor(AccentFolder.fold(word.lowercase()))
+        return node >= 0 && trie.isWord(node) && trie.frequency(node) <= KineticaConstants.SLIP_ROW_MAX_FREQ_BYTE
+    }
+
     fun holdsExactSpelling(word: String): Boolean {
         val node = trie.nodeFor(AccentFolder.fold(word.lowercase()))
         if (node == -1) return false
@@ -386,13 +410,110 @@ class WordPredictor(
         return false
     }
 
+    /** Whether [word]'s key is a word here, in any spelling. */
+    fun holdsKey(word: String): Boolean = trie.nodeFor(AccentFolder.fold(word.lowercase())) != -1
+
+    /**
+     * Whether the tail holds [word], as [isWord] reads it or, [ignoringCase], [isWordIgnoringCase].
+     * Asked only where a word typed out counts as a word: autospace and a reopened word.
+     */
+    fun holdsInTail(word: String, ignoringCase: Boolean): Boolean {
+        val t = tail ?: return false
+        return if (ignoringCase) t.isWordIgnoringCase(word) else t.isWord(word)
+    }
+
+    /** [frequencyByte] in the tail, on the list's scale; -1 when the tail does not hold [word]. */
+    fun tailFrequencyByte(word: String): Int = tail?.frequencyByte(word) ?: -1
+
+    /** One buffer's candidates from the list and from its tail, each ranked on its own. */
+    class Tiers(val list: List<WordCandidate>, val tail: List<WordCandidate>)
+
     /**
      * Ranked candidates for [tokens]. [context] is the last committed words, oldest first
      * (window of 2). [beam] lets the thumb-cursor beam read the buffer too (per
      * [KineticaConstants.SEARCH_ENGINE]); the composer turns it off for the second language,
-     * whose stronger foreign readings would otherwise crowd the active list.
+     * whose stronger foreign readings would otherwise crowd the active list. The tail's words
+     * join behind the list's lead ([TailTier.join]).
      */
-    fun decode(tokens: List<InputToken>, context: List<String>, beam: Boolean = true): List<WordCandidate> {
+    fun decode(tokens: List<InputToken>, context: List<String>, beam: Boolean = true): List<WordCandidate> =
+        joined(decodeTiers(tokens, context, beam), tokens)
+
+    /** [tiers] as one list, as [decode] gives it for [tokens]. */
+    fun joined(tiers: Tiers, tokens: List<InputToken>): List<WordCandidate> {
+        if (tiers.tail.isEmpty()) return tiers.list
+        return TailTier.join(tiers.list, tiers.tail, tappedLiteral(tokens, trie.alphabet), ::holdsKey)
+    }
+
+    /**
+     * The list's decode and the tail's, on one board. With [beside] the tail decodes there while the
+     * list decodes here, and this call waits for both: after the list it cost 80% of the JVM p99, beside
+     * it 19%. Without it, or once [beside] is shut, the tail decodes here after the list. The tail's own
+     * lines are dropped for two of its own, so a trace keeps one `decode in` / `decode out` block per list.
+     */
+    fun decodeTiers(
+        tokens: List<InputToken>,
+        context: List<String>,
+        beam: Boolean = true,
+        beside: ExecutorService? = null,
+    ): Tiers {
+        val t = tail ?: return Tiers(decodeList(tokens, context, beam), emptyList())
+        t.geometry = geometry
+        t.tapOnly = tapOnly
+        val running = beside?.let { tailBeside(it, t, tokens, context, beam) }
+        val list = decodeList(tokens, context, beam)
+        if (running != null) {
+            val waitNs = if (DecodeTrace.enabled) System.nanoTime() else 0L
+            val (out, ownNs) = awaitTail(running) ?: return Tiers(list, emptyList())
+            tailLines(out, ownNs)
+            DecodeTrace.log { "tail wait$langTag: ${"%.2f".format((System.nanoTime() - waitNs) / 1e6)}ms" }
+            return Tiers(list, out)
+        }
+        val startNs = if (DecodeTrace.enabled) System.nanoTime() else 0L
+        val out = tailDecode(t, tokens, context, beam)
+        tailLines(out, System.nanoTime() - startNs)
+        return Tiers(list, out)
+    }
+
+    private fun tailDecode(t: WordPredictor, tokens: List<InputToken>, context: List<String>, beam: Boolean) =
+        DecodeTrace.quiet { t.decodeList(tokens, context, beam) }.map { it.copy(tail = true) }
+
+    private fun tailLines(out: List<WordCandidate>, ownNs: Long) {
+        DecodeTrace.log { "tail out$langTag: " + traceList(out) }
+        DecodeTrace.log { "tail time$langTag: ${"%.2f".format(ownNs / 1e6)}ms" }
+    }
+
+    /** The tail's decode and its own time on [executor]; null once the executor is shut. */
+    private fun tailBeside(
+        executor: ExecutorService,
+        t: WordPredictor,
+        tokens: List<InputToken>,
+        context: List<String>,
+        beam: Boolean,
+    ): Future<Pair<List<WordCandidate>, Long>>? = try {
+        executor.submit(
+            Callable {
+                val startNs = System.nanoTime()
+                tailDecode(t, tokens, context, beam) to System.nanoTime() - startNs
+            },
+        )
+    } catch (e: RejectedExecutionException) {
+        null
+    }
+
+    /**
+     * The tail's result, or null when this thread was interrupted waiting; a tail that threw
+     * rethrows here, on the list's thread, as it would have decoding here.
+     */
+    private fun <T> awaitTail(f: Future<T>): T? = try {
+        f.get()
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        null
+    } catch (e: ExecutionException) {
+        throw (e.cause as? RuntimeException) ?: IllegalStateException("a tail decode died on its executor", e.cause)
+    }
+
+    private fun decodeList(tokens: List<InputToken>, context: List<String>, beam: Boolean): List<WordCandidate> {
         val g = geometry ?: return emptyList()
         // A board in another script, for the moment a language switch leaves them apart.
         if (g.alphabet !== trie.alphabet) return emptyList()
@@ -547,9 +668,21 @@ class WordPredictor(
         // list too: its own completions fill it, and the word one key off is never read.
         val shortTaps = tokens.size <= KineticaConstants.TAP_FALLBACK_FULL_HEAP_MAX_TAPS && tokens.all { it is TapToken }
         if (heap.count < KineticaConstants.TOP_K || shortTaps) {
+            // Letters that spell a slip row (`jt`, `kr`) read the next row's far diagonal too: the slip's
+            // own row is junk, and the word meant sits one key up, past FUZZY_TAP_RADIUS_KW.
+            val slip = shortTaps && spellsSlipRow(tokens)
+            val radius = if (slip) {
+                DecodeTrace.log { "  slip reach r=${KineticaConstants.SLIP_TAP_RADIUS_KW}" }
+                KineticaConstants.SLIP_TAP_RADIUS_KW
+            } else if (tapOnly && tokens.all { it is TapToken }) {
+                DecodeTrace.log { "  tap tolerance r=${KineticaConstants.TAP_ONLY_RADIUS_KW}" }
+                KineticaConstants.TAP_ONLY_RADIUS_KW
+            } else {
+                KineticaConstants.FUZZY_TAP_RADIUS_KW
+            }
             for (p in patterns) {
                 if (p.any { it is Matcher.Anchor }) {
-                    Search(p, g, prevWordId, prevWord, heap, fuzzyAnchors = true).run()
+                    Search(p, g, prevWordId, prevWord, heap, fuzzyAnchors = true, tapRadius = radius, upOnly = slip).run()
                 }
             }
             val primary = patterns.firstOrNull()
@@ -604,6 +737,23 @@ class WordPredictor(
     }
 
     /**
+     * True when the taps, in time order, spell a slip row: a list row at count 1. A row the user
+     * learned is merged at a higher count and is no slip. One the user blocked has no node and
+     * keeps its reach: blocking `jt` asks for `it`, never for `jr`.
+     */
+    private fun spellsSlipRow(tokens: List<InputToken>): Boolean {
+        val sb = StringBuilder(tokens.size)
+        for (t in tokens.sortedBy { it.tStart }) {
+            val code = (t as? TapToken)?.code ?: return false
+            if (code < 0 || code >= trie.alphabet.letterCount) return false
+            sb.append(trie.alphabet.charOf(code))
+        }
+        val node = trie.nodeFor(sb)
+        if (node >= 0 && trie.isWord(node) && trie.frequency(node) <= KineticaConstants.SLIP_ROW_MAX_FREQ_BYTE) return true
+        return blockedSlips.isNotEmpty() && sb.toString() in blockedSlips
+    }
+
+    /**
      * The passes' list, re-scored where the beam read a word better, plus the beam's own words
      * that outscore the passes' lead, at most BEAM_MAX_NEW of them. Below the lead a beam word
      * only takes a free slot: pushing the passes' tail out loses `sarei`, a free slot holds
@@ -646,22 +796,22 @@ class WordPredictor(
         // letter, 0.72 two, and 1.0 either a clean reading or a buffer with no contacts to judge
         // by, which the trace's own `keys=` settles. It also carries shortReadingKeep: a value
         // off those steps is a word shorter than its long stroke.
-        DecodeTrace.log {
-            "decode out$langTag: " + if (out.isEmpty()) "<empty>" else
-                out.take(5).joinToString(" ") {
-                    "${it.word}(d=${(it.dtwDistance * 100).toInt() / 100f}," +
-                        "s=${(it.score * 1000).toInt() / 1000f}," +
-                        "fw=${(it.frequencyWeight * 100).toInt() / 100f}," +
-                        "bm=${(it.bigramMultiplier * 100).toInt() / 100f}," +
-                        "pb=${(it.personalBoost * 100).toInt() / 100f}," +
-                        "ck=${(it.contactKeep * 100).toInt() / 100f}," +
-                        "pbm=${(it.personalBigram * 100).toInt() / 100f},${it.source})"
-                }
-        }
+        DecodeTrace.log { "decode out$langTag: " + traceList(out) }
         // The phone's own decode cost, which the JVM corpus can only bound from below.
         DecodeTrace.log { "decode time$langTag: ${"%.2f".format((System.nanoTime() - startNs) / 1e6)}ms" }
         return out
     }
+
+    private fun traceList(out: List<WordCandidate>): String = if (out.isEmpty()) "<empty>" else
+        out.take(5).joinToString(" ") {
+            "${it.word}(d=${(it.dtwDistance * 100).toInt() / 100f}," +
+                "s=${(it.score * 1000).toInt() / 1000f}," +
+                "fw=${(it.frequencyWeight * 100).toInt() / 100f}," +
+                "bm=${(it.bigramMultiplier * 100).toInt() / 100f}," +
+                "pb=${(it.personalBoost * 100).toInt() / 100f}," +
+                "ck=${(it.contactKeep * 100).toInt() / 100f}," +
+                "pbm=${(it.personalBigram * 100).toInt() / 100f},${it.source})"
+        }
 
     /**
      * The stream pass alone, whatever [KineticaConstants.STREAM_SEARCH_GATE] says, so a test
@@ -1084,7 +1234,14 @@ class WordPredictor(
         private val rescue: Boolean = false,
         /** An all-tap pass that may skip one tap or add one untapped letter, charged. */
         private val edits: Boolean = false,
+        /** How far from a tap a fuzzy anchor reads another key, kw. */
+        private val tapRadius: Float = KineticaConstants.FUZZY_TAP_RADIUS_KW,
+        /** Past FUZZY_TAP_RADIUS_KW, read only a key of a row above the tapped one: a slip row's reach. */
+        private val upOnly: Boolean = false,
     ) {
+        // A reading at the edge of a wider reach costs what one at FUZZY_TAP_RADIUS_KW does, or the
+        // confidence gate keeps the slip as typed: `it` from a tap on `j` reads d 0.20 against 0.18.
+        private val tapPenScale = KineticaConstants.FUZZY_TAP_RADIUS_KW / tapRadius
         private var editsLeft = if (edits) 1 else 0
         private val cutting = itemStart != null && srcOf != null && cuts != null
         private val streaming = plan != null
@@ -1723,8 +1880,11 @@ class WordPredictor(
                 for (code in 0 until alphabet.letterCount) {
                     if (!g.hasKey(code)) continue
                     val d = g.distToCenter(m.x, m.y, code)
-                    if (code != m.code && d > KineticaConstants.FUZZY_TAP_RADIUS_KW) continue
-                    val pen = if (code == m.code) 0f else KineticaConstants.FUZZY_TAP_LAMBDA * d
+                    if (code != m.code && d > tapRadius) continue
+                    if (upOnly && d > KineticaConstants.FUZZY_TAP_RADIUS_KW &&
+                        g.centerY(code) > g.centerY(m.code) - KineticaConstants.SLIP_UP_MIN_RISE_KW
+                    ) continue
+                    val pen = if (code == m.code) 0f else KineticaConstants.FUZZY_TAP_LAMBDA * d * tapPenScale
                     tryAnchor(node, code, pen, ti, depth, tapPen, contactKeep)
                 }
             }
@@ -2227,8 +2387,8 @@ class WordPredictor(
             } else {
                 if (!fuzzyAnchors) return
                 val d = g.distToCenter(sTap.x, sTap.y, sCode)
-                if (d > KineticaConstants.FUZZY_TAP_RADIUS_KW) return
-                KineticaConstants.FUZZY_TAP_LAMBDA * d
+                if (d > tapRadius) return
+                KineticaConstants.FUZZY_TAP_LAMBDA * d * tapPenScale
             }
             letters[depth] = a
             letters[depth + 1] = sCode

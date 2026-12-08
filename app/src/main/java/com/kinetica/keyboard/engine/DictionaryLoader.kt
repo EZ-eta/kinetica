@@ -40,7 +40,24 @@ class LoadedDictionary(
     val forms: Map<Int, List<WordForm>>,
     /** Lowercase spellings the trie holds only because the user learned them, none of the list's. */
     val learned: Set<String> = emptySet(),
-)
+    /**
+     * Folded keys of slip rows the user blocked: list rows at a slip row's byte. Never in the trie, so never
+     * offered; the letters still read the slip's reach, so a blocked `jt` still reaches `it`.
+     */
+    val blockedSlips: Set<String> = emptySet(),
+) {
+    /** Whether [key], folded, is a word here in any spelling. */
+    fun holdsKey(key: String): Boolean = trie.nodeFor(key) != -1
+
+    /** [lower]'s spellings here, case aside: `steuerreform` gives `Steuerreform`. */
+    fun spellingsOf(lower: String): List<String> {
+        val key = AccentFolder.fold(lower)
+        val node = trie.nodeFor(key)
+        if (node == -1) return emptyList()
+        val variants = forms[node] ?: return if (key == lower) listOf(lower) else emptyList()
+        return variants.map { it.display }.filter { it.lowercase() == lower }
+    }
+}
 
 /**
  * Parses the bundled text assets into the runtime structures. Runs once on a
@@ -52,7 +69,9 @@ object DictionaryLoader {
     data class LearnedCase(val display: String, val votes: Int)
 
     /**
-     * Lines of "word&lt;TAB&gt;count". Invalid lines are skipped, not fatal.
+     * Lines of "word&lt;TAB&gt;count". Invalid lines are skipped, not fatal. A tail list opens with
+     * "#top&lt;TAB&gt;count", its list's top count: its words then score on the list's scale, where
+     * its own top (105 in Italian) would read as the list's commonest word.
      *
      * [blocked] holds lower-cased spellings the user never wants offered. They are dropped before
      * folding and before the trie is built, so a blocked word leaves no node and cannot be decoded,
@@ -64,6 +83,9 @@ object DictionaryLoader {
      * measured ratios run 1.0x to 4.2x, so no one constant serves both "realise" and "catalogue",
      * and an exchange leaves the frequency distribution that cross-language auto-detect compares
      * untouched.
+     *
+     * [tail] is the list's tail: a learned word the list lacks and the tail holds merges in the
+     * tail's spelling, by the list's own capital and accent rules.
      */
     fun load(
         reader: BufferedReader,
@@ -72,18 +94,79 @@ object DictionaryLoader {
         spellingSwaps: Map<String, String> = emptyMap(),
         alphabet: Alphabet = Alphabet.LATIN,
         cases: Map<String, LearnedCase> = emptyMap(),
+        tail: LoadedDictionary? = null,
     ): LoadedDictionary {
+        // One phase per call: what a phase builds is freed when it returns, interpreted or not, so
+        // the counts by spelling are gone before the trie's arrays exist.
+        val keys = keysOf(reader, extraWords, blocked, spellingSwaps, cases, tail)
+        val trie = Trie.build(keys, alphabet)
+        return LoadedDictionary(trie, keys.forms(trie), keys.learned, keys.blockedSlips())
+    }
+
+    /** The list read, the learned rows merged, the swaps made, every spelling grouped by its key. */
+    private fun keysOf(
+        reader: BufferedReader,
+        extraWords: List<Pair<String, Int>>,
+        blocked: Set<String>,
+        spellingSwaps: Map<String, String>,
+        cases: Map<String, LearnedCase>,
+        tail: LoadedDictionary?,
+    ): Keys {
         // Duplicate displays (corpus word also in the user dictionary) merge
         // by summing counts, so personal use adds to corpus evidence.
         val countByDisplay = LinkedHashMap<String, Int>(50_000 + extraWords.size)
+        var scaleTop = 1L
+        // The list rows the block drops, by key: a slip row among them keeps its reach.
+        var dropped: HashMap<String, Int>? = null
         reader.forEachLine { line ->
+            if (line.startsWith(TOP_LINE)) {
+                scaleTop = line.substring(TOP_LINE.length).trim().toLongOrNull() ?: 1L
+                return@forEachLine
+            }
             val tab = line.indexOf('\t')
             if (tab <= 0) return@forEachLine
             val count = line.substring(tab + 1).trim().toIntOrNull() ?: return@forEachLine
             val word = line.substring(0, tab)
-            if (word.lowercase() in blocked) return@forEachLine
+            if (word.lowercase() in blocked) {
+                val key = AccentFolder.fold(word)
+                val map = dropped ?: HashMap<String, Int>().also { dropped = it }
+                map[key] = maxOf(map[key] ?: 0, count)
+                return@forEachLine
+            }
             countByDisplay[word] = (countByDisplay[word] ?: 0) + count
         }
+        val learned = mergeLearned(countByDisplay, extraWords, blocked, cases, tail)
+
+        // After both sources are counted, so a personal commit of either spelling is exchanged
+        // too. Only when the preferred spelling trails: four pairs already have it ahead
+        // ("dialogue" 5 975 against "dialog" 399), and swapping those would demote it.
+        for ((from, to) in spellingSwaps) {
+            val fromCount = countByDisplay[from] ?: continue
+            val toCount = countByDisplay[to] ?: continue
+            if (fromCount <= toCount) continue
+            countByDisplay[from] = toCount
+            countByDisplay[to] = fromCount
+        }
+        return Keys.group(countByDisplay, learned, scaleTop, dropped.orEmpty())
+    }
+
+    private const val TOP_LINE = "#top\t"
+
+    /**
+     * Adds [extraWords] into [countByDisplay] and returns the spellings only learning put there.
+     * The list's own spellings are looked up for the learned words alone: a set over every list
+     * row cost the phone about 200 bytes a row at each reload.
+     */
+    private fun mergeLearned(
+        countByDisplay: LinkedHashMap<String, Int>,
+        extraWords: List<Pair<String, Int>>,
+        blocked: Set<String>,
+        cases: Map<String, LearnedCase>,
+        tail: LoadedDictionary?,
+    ): Set<String> {
+        if (extraWords.isEmpty()) return emptySet()
+        val asked = HashSet<String>(extraWords.size * 2)
+        for ((word, _) in extraWords) asked.add(word.lowercase())
         // A learned spelling that only leaves the accents off a bundled word is not merged: as a
         // form it would outrank the word it misspells, and the bundled lists drop theirs for the
         // same reason. Rows learned earlier stay in the database and no longer reach the trie.
@@ -91,21 +174,26 @@ object DictionaryLoader {
         val bundledKeys = HashSet<String>()
         // Each lowercase spelling's bundled spellings, `haus` -> [Haus], for the capital rules.
         val bundledCases = HashMap<String, MutableList<String>>()
-        if (extraWords.isNotEmpty()) {
-            for (w in countByDisplay.keys) {
-                val lower = w.lowercase()
+        for (w in countByDisplay.keys) {
+            val lower = w.lowercase()
+            if (lower in asked) {
                 bundledSpellings.add(lower)
-                bundledKeys.add(AccentFolder.fold(w))
                 bundledCases.getOrPut(lower) { ArrayList(1) }.add(w)
             }
+            val key = AccentFolder.fold(w)
+            if (key in asked) bundledKeys.add(key)
         }
         val learned = HashSet<String>()
         for ((word, count) in extraWords) {
             val lower = word.lowercase()
             if (lower in blocked) continue
-            if (AccentFolder.fold(lower) == lower && lower !in bundledSpellings && lower in bundledKeys) continue
+            // A word the list lacks takes the tail's spellings in their place: `steuerreform`, learned
+            // lowercase, merges as `Steuerreform`, and an accent left off a tail word is not merged.
+            val fromTail = if (lower in bundledSpellings || tail == null) null else tail.spellingsOf(lower)
+            val keyHeld = lower in bundledKeys || (fromTail != null && tail?.holdsKey(AccentFolder.fold(lower)) == true)
+            if (AccentFolder.fold(lower) == lower && lower !in bundledSpellings && fromTail.isNullOrEmpty() && keyHeld) continue
             if (lower !in bundledSpellings) learned.add(lower)
-            val variants = bundledCases[lower].orEmpty()
+            val variants = bundledCases[lower] ?: fromTail.orEmpty()
             val case = cases[lower]?.takeIf {
                 it.votes >= KineticaConstants.LEARNED_CAPITAL_MIN_VOTES && it.display.lowercase() == lower
             }
@@ -125,44 +213,121 @@ object DictionaryLoader {
             }
             countByDisplay[target] = (countByDisplay[target] ?: 0) + count
         }
+        return learned
+    }
 
-        // After both sources are counted, so a personal commit of either spelling is exchanged
-        // too. Only when the preferred spelling trails: four pairs already have it ahead
-        // ("dialogue" 5 975 against "dialog" 399), and swapping those would demote it.
-        for ((from, to) in spellingSwaps) {
-            val fromCount = countByDisplay[from] ?: continue
-            val toCount = countByDisplay[to] ?: continue
-            if (fromCount <= toCount) continue
-            countByDisplay[from] = toCount
-            countByDisplay[to] = fromCount
+    /**
+     * Every spelling and its count in list order, grouped by trie key in the order keys first
+     * appear: a group is a chain of spelling indices through [next]. The trie reads one key per
+     * group at its strongest count; the forms read the chains.
+     */
+    private class Keys(
+        private val displays: Array<String?>,
+        private val counts: IntArray,
+        private val next: IntArray,
+        private val firstOf: IntArray,
+        private val tops: IntArray,
+        override val size: Int,
+        val learned: Set<String>,
+        override val scaleTop: Long,
+        private val dropped: Map<String, Int>,
+    ) : Trie.Input {
+
+        override fun key(i: Int): String = AccentFolder.fold(displays[firstOf[i]]!!)
+        override fun count(i: Int): Int = tops[i]
+
+        /** The trie's top count: its bytes are scaled against it. */
+        private fun maxCount(): Long {
+            var m = max(1L, scaleTop)
+            for (g in 0 until size) m = max(m, tops[g].toLong())
+            return m
         }
 
-        val byFolded = LinkedHashMap<String, ArrayList<Pair<String, Int>>>(countByDisplay.size)
-        for ((word, count) in countByDisplay) {
-            byFolded.getOrPut(AccentFolder.fold(word)) { ArrayList(1) }.add(word to count)
+        /** The blocked rows' keys whose byte, scaled as the trie scales, is a slip row's. */
+        fun blockedSlips(): Set<String> {
+            if (dropped.isEmpty()) return emptySet()
+            val top = maxCount()
+            return dropped.filterValues { Trie.freqByteFor(it, top) <= KineticaConstants.SLIP_ROW_MAX_FREQ_BYTE }.keys
         }
 
-        // The trie node carries the strongest variant's count; weaker variants
-        // keep their own quantized frequency in the forms table.
-        var maxCount = 1L
-        val trieInput = ArrayList<Pair<String, Int>>(byFolded.size)
-        for ((folded, variants) in byFolded) {
-            val top = variants.maxOf { it.second }
-            trieInput.add(folded to top)
-            maxCount = max(maxCount, top.toLong())
+        /**
+         * The display spellings of keys whose spelling differs from the key or that several
+         * spellings share, strongest first; the trie node carries the strongest one's count.
+         */
+        fun forms(trie: Trie): Map<Int, List<WordForm>> {
+            val maxCount = maxCount()
+            val forms = HashMap<Int, List<WordForm>>()
+            for (g in 0 until size) {
+                val first = firstOf[g]
+                val folded = AccentFolder.fold(displays[first]!!)
+                if (next[first] == NONE && displays[first] == folded) continue
+                val node = trie.nodeFor(folded)
+                if (node == -1) continue    // dropped at build (length/charset)
+                val chain = ArrayList<Int>(2)
+                var i = first
+                while (i != NONE) {
+                    chain.add(i)
+                    i = next[i]
+                }
+                forms[node] = chain
+                    .sortedByDescending { counts[it] }
+                    .map { WordForm(displays[it]!!, Trie.freqByteFor(counts[it], maxCount)) }
+            }
+            return forms
         }
-        val trie = Trie.build(trieInput, alphabet)
 
-        val forms = HashMap<Int, List<WordForm>>()
-        for ((folded, variants) in byFolded) {
-            if (variants.size == 1 && variants[0].first == folded) continue
-            val node = trie.nodeFor(folded)
-            if (node == -1) continue    // dropped at build (length/charset)
-            forms[node] = variants
-                .sortedByDescending { it.second }
-                .map { WordForm(it.first, Trie.freqByteFor(it.second, maxCount)) }
+        companion object {
+            const val NONE = -1
+
+            /** Groups [countByDisplay] and clears it, so its entries go before the trie is built. */
+            fun group(
+                countByDisplay: LinkedHashMap<String, Int>,
+                learned: Set<String>,
+                scaleTop: Long,
+                dropped: Map<String, Int>,
+            ): Keys {
+                val n = countByDisplay.size
+                val displays = arrayOfNulls<String>(n)
+                val counts = IntArray(n)
+                var k = 0
+                for ((word, count) in countByDisplay) {
+                    displays[k] = word
+                    counts[k] = count
+                    k++
+                }
+                countByDisplay.clear()
+                val next = IntArray(n) { NONE }
+                val firstOf = IntArray(n)
+                val lastOf = IntArray(n)
+                val groupOf = HashMap<String, Int>(n * 4 / 3 + 1)
+                var groups = 0
+                for (i in 0 until n) {
+                    val key = AccentFolder.fold(displays[i]!!)
+                    val g = groupOf[key]
+                    if (g == null) {
+                        groupOf[key] = groups
+                        firstOf[groups] = i
+                        lastOf[groups] = i
+                        groups++
+                    } else {
+                        next[lastOf[g]] = i
+                        lastOf[g] = i
+                    }
+                }
+                val tops = IntArray(groups)
+                for (g in 0 until groups) {
+                    var i = firstOf[g]
+                    var top = counts[i]
+                    i = next[i]
+                    while (i != NONE) {
+                        top = maxOf(top, counts[i])
+                        i = next[i]
+                    }
+                    tops[g] = top
+                }
+                return Keys(displays, counts, next, firstOf, tops, groups, learned, scaleTop, dropped)
+            }
         }
-        return LoadedDictionary(trie, forms, learned)
     }
 
     /**
@@ -216,7 +381,9 @@ object DictionaryLoader {
      * combines counts for spellings that resolve to the same pair.
      */
     fun loadBigrams(reader: BufferedReader, trie: Trie): BigramTable {
-        val entries = ArrayList<Triple<Int, Int, Long>>(100_000)
+        var keys = LongArray(100_000)
+        var counts = LongArray(100_000)
+        var n = 0
         reader.forEachLine { line ->
             val t1 = line.indexOf('\t')
             if (t1 <= 0) return@forEachLine
@@ -227,8 +394,14 @@ object DictionaryLoader {
             if (prevId == -1) return@forEachLine
             val nextId = trie.nodeFor(AccentFolder.fold(line.substring(t1 + 1, t2)))
             if (nextId == -1) return@forEachLine
-            entries.add(Triple(prevId, nextId, count))
+            if (n == keys.size) {
+                keys = keys.copyOf(n * 2)
+                counts = counts.copyOf(n * 2)
+            }
+            keys[n] = BigramTable.packPair(prevId, nextId)
+            counts[n] = count
+            n++
         }
-        return BigramTable.build(entries)
+        return BigramTable.build(keys, counts, n)
     }
 }

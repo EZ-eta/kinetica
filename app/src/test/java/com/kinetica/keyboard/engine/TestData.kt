@@ -30,6 +30,7 @@ import com.kinetica.keyboard.engine.models.PathPoint
 import com.kinetica.keyboard.engine.models.StreamId
 import com.kinetica.keyboard.engine.models.SwipeToken
 import com.kinetica.keyboard.engine.models.TapToken
+import kotlin.math.hypot
 import kotlin.math.sqrt
 
 /** Shared fixtures: synthetic keyboard geometries and hand-built tokens. */
@@ -276,6 +277,36 @@ object TestData {
         DtwMatcher().resample(path, resampled)
         return SwipeToken(stream, path, resampled, contactsAlong(path, g), arc, t0, t0 + durMs)
     }
+
+    /**
+     * A press on [c] that slid as it lifted: [path] is (dx, dy, dt) from [c]'s centre, kw and ms, as
+     * the trace's `path` line gives it. Past the 12 dp tap bound, so a swipe of one key.
+     */
+    fun slide(c: Char, g: KeyboardGeometry, t0: Long, stream: StreamId, path: List<Triple<Float, Float, Long>>): SwipeToken {
+        val code = g.alphabet.codeOf(c)
+        var t = t0
+        val pts = path.map { (dx, dy, dt) ->
+            t += dt
+            PathPoint(g.centerX(code) + dx, g.centerY(code) + dy, t)
+        }
+        var arc = 0f
+        for (i in 1 until pts.size) arc += hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+        val resampled = FloatArray(2 * KineticaConstants.RESAMPLE_N)
+        DtwMatcher().resample(pts, resampled)
+        return SwipeToken(stream, pts, resampled, contactsAlong(pts, g), arc, pts.first().t, pts.last().t)
+    }
+
+    /** A traced right thumb on `b` in `black`: 80 ms still, then 0.34 kw up and right as it lifted. */
+    val B_SLIDE: List<Triple<Float, Float, Long>> = listOf(
+        Triple(0.13f, 0.155f, 0L), Triple(0.13f, 0.155f, 80L), Triple(0.19f, 0.105f, 6L), Triple(0.29f, 0.025f, 6L),
+        Triple(0.36f, -0.035f, 3L), Triple(0.39f, -0.065f, 2L), Triple(0.39f, -0.065f, 4L),
+    )
+
+    /** A traced left thumb on `a` in the same word: 0.33 kw right as it lifted. */
+    val A_SLIDE: List<Triple<Float, Float, Long>> = listOf(
+        Triple(0.19f, -0.14f, 0L), Triple(0.19f, -0.14f, 26L), Triple(0.22f, -0.16f, 6L), Triple(0.28f, -0.16f, 9L),
+        Triple(0.36f, -0.14f, 7L), Triple(0.42f, -0.14f, 6L), Triple(0.51f, -0.11f, 5L), Triple(0.51f, -0.11f, 4L),
+    )
 
     /**
      * A realistic imperfect swipe: at every interior vertex the finger

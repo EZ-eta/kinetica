@@ -119,6 +119,63 @@ class SentenceCapsTest {
         assertFalse(startsNewSentence("(hello) "))
     }
 
+    // A user report: "So when unsure (?) The next word gets it. Also at [sic!]".
+    @Test
+    fun aMarkInABracketOpenedMidSentenceEndsNothing() {
+        assertFalse(startsNewSentence("when unsure (?) "))
+        assertFalse(startsNewSentence("when unsure (?)"))
+        assertFalse(startsNewSentence("see [sic!] "))
+        assertFalse(startsNewSentence("so {wow!} "))
+        assertFalse(startsNewSentence("see (e.g.) "))
+        assertFalse(startsNewSentence("it was (really?!) "))
+    }
+
+    @Test
+    fun aBracketGroupAtASentenceStartEndsOne() {
+        assertTrue(startsNewSentence("(He left.) "))
+        assertTrue(startsNewSentence("Done. (He left.) "))
+        assertTrue(startsNewSentence("Done.\n(Why?) "))
+        assertTrue(startsNewSentence("(\"Hi.\") "))
+        assertTrue(startsNewSentence("\"Hi.\" "))
+        // A group with no sentence mark inside ends nothing, wherever it opened.
+        assertFalse(startsNewSentence("(e.g.) "))
+    }
+
+    // The same report: "(e.G)".
+    @Test
+    fun anOpenerBeforeAnInitialIsWhitespace() {
+        assertFalse(startsNewSentence("(e."))
+        assertFalse(startsNewSentence("see (e."))
+        assertFalse(startsNewSentence("[i."))
+        assertFalse(startsNewSentence("“e."))
+        assertFalse(startsNewSentence("see (e.g."))
+        // The opener splits a token as a space would: `No.(Yes.` is no abbreviation.
+        assertTrue(startsNewSentence("No.(Yes. "))
+        assertFalse(startsNewSentence("No. Yes.(e.g. "))
+    }
+
+    // At a gate: `Done. (he` wrote `(he`, and the shift's `(He` voted a capital.
+    @Test
+    fun anOpenerAfterASentenceEndStartsTheSentence() {
+        assertTrue(startsNewSentence("Done. ("))
+        assertTrue(startsNewSentence("Done.\n("))
+        assertTrue(startsNewSentence("("))
+        assertTrue(startsNewSentence("Done. \u201c"))
+        assertTrue(startsNewSentence("Done. \""))
+        assertTrue(startsNewSentence("Done. (["))
+        assertTrue(startsNewSentence("Done.("))
+        // Mid-sentence or after an abbreviation the opener changes nothing.
+        assertFalse(startsNewSentence("see ("))
+        assertFalse(startsNewSentence("e.g. ("))
+        assertFalse(startsNewSentence("when unsure (?) ("))
+        assertFalse(startsNewSentence("f("))
+    }
+
+    @Test
+    fun aGroupOpenedPastTheLookbackKeepsTheMarksAnswer() {
+        assertTrue(startsNewSentence("we saw it.) "))
+    }
+
     @Test
     fun aSpanishOpenerStartsTheSentenceItOpens() {
         assertTrue(startsNewSentence("¿"))

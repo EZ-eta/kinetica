@@ -50,6 +50,8 @@ class GestureStream(
     downYPx: Float,
     val downTime: Long,
     val downCode: Int,
+    /** The tap calibration in force when the pointer landed; read for a tap only. */
+    internal val fit: TapCalibration.Fit? = null,
     private val onKeyTransition: (Int) -> Unit,
 ) {
     private val points = ArrayList<PathPoint>(128)
@@ -94,6 +96,12 @@ class GestureStream(
     /** Where the pointer is now, in kw. */
     val lastX: Float get() = points[points.size - 1].x
     val lastY: Float get() = points[points.size - 1].y
+
+    /** How far the pointer got from where it landed, kw: what the tap test compared. */
+    val peakDispKw: Float get() = sqrt(maxDispSqKw)
+
+    /** Samples kept, the down point included. */
+    val sampleCount: Int get() = points.size
 
     fun addPoint(xPx: Float, yPx: Float, t: Long) {
         val x = xPx / geometry.keyWidthPx
@@ -182,8 +190,9 @@ class GestureStream(
         if (maxDispSqKw < tapDispSqKw) {
             // Spec-literal taps are <150 ms; a stationary dwell decodes like a
             // zero-length swipe would, and the flag is the UI's long-press hook.
+            // The point stays where it landed: the decode's reach and the trace measure from it.
             return TapToken(
-                streamId, downCode, downX, downY,
+                streamId, TapCalibration.tapCode(fit, streamId, downX, downY, downCode, geometry), downX, downY,
                 longPress = dur >= KineticaConstants.TAP_MAX_MS,
                 tStart = downTime, tEnd = t,
             )

@@ -41,6 +41,26 @@ import org.junit.Test
  */
 class LearnOnCommitTest {
 
+    private val slips = setOf("jt", "kr", "thr")
+    private val isSlip: (String) -> Boolean = { it.lowercase() in slips }
+
+    @Test
+    fun aSlipRowWrittenAsTypedIsNotLearned() {
+        // The vc140 gate's six typed `jt` were learned, and at the next gate `jt` no longer reached `it`.
+        assertFalse(learnsTyped("jt", "jt", picked = false, isSlip))
+        assertFalse(learnsTyped("Jt", "jt", picked = false, isSlip))
+        assertFalse(learnsTyped("thr", "thr", picked = false, isSlip))
+    }
+
+    @Test
+    fun aSlipRowPickedOrAnyOtherWordIsLearned() {
+        // A `kr` picked from the bar is the user's word: a note wrote it so.
+        assertTrue(learnsTyped("kr", "kr", picked = true, isSlip))
+        assertTrue(learnsTyped("it", "jt", picked = false, isSlip))
+        assertTrue(learnsTyped("the", "the", picked = false, isSlip))
+        assertTrue(learnsTyped("jt", "", picked = false, isSlip))
+    }
+
     @Test
     fun aWordTypedFromNothingIsAlwaysLearned() {
         // The common path: no reload happened, so nothing to compare.

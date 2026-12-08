@@ -81,6 +81,7 @@ import com.kinetica.keyboard.settings.ScreenOrientation
 import com.kinetica.keyboard.settings.SettingsSynonyms
 import com.kinetica.keyboard.ui.EmojiPickerView
 import com.kinetica.keyboard.ui.BarAdjust
+import com.kinetica.keyboard.ui.BarLift
 import com.kinetica.keyboard.ui.InputContainerView
 import com.kinetica.keyboard.ui.KeyboardView
 import com.kinetica.keyboard.ui.SuggestionBarView
@@ -118,11 +119,19 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
     private val extraDecodeExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "kinetica-decode-extra").apply { priority = Thread.NORM_PRIORITY + 1 }
     }
+    // Each language's tail decodes beside its list, one thread per decode thread.
+    private val tailExecutors = WordComposer.TailExecutors(
+        tailThread("kinetica-tail"), tailThread("kinetica-tail-alt"), tailThread("kinetica-tail-extra"),
+    )
+
+    private fun tailThread(name: String) = Executors.newSingleThreadExecutor { r ->
+        Thread(r, name).apply { priority = Thread.NORM_PRIORITY + 1 }
+    }
     internal val dbExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "kinetica-db")
     }
 
-    internal val ich = InputConnectionHelper { currentInputConnection }
+    internal val ich = InputConnectionHelper({ currentInputConnection }, raw = { editorState.raw })
     internal val engine = GestureEngine(this)
     internal val shift = ShiftState()
     internal val residents = ResidentDictionaries(this, mainHandler, dbExecutor)
@@ -150,6 +159,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
     internal val views = KeyboardViews(this)
     internal val emojiSearch = EmojiSearchMode(this)
     internal val clips = ClipKeeper(this)
+    internal val tapCalibrator = TapCalibrator(this)
     // Inline autofill exists from Android 11; below it nothing asks.
     internal val autofill = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) AutofillPills(this) else null
     internal val edits = WordEdits(this)
@@ -208,6 +218,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         // the JVM, so a capture of the real token buffer is the evidence for them. The
         // release source set's TraceRecorder is a stub that installs nothing.
         TraceRecorder.install(this)
+        learner.unlearned = tapCalibrator::unlearned
         // Lengths and flags only, never text: what a crash line records about the word in hand.
         TraceRecorder.crashState = {
             "tentative=${wordState.tentativeLength} tokens=${composer?.tokenCount} offer=${wordState.midWordOffer != null} " +
@@ -246,6 +257,9 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
                 clips.configure(if (config.clipHistory) "pref" else "off")
             }
             if (config.autofillPills != previous.autofillPills) autofill?.configure()
+            if (config.barRareFirstPage != previous.barRareFirstPage) composer?.tailsByScore = config.barRareFirstPage
+            if (config.tapTolerance != previous.tapTolerance) residents.setTapOnly(config.tapTolerance)
+            if (config.tapCalibration != previous.tapCalibration) tapCalibrator.apply("switch")
             if (config.peckMode != previous.peckMode) {
                 // Entering or leaving literal mode mid-word would leave a
                 // half-tracked tentative; settle it as plain text first.
@@ -332,6 +346,9 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         decodeExecutor.shutdown()
         alternateDecodeExecutor.shutdown()
         extraDecodeExecutor.shutdown()
+        tailExecutors.active.shutdown()
+        tailExecutors.alternate.shutdown()
+        tailExecutors.extra.shutdown()
         dbExecutor.shutdown()
         views.backdrop.shutdown()
         super.onDestroy()
@@ -343,11 +360,12 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             momentum.retain(residentLanguages())
             followCue.retain(residentLanguages())
             composer = WordComposer(
-                p, decodeExecutor, mainExecutor, this, alternateDecodeExecutor, extraDecodeExecutor,
+                p, decodeExecutor, mainExecutor, this, alternateDecodeExecutor, extraDecodeExecutor, tailExecutors,
             ).also {
                 it.alternatePredictor = residents.secondaryPredictor
                 it.extraPredictor = residents.extraPredictor
                 it.languageWeights = equalWeights()
+                it.tailsByScore = config.barRareFirstPage
             }
         }
     }
@@ -445,14 +463,18 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             commands.setSelecting(false)
             commands.clearLineEdge()
         }
-        // An app's restartInput lands here too and clears the bar with it. The package names the
-        // editor engine behind a field-specific report, a WebView rich editor for one.
-        DecodeTrace.log {
-            "  start restarting=$restarting pending=${wordState.tentativeLength > 0 || composer?.hasPendingWord == true}" +
-                " pkg=${attribute?.packageName}"
-        }
+        // Read before the field's state is reset below.
+        val pending = wordState.tentativeLength > 0 || composer?.hasPendingWord == true
         languageSync.synchronizeLanguageOnStart()
         editorState = EditorState.from(attribute, packageName)
+        // An app's restartInput lands here too and clears the bar with it. The package names the
+        // editor engine behind a field-specific report, a WebView rich editor for one; the input
+        // type and options say what the field asked for (class 0 is a raw field).
+        DecodeTrace.log {
+            "  start restarting=$restarting pending=$pending pkg=${attribute?.packageName}" +
+                " inputType=0x${Integer.toHexString(attribute?.inputType ?: 0)}" +
+                " imeOptions=0x${Integer.toHexString(attribute?.imeOptions ?: 0)} kind=${editorState.fieldKind}"
+        }
         backspace.target = null
         commit.abandonWord()
         composer?.reset()
@@ -489,6 +511,8 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         learner.reloadEmojiUses()
         // Expired clips go at each field's start, read or not; off, a file left behind goes too.
         clips.configure("start")
+        // The calibration field reads taps raw; every other field reads them through the fit.
+        tapCalibrator.onStart()
     }
 
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
@@ -602,6 +626,14 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         barContents.refreshPredictions()
     }
 
+    /**
+     * Any delete in the calibration field starts its word again: a tap, a held repeat or the slide.
+     * Only the tap did once, and a held backspace left the deleted word's taps in the run.
+     */
+    private fun calibrationDelete() {
+        if (editorState.calibrationWord != null) tapCalibrator.runReset()
+    }
+
     /** Normalized selection; -1 from the editor means "unknown", i.e. none. */
     private fun setSelectionCache(start: Int, end: Int) {
         if (start < 0 || end < 0) {
@@ -629,6 +661,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             emojiSearch.onToken(token)
             return
         }
+        if (editorState.calibrationWord != null) tapCalibrator.runToken(token)
         barContents.clearCorrection()
         // A tapped letter under the one-shot Ctrl is a key combination, not a letter; a swipe
         // is a word and lets Ctrl go.
@@ -639,6 +672,8 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
                 DecodeTrace.log { "  ctrl dropped src=swipe" }
             }
         }
+        // After the stale pause a guess is replaced, not added to: the gesture starts the word again.
+        if (wordState.guessOpen) backspace.dropGuess("gesture")
         // A new gesture starts a new word; a kept bar belongs to the one before it.
         wordState.keptBar = null
         commit.noteTouch(token)
@@ -646,7 +681,9 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         // (shift-aware) and never feed the composer, so there is no pending
         // word, no suggestions, no autocorrect, and no learning; swipes are
         // ignored outright. For out-of-dictionary text the engine mangles.
-        if (config.peckMode) {
+        // A raw field types this way too: a word in hand is rewritten, and a field that reads
+        // key events cannot take a rewrite back.
+        if (config.peckMode || editorState.raw) {
             if (token is TapToken) {
                 val ch = shift.apply(boardAlphabet.charOf(token.code))
                 commitTracked(ch.toString())
@@ -682,6 +719,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
                 // the word inside this call, so an earlier clear would be undone by the
                 // reload and the token's decode would stay suppressed.
                 wordState.seededWithoutTokens = false
+                tapCalibrator.noteTap(token)
                 comp?.onToken(token)
             }
             is SwipeToken -> {
@@ -782,8 +820,10 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             return
         }
         if (comp.hasSwipeToken()) {
+            wordState.guessOpen = false
             if (tentative != null) {
                 wordState.swipeDecodeEmpty = false
+                wordState.literalGuess = null
                 replaceTentative(displayWord(tentative.word))
                 autospace.armForSwipedWord()
             } else {
@@ -796,6 +836,16 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
                 autospace.cancel()
                 // A joined `'` waits for its `s`: the word is read once it comes.
                 val waits = waitsForApostropheS(config.apostropheStrokes, comp.endsOnTappedApostrophe)
+                // With no candidate at all the keys touched go in as the word: a delimiter keeps
+                // and learns them. Otherwise the text on screen is stale, an older guess too.
+                val guess = comp.guessLiteral()
+                if (writesGuess(candidates.size, guess, engine.hasActivePointers(), waits)) {
+                    replaceTentative(displayWord(guess))
+                    wordState.literalGuess = guess
+                    DecodeTrace.log { "  literal guess word=$guess tokens=${comp.tokenCount}" }
+                } else {
+                    wordState.literalGuess = null
+                }
                 if (!engine.hasActivePointers() && !waits) autospace.scheduleStaleTimeout()
             }
         }
@@ -820,12 +870,16 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
                     notice?.let { commands.showSpacebarNotice(it) }
                 }
                 KeyType.SPACE -> {
+                    if (editorState.calibrationWord != null) tapCalibrator.runWordEnd()
                     onSpace()
                     if (lettersAfterSpace(config.lettersAfterSpace, keyboardView?.shownBoard)) {
                         keyboardView?.setKeyboardLayout(views.alphaLayout())
                     }
                 }
-                KeyType.BACKSPACE -> backspace.onKey(tap = true)
+                KeyType.BACKSPACE -> {
+                    calibrationDelete()
+                    backspace.onKey(tap = true)
+                }
                 KeyType.ENTER -> onEnter()
                 KeyType.SHIFT -> {
                     autospace.stopRetractClockAtShift()
@@ -847,6 +901,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         override fun onGeometryChanged(geometry: KeyboardGeometry) {
             currentGeometry = geometry
             residents.setGeometry(geometry)
+            tapCalibrator.apply("board")
         }
 
         override fun onCursorMove(direction: Int, byWord: Boolean) {
@@ -872,16 +927,25 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         }
 
         override fun onDeleteChar(tap: Boolean) {
+            calibrationDelete()
             if (emojiSearch.active) emojiSearch.delete() else backspace.onKey(tap)
         }
 
-        // The slide selects the field's text to show what it will delete: not while searching.
-        override fun onStageDelete(units: Int, granularity: DeleteSpan.Granularity) {
-            if (!emojiSearch.active) backspace.stage(units, granularity)
-        }
+        // The slide selects the field's text to show what it will delete: not while searching,
+        // where its steps are only counted.
+        override fun onStageDelete(forward: Boolean, unit: DeleteSpan.Granularity): DeleteSpan.Granularity? =
+            backspace.step(forward, unit, shown = !emojiSearch.active)
+
+        override fun onStageDeleteCleared() = backspace.clearStaged()
 
         override fun onCommitStagedDelete() {
-            if (emojiSearch.active) emojiSearch.delete() else backspace.commitStaged()
+            calibrationDelete()
+            if (!emojiSearch.active) {
+                backspace.commitStaged()
+                return
+            }
+            if (backspace.stagedDepth > 0) emojiSearch.delete()
+            backspace.clearStaged()
         }
 
         override fun onEdgeSwipe(output: String) {
@@ -1021,6 +1085,8 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
 
         override fun onKeyPressFeedback(key: Key) {
             keyDownAt[key.id] = SystemClock.uptimeMillis()
+            lastKeyDown = keyDownAt[key.id] ?: 0L
+            lastKeyLabel = if (key.type == KeyType.CHAR) key.output else key.type.name.lowercase()
             // Any key but the spacebar ends a run of space taps.
             if (key.type != KeyType.SPACE) spaceRun.end()
             autospace.cancelAtKeyDown()
@@ -1094,6 +1160,16 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             barContents.onRecentPicked(back, word)
         }
 
+        // Where and when the lift fell, against the last key down: a letter aimed at the top row
+        // can land on the bar, and only this line tells it from a pick meant.
+        override fun onBarLift(lift: BarLift) {
+            val since = lastKeyDown.takeIf { it > 0L }?.let { lift.downTime - it }
+            val inHand = wordState.tentativeLength > 0 || composer?.hasPendingWord == true
+            DecodeTrace.log {
+                BarLift.line(lift, currentGeometry?.keyWidthPx ?: 0f, since, lastKeyLabel, inHand)
+            }
+        }
+
         override fun onChipRetype(back: Int) {
             DecodeTrace.log { "  bar chip retype back=$back" }
             views.vibrateForKeyPress()
@@ -1136,6 +1212,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
      * `hello. `. It stays the keyboard's, so a second mark takes it on again (`hello?! `).
      */
     private fun spaceAfterMark(mark: String, owned: Boolean) {
+        if (editorState.raw) return
         if (!spaceFollowsMark(config.spaceAfterMark, owned, mark, ich.textAfterCursor(2), config.noSpaceBefore)) return
         commitTracked(" ")
         // commitTracked clears the flags, so they are set after it.
@@ -1159,7 +1236,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
      * reloadWordUnderCursor does: the decode keeps composing and the user's accent stays on screen.
      */
     private fun composeAccentedLetter(text: String): Boolean {
-        if (config.peckMode || editorState.privateMode) return false
+        if (config.peckMode || editorState.privateMode || editorState.raw) return false
         val comp = composer ?: return false
         val g = currentGeometry ?: return false
         val taps = accentTaps(text, g, SystemClock.uptimeMillis()) ?: return false
@@ -1180,6 +1257,10 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
 
     /** When each key last went down, by id: a tapped apostrophe takes its place in the word by its touch. */
     private val keyDownAt = HashMap<String, Long>()
+
+    // The last key down on the keyboard, for the bar's lift line.
+    private var lastKeyDown = 0L
+    private var lastKeyLabel: String? = null
 
     /** The resident lexicons by language, as the apostrophe rules ask them. */
     private fun residentLexicons(): List<Pair<String, WordPredictor>> =
@@ -1220,7 +1301,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
      * until the next letter (`peter` `'` `s`), so the stale timeout waits for it. Off, it ends the word.
      */
     private fun joinApostrophe(text: String, key: Key): Boolean {
-        if (text != "'" || config.peckMode || editorState.privateMode) return false
+        if (text != "'" || config.peckMode || editorState.privateMode || editorState.raw) return false
         val comp = composer ?: return false
         val g = currentGeometry ?: return false
         if (g.alphabet.apostrophe < 0) return false
@@ -1297,6 +1378,13 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
 
     private fun onSpace() {
         if (commands.consumeCtrl("space")) return
+        // A raw field gets the space key, nothing read back: tidy spaces and the full stop need
+        // the text before the cursor, which such a field may not give.
+        if (editorState.raw) {
+            commitTracked(" ")
+            updateAutoShift()
+            return
+        }
         // The space a mark moved past it takes one tap, tidy spaces or not: `hello.`, a tap,
         // gives `hello. `, as it did before the space moved. The tap makes it the user's.
         if (autospace.afterMark && composer?.hasPendingWord != true && ich.textBeforeCursor(1)?.lastOrNull() == ' ') {
@@ -1365,6 +1453,10 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
      * is the keyboard's own, like an autospace, so punctuation can still take it back.
      */
     private fun onDoubleSpace() {
+        if (editorState.raw) {
+            onSpace()
+            return
+        }
         val before = ich.textBeforeCursor(2) ?: ""
         // A full stop takes two spaces the user tapped: the keyboard's own space is not the first.
         if (autospace.inserted || !doubleSpaceEndsSentence(before)) {
@@ -1391,6 +1483,8 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
      * `keyboard` because that is a word, and an invented compound does not.
      */
     private fun onSpacelessSpace() {
+        // No word is in hand in a raw field and no space of the keyboard's to take back.
+        if (editorState.raw) return
         autospace.cancel()
         autospace.eatSpaceless()
         commit.finalizePendingWord()
@@ -1398,6 +1492,13 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
     }
 
     private fun onPunctuation(text: String, key: Key) {
+        // A comma or period key set to the picker: its output is the picker's own cell, one
+        // character, so it goes before Ctrl could take it.
+        if (text == LayoutMutations.EMOJI_ALTERNATE) {
+            DecodeTrace.log { "  emoji picker src=key key=${key.id}" }
+            views.openEmojiPicker()
+            return
+        }
         if (text.length == 1 && commands.consumeCtrl(text.lowercase())) return
         autospace.cancel()
         // Reserved action outputs never reach the editor as text.
@@ -1539,6 +1640,16 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         wordState.tentativeWord = word
     }
 
+    /**
+     * True in a raw field, traced: [action] reads the field's text and rewrites it, and a field
+     * that reads key events gives no text and takes no rewrite.
+     */
+    internal fun refusedRaw(action: String): Boolean {
+        if (!editorState.raw) return false
+        DecodeTrace.log { "  $action refused raw" }
+        return true
+    }
+
     internal fun commitTracked(text: String) {
         // Text over a selection replaces it, which expectAfter does not count.
         if (selectionLength() > 0) forgetCommitMarks()
@@ -1552,6 +1663,29 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         gestureUndo.forgetCommitted()
     }
 
+    /** The language a lone `i` asks: every shown or written word reads this one source. */
+    internal fun pronounLanguage(): String {
+        val follow = config.languageMode == LanguageMode.FOLLOW
+        return pronounLanguage(
+            config.languageMode, config.language, followCue.shown, learner.lastLearnedWordLang,
+            learner.lastPronounAnchorLang, iShared = follow && residentsHoldLoneI(),
+        )
+    }
+
+    /** Whether a resident list besides English holds lowercase `i` as a word of its own. */
+    private fun residentsHoldLoneI(): Boolean =
+        residentLanguages().any { lang -> lang != "en" && predictorFor(lang)?.let(::holdsLoneI) == true }
+
+    /** Records [word]'s filing as the lone `i`'s anchor unless it is a short word two lists hold. */
+    internal fun notePronounAnchor(word: String, filed: String) {
+        val holders = residents.heldBy(word, config.language, listsOnly = true).size
+        if (anchorsPronoun(word, holders)) {
+            learner.lastPronounAnchorLang = filed
+        } else {
+            DecodeTrace.log { "  pronoun anchor skip word=$word holders=$holders kept=${learner.lastPronounAnchorLang}" }
+        }
+    }
+
     /**
      * A decoded word as it should appear: the captured shift state applied,
      * then any language-mandated capitalization on top (idempotent, so a word
@@ -1563,7 +1697,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             ShiftState.State.SHIFT -> word.replaceFirstChar { it.uppercaseChar() }
             ShiftState.State.CAPS_LOCK -> word.uppercase()
         }
-        return AutoCapitalization.forWord(shifted, config.language, languageOf(word), config.capitalizeI)
+        return AutoCapitalization.forWord(shifted, pronounLanguage(), languageOf(word), config.capitalizeI)
     }
 
     internal fun updateAutoShift() {

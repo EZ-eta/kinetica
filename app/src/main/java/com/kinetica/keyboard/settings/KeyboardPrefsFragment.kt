@@ -129,6 +129,8 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         refreshBackdropRow(night = true)
         // The user comes back from the system's keyboard list here.
         refreshDictationStatus()
+        // Back from a calibration run, or the keyboard stopped a fit while away.
+        refreshCalibrationRow()
         // Not in onCreatePreferences: a screen returned to from the back stack skips it.
         refreshHomeSummaries()
         refreshChangedRows()
@@ -465,11 +467,13 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
      * selected list entry resolve themselves, a row added to the XML is searchable with no second
      * list to update, and there is no stored index to go stale.
      *
-     * Only meaningful on the top-level fragment, where the whole tree is inflated.
+     * Every fragment inflates the whole tree and shows one screen of it, so the walk starts at the
+     * tree's root and a subscreen searches everything the home screen does.
      */
     fun searchEntries(): List<SettingsIndex.Entry> {
         val out = ArrayList<SettingsIndex.Entry>()
-        val root = preferenceScreen ?: return out
+        var root: PreferenceGroup = preferenceScreen ?: return out
+        while (true) root = root.parent ?: break
         collectEntries(root, null, getString(R.string.settings_title), out)
         return out
     }
@@ -901,6 +905,28 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
     }
 
     /** Names the voice keyboard the voice key opens, read from the phone each time. */
+    /** Each orientation's calibration in the row's summary: none, applied, no gain or stopped, with its numbers. */
+    private fun refreshCalibrationRow() {
+        val pref = findPreference<Preference>(Prefs.TAP_CALIBRATION_SCREEN) ?: return
+        val ctx = context ?: return
+        val store = TapCalibrationStore(ctx)
+        val records = listOf(false, true).map { it to store.load(it) }
+        if (records.all { it.second == null }) {
+            pref.setSummary(R.string.pref_tap_calibration_screen_summary)
+            return
+        }
+        pref.summary = records.joinToString("\n") { (landscape, record) ->
+            val orientation = getString(if (landscape) R.string.tap_calibration_landscape else R.string.tap_calibration_portrait)
+            if (record == null) return@joinToString getString(R.string.tap_calibration_row_none, orientation)
+            val line = when (record.state) {
+                CalibrationRecord.State.APPLIED -> R.string.tap_calibration_row_applied
+                CalibrationRecord.State.NO_GAIN -> R.string.tap_calibration_row_no_gain
+                CalibrationRecord.State.STOPPED -> R.string.tap_calibration_row_stopped
+            }
+            getString(line, orientation, record.run.fitHits, record.run.taps, record.run.rawHits)
+        }
+    }
+
     private fun refreshDictationStatus() {
         val pref = findPreference<Preference>(DICTATION_STATUS_KEY) ?: return
         val ctx = context ?: return

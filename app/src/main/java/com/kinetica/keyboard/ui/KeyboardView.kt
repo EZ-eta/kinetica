@@ -105,14 +105,17 @@ class KeyboardView @JvmOverloads constructor(
         fun onDeleteChar(tap: Boolean)
 
         /**
-         * Backspace slide staged [units] units for deletion (0 = retracted to
-         * nothing), each a character, a word or a piece of one as [granularity] says.
-         * Nothing is deleted yet; the service computes the span and feeds the preview
-         * back via [setDeletePreview].
+         * Backspace slide staged one step ([forward]) or returned one, in [unit]: a character, a
+         * word or a piece of one. Nothing is deleted yet; the service keeps the steps, computes
+         * the span and feeds the preview back via [setDeletePreview]. Answers the unit the step
+         * covered, null when nothing was staged.
          */
-        fun onStageDelete(units: Int, granularity: DeleteSpan.Granularity)
+        fun onStageDelete(forward: Boolean, unit: DeleteSpan.Granularity): DeleteSpan.Granularity?
 
-        /** Backspace slide lifted with a staged span: commit its deletion. */
+        /** Backspace slide cancelled: drop what is staged, deleting nothing. */
+        fun onStageDeleteCleared()
+
+        /** Backspace slide lifted after staging: commit what is still staged. */
         fun onCommitStagedDelete()
 
         /** Edge-swipe shortcut output; "emoji" is a reserved value. */
@@ -227,6 +230,22 @@ class KeyboardView @JvmOverloads constructor(
             updateBorderWidth()
             if (width > 0 && height > 0) renderStaticLayer()
             invalidate()
+        }
+
+    /** A fresh trail's width, dp; it tapers with age (TrailLook). */
+    var trailWidthDp = TrailLook.WIDTH_DEFAULT
+        set(value) {
+            if (field == value) return
+            field = value
+            trailRenderer.fullWidthPx = value * density
+        }
+
+    /** The trail's opacity, percent, laid once over the whole trail. */
+    var trailAlphaPct = TrailLook.ALPHA_DEFAULT
+        set(value) {
+            if (field == value) return
+            field = value
+            trailRenderer.layerAlpha = TrailLook.layerAlpha(value)
         }
 
     /** Saturation and value of the trail, from a typed colour or the presets'. */
@@ -472,6 +491,9 @@ class KeyboardView @JvmOverloads constructor(
     var enterActionCell = false
 
     private var layout: KeyboardLayout? = null
+
+    /** The board as set; [layout] is what is drawn, the numpad and editing page twinned under a landscape split. */
+    private var sourceLayout: KeyboardLayout? = null
     private val keyRects = ArrayList<RectF>()
     private val keyInsets = ArrayList<RectF>()
     private var uppercase = false
@@ -517,10 +539,11 @@ class KeyboardView @JvmOverloads constructor(
         density,
         Handler(Looper.getMainLooper()),
         onDeleteChar = { tap -> listener?.onDeleteChar(tap) },
-        onStageUnits = { units, granularity ->
-            if (units > 0) spendShift()
-            listener?.onStageDelete(units, granularity)
+        onStageStep = { forward, unit ->
+            spendShift()
+            listener?.onStageDelete(forward, unit)
         },
+        onStageCleared = { listener?.onStageDeleteCleared() },
         onCommitStaged = { listener?.onCommitStagedDelete() },
     )
     private var spacePointer = -1
@@ -611,6 +634,12 @@ class KeyboardView @JvmOverloads constructor(
     private val digitDuringSwipe = BooleanArray(MAX_POINTERS)
     // The digit a touch began on before it was handed to the engine, or -1.
     private val handoverFrom = IntArray(MAX_POINTERS) { -1 }
+    // Whether the down took the nearest letter (no key under it), so a held letter given back to
+    // the engine takes the same one.
+    private val snapByPointer = BooleanArray(MAX_POINTERS)
+    // A held letter whose menu gave way to the other thumb (TouchRules.holdYieldsToTap): typed
+    // at its lift, never dropped as a resting finger.
+    private val holdTurnedTap = BooleanArray(MAX_POINTERS)
 
     // ------------------------------------------------------------ key popups
     //
@@ -658,6 +687,8 @@ class KeyboardView @JvmOverloads constructor(
     // Another thumb was drawing a swipe at some point of the pending hold. Read when the timer
     // fires, by which time that thumb has usually lifted.
     private var holdBesideSwipe = false
+    // The open menu is a letter's, opened from a thumb the engine was tracking.
+    private var holdMenuFromLetter = false
     private var popupWindow: PopupWindow? = null
     private var popupStrip: PopupStripView? = null
 
@@ -871,6 +902,7 @@ class KeyboardView @JvmOverloads constructor(
     fun setKeyboardLayout(l: KeyboardLayout) {
         cancelActivePointers()
         val before = layout?.name
+        sourceLayout = l
         layout = l
         if (width > 0 && height > 0) {
             rebuild()
@@ -965,16 +997,19 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     private fun rebuild() {
-        val l = layout ?: return
+        val src = sourceLayout ?: return
         keyRects.clear()
         keyInsets.clear()
         val w = width.toFloat()
         val h = height.toFloat()
         val sidePad = maxOf(LayoutTransforms.sidePadPx(sidePadDp, density, w), cutoutPadPx)
-        val mode = LayoutTransforms.modeFor(layoutMode, l.name)
+        val mode = LayoutTransforms.modeFor(layoutMode, src.name)
         val arrangement = landscapeArrangement
             ?.takeIf { it != LandscapeArrangement.STRETCH && mode == LayoutMode.FULL }
-        val letter = l.keys.firstOrNull { it.isLetter }
+        val twinned = LayoutTransforms.twinsPad(src.name, mode, arrangement)
+        val l = if (twinned) LayoutTransforms.twinPad(src) else src
+        layout = l
+        val letter = LayoutTransforms.blockReference(l, twinned)
         val minKeyPx = LayoutTransforms.LANDSCAPE_MIN_KEY_DP * density
         val blockPx = when {
             arrangement == null || letter == null -> 0f
@@ -985,7 +1020,7 @@ class KeyboardView @JvmOverloads constructor(
         }
         for (k in l.keys) {
             val rect = if (arrangement != null && blockPx > 0f) {
-                LayoutTransforms.applyLandscape(k, w, h, sidePad, arrangement, blockPx)
+                LayoutTransforms.applyLandscape(k, w, h, sidePad, arrangement, blockPx, bridge = !twinned)
             } else {
                 LayoutTransforms.apply(mode, k, w, h, sidePad)
             }
@@ -1408,6 +1443,11 @@ class KeyboardView @JvmOverloads constructor(
         val key = if (keyIdx != -1) l.keys[keyIdx] else null
         overlappedByPointer[pid] = false
         handoverFrom[pid] = -1
+        snapByPointer[pid] = snap
+        holdTurnedTap[pid] = false
+        // Before this touch is routed: the held letter goes back to the engine first, so its
+        // stream keeps its slot and its down time leads the word.
+        yieldHoldToTap(otherOnLetter = key?.isLetter == true)
         val fromNumberRow = key != null && LayoutMutations.isNumberRowKey(key)
         digitDuringSwipe[pid] = fromNumberRow && engine?.otherSwipeCommitted(pid) == true
 
@@ -1590,6 +1630,39 @@ class KeyboardView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * A held letter's menu, open or armed for the lift, closes when another thumb lands on a letter
+     * before the held one moved: the hold is typed as a tap, from its own down point and time.
+     */
+    private fun yieldHoldToTap(otherOnLetter: Boolean) {
+        val armed = liftMenu.armedPid
+        if (armed != -1) {
+            if (!TouchRules.holdYieldsToTap(routeByPointer[armed] == ROUTE_ENGINE, false, otherOnLetter)) return
+            liftMenu.clear()
+            holdTurnedTap[armed] = true
+            DecodeTrace.log { "  touch hold closed reason=other-thumb key=${keyAtDown(armed)?.output}" }
+            return
+        }
+        val p = popup ?: return
+        val held = popupPointer
+        if (held == -1 || stickyPopup) return
+        if (!TouchRules.holdYieldsToTap(holdMenuFromLetter, p.engaged, otherOnLetter)) return
+        dismissPopup()
+        val back = engine?.onPointerDown(
+            held, downXByPointer[held], downYByPointer[held], downTimeByPointer[held], snapByPointer[held],
+        ) == true
+        routeByPointer[held] = if (back) ROUTE_ENGINE else ROUTE_NONE
+        if (!back) return
+        holdTurnedTap[held] = true
+        engine?.streamIdOf(held)?.let {
+            if (!zenMode && trailsEnabled) {
+                trailRenderer.startStream(it)
+                trailLeadIn.begin(held, downXByPointer[held], downYByPointer[held], downTimeByPointer[held])
+            }
+        }
+        DecodeTrace.log { "  touch hold closed reason=other-thumb key=${keyAtDown(held)?.output}" }
+    }
+
     private fun scheduleHold(pid: Int, keyIdx: Int) {
         pendingHoldPid = pid
         pendingHoldKeyIdx = keyIdx
@@ -1730,6 +1803,7 @@ class KeyboardView @JvmOverloads constructor(
                     engine?.cancelPointer(pid)
                 }
                 routeByPointer[pid] = ROUTE_ALT_POPUP
+                holdMenuFromLetter = route == ROUTE_ENGINE
                 popupPointer = pid
                 val base = if (uppercase && key.isLetter) key.label.uppercase() else key.label
                 val alts = if (uppercase && key.isLetter) {
@@ -1913,6 +1987,7 @@ class KeyboardView @JvmOverloads constructor(
         cancelEditHold()
         popupWindow?.dismiss()
         popupWindow = null
+        holdMenuFromLetter = false
         if (popup != null) {
             popup = null
             popupPointer = -1
@@ -2129,7 +2204,7 @@ class KeyboardView @JvmOverloads constructor(
                     // A designated edge swipe wins over gesture decoding.
                     engine?.cancelPointer(pid)
                     listener?.onEdgeSwipe(shortcut)
-                } else if (TouchRules.isRestingFinger(
+                } else if (!holdTurnedTap[pid] && TouchRules.isRestingFinger(
                         stationary = engine?.isSwipeCommitted(pid) == false,
                         heldMs = t - downTimeByPointer[pid],
                         overlapped = overlappedByPointer[pid],
@@ -2152,7 +2227,10 @@ class KeyboardView @JvmOverloads constructor(
                     spaceController.consume()
                     listener?.onEdgeSwipe(shortcut)
                 } else when (spaceController.onUp(t)) {
-                    SpacebarCursorController.Lift.SPACE -> dispatchTap(pid, t)
+                    SpacebarCursorController.Lift.SPACE -> {
+                        traceSpaceTap(pid)
+                        dispatchTap(pid, t)
+                    }
                     SpacebarCursorController.Lift.SPACELESS -> listener?.onSpacelessSpace()
                     SpacebarCursorController.Lift.DOUBLE -> listener?.onDoubleSpace()
                     SpacebarCursorController.Lift.SLIDE -> Unit
@@ -2234,6 +2312,7 @@ class KeyboardView @JvmOverloads constructor(
         routeByPointer[pid] = ROUTE_NONE
         chordTriggerByPointer[pid] = null
         downKeyByPointer[pid] = -1
+        holdTurnedTap[pid] = false
     }
 
     /**
@@ -2304,6 +2383,14 @@ class KeyboardView @JvmOverloads constructor(
         return if (keyIdx in l.keys.indices) l.keys[keyIdx] else null
     }
 
+    // A letter meant and the spacebar hit is decided here, before any decode: the trace keeps
+    // where the tap landed so a capture can show it.
+    private fun traceSpaceTap(pid: Int) {
+        if (!DecodeTrace.enabled) return
+        val r = keyRects.getOrNull(downKeyByPointer[pid]) ?: return
+        engine?.traceSpaceTap(downXByPointer[pid], downYByPointer[pid], r.left, r.top, r.right, r.bottom)
+    }
+
     private fun dispatchTap(pid: Int, @Suppress("UNUSED_PARAMETER") upTime: Long) {
         // Long presses are consumed by the hold timer before the lift, so
         // everything arriving here is a plain tap.
@@ -2337,6 +2424,7 @@ class KeyboardView @JvmOverloads constructor(
         java.util.Arrays.fill(routeByPointer, ROUTE_NONE)
         java.util.Arrays.fill(chordTriggerByPointer, null)
         java.util.Arrays.fill(downKeyByPointer, -1)
+        java.util.Arrays.fill(holdTurnedTap, false)
         pressedKeys.clear()
         trailRenderer.clear()
         for (pid in 0 until MAX_POINTERS) trailLeadIn.drop(pid)

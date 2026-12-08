@@ -62,26 +62,35 @@ internal fun languageOnInputStart(
 }
 
 /**
- * The Kinetica language code an Android subtype locale names, or null.
+ * The Kinetica language code an Android subtype locale names (`pt_PT`, `nb_NO`, `en`), or null.
  *
  * Norwegian needs folding: `method.xml` declares `nb_NO`, the correct Bokmal locale, while
  * the asset and [Prefs.ALL_LANGUAGES] use `no`. Unfolded, Norwegian falls out of the sync and
- * Android's picker stores a code with no dictionary behind it.
+ * Android's picker stores a code with no dictionary behind it. Portugal is the one region with
+ * its own list: `pt_PT` is `pt_pt`, every other Portuguese is the Brazilian `pt`.
  */
-internal fun kineticaLanguageOf(subtypeLanguage: String?): String? = when (subtypeLanguage) {
-    null -> null
-    "nb", "nn" -> "no"
-    // Android still names Hebrew by its legacy code.
-    "iw" -> "he"
-    else -> subtypeLanguage
+internal fun kineticaLanguageOf(locale: String?): String? {
+    if (locale == null) return null
+    val base = locale.substringBefore('_').substringBefore('-')
+    val region = locale.drop(base.length + 1).substringBefore('_').substringBefore('-')
+    return when {
+        base == "pt" && region.equals("PT", ignoreCase = true) -> "pt_pt"
+        base == "nb" || base == "nn" -> "no"
+        // Android still names Hebrew by its legacy code.
+        base == "iw" -> "he"
+        else -> base
+    }
 }
+
+/** The code the spacebar shows: `PT-PT` for `pt_pt`, so it never reads as the Brazilian `PT`. */
+internal fun spacebarCode(language: String): String = language.replace('_', '-').uppercase()
 
 /**
  * Which of the declared subtypes, by their [locales] in declaration order, belong to the
  * [languages] enabled here: the set Android should offer in its picker.
  */
 internal fun subtypesFor(locales: List<String?>, languages: Collection<String>): List<Int> =
-    locales.indices.filter { kineticaLanguageOf(locales[it]?.substringBefore('_')) in languages }
+    locales.indices.filter { kineticaLanguageOf(locales[it]) in languages }
 
 /**
  * What the active language does to the letter arrangement, and whether the value left in
@@ -100,12 +109,17 @@ internal data class ArrangementChange(val arrangement: String?, val autoApplied:
  * azerty_de.json and falls through. So the write is recorded and leaving French hands it back.
  * An arrangement the user chose is never touched: [autoApplied] marks this keyboard's write,
  * and a stale marker is dropped once the stored value is no longer the one written.
+ *
+ * QWERTY is the default, so a user who picked it reads as one who picked nothing (#70): with
+ * [keep] on nothing is written and the marker goes, so what shows is the user's.
  */
 internal fun arrangementOnLanguageChange(
     stored: String,
     autoApplied: Boolean,
     language: String,
+    keep: Boolean,
 ): ArrangementChange {
+    if (keep) return ArrangementChange(null, false)
     val azerty = LayoutMutations.ARRANGEMENT_AZERTY
     val plain = Prefs.DEFAULT_KEY_ARRANGEMENT
     if (language == "fr") {

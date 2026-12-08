@@ -28,6 +28,24 @@ https://github.com/user-attachments/assets/7bfdabe4-c265-4b40-8db1-c9eb0d9b14d7
 
 <img width="3978" height="1630" alt="Themes" src="https://github.com/user-attachments/assets/2f3935ab-51e2-45b7-befe-e52cf2b9b96a" />
 
+## New in 3.3
+
+- Tap calibration: tap a few given words, and each key is read where your thumbs land on it.
+- German, Dutch, Norwegian, Polish and Italian hold up to 100 000 rarer words each.
+- European Portuguese.
+- A swipe that matches no word writes the keys it crossed; a space keeps it.
+- Short tapped slips one key off, `jt` or `kr`, give the word meant.
+- Key combinations in every binding: Ctrl, Alt and Shift, each optional, and a key.
+- Apps that take keys only, such as terminals, get keys.
+- Word dropdowns on the bar (Typing, off): tap one of your last three words for the words it beat,
+  retype it, block or unlearn it, or change its case.
+- Split landscape and unfolded phones: the symbol pages split like the letters; the number pad and
+  the editing page show whole on each side.
+- Optional: QWERTY kept for French, trail width and opacity, the emoji picker on the comma or the
+  period, retype again for the word before.
+
+The full list is in the [3.3 release notes](https://github.com/EZ-eta/kinetica/releases/tag/v3.3.0).
+
 ## New in 3.2
 
 - Autofill suggestions: a password manager's pills in the bar's place, Android 11 and later.
@@ -106,6 +124,11 @@ channel can install and update over the other.
   trie search, frequency and word-pair context.
 - One stray tap inside a word is read as no letter when nothing else fits. A touch between keys or
   in the split gap types the nearest letter.
+- Tap calibration (Typing): tap a set of given words twice, and each key is read where your thumbs
+  land on it, portrait and landscape apart. It is used only when it read more taps right than your
+  taps alone, and it stops if it starts losing taps on your typing. Swipes are read as drawn.
+- *Tap tolerance* (Typing, off): a word typed with taps only also reads the key straight above or
+  below each tap.
 - A thumb left resting on the keys, a third finger while both thumbs draw, and a number-row digit
   brushed mid-swipe type nothing. A held letter opens no menu while the other thumb swipes beside it.
 - Practise two thumbs (Help and about): five words drawn over the keyboard, thumb by thumb, typed in
@@ -123,6 +146,9 @@ channel can install and update over the other.
   corrections stay on the left of the bar and the next words fill the rest (Typing, on).
 - Recent words: the last two words stay on the bar, each with the words it beat; tap one to swap it
   in (off by default). They have their own text size and a swipe direction to choose.
+- *Word dropdowns on the bar* (Typing, off): your last three words as chips, in place of recent
+  words. Tap one for a list of the words it beat; swipe right on a word in the list to block it,
+  unlearn it or change its case; Retype under the list writes it again.
 - *Bold the word space writes* (Suggestion bar, off): only the word a space would write is bold, and
   the letters you tapped come second.
 - *Mark new and personal words* (Suggestion bar, off): `+` learned when you write it, `?` unknown,
@@ -130,6 +156,10 @@ channel can install and update over the other.
 - *Cut long words in the middle* (Suggestion bar, off): `organi…zione` keeps the start and the end,
   where many words start alike.
 - A tapped word with one stray or one missing letter is offered on the bar, never changed for you.
+  A short slip one key off, `jt` or `kr`, gives the word meant, `it` or `or`, when it fits far
+  better; a slip kept as typed is not learned.
+- A swipe that matches no word writes the keys it crossed, both thumbs in time order. A space keeps
+  and learns it, backspace takes it back.
 - Tap completions mid-word (`t-h` offers "the", "they"); the letters you typed are always the last
   zone (second with *Bold the word space writes*), so a word the dictionary lacks goes in with one
   tap.
@@ -138,7 +168,8 @@ channel can install and update over the other.
 - In a web address or email field, or beside a completion the app has selected, a word goes in
   as typed.
 - A retype button (off by default) takes the word back, and the bar then offers what else the
-  gesture could have been.
+  gesture could have been. *Retype again deletes the word before* (Typing > Learning, off): each
+  retype right after another takes one more word back.
 - Autofill suggestions (Suggestion bar, on): a password manager's pills in the bar's place, password
   fields too, Android 11 and later. The password manager fills them; the keyboard never sees what
   they hold.
@@ -159,14 +190,15 @@ channel can install and update over the other.
 - Slide left from backspace to mark words for deletion; slide back to keep them, lift to delete.
   The distance per word can be set, and word slides, backspace's and the spacebar's, can stop at
   punctuation, so a link goes a piece at a time (Shortcuts and gestures > Swipes and slides). A
-  contraction is one step, and a word step stops at each line break.
+  contraction is one step, and a word step stops at each line break. With shift held, the step
+  changes in the middle of a slide, and sliding back returns letters after words.
 - A tap on backspace can take back the last tap or swipe of the word in progress, or of the word
   just written with its automatic space (Typing, off).
 - Swipe shift up for `ABC`, right for `Abc`, down for `abc`, or hold it for the menu: on the word at
   the cursor or on selected text. The swipes are edge swipes like any other, so they can be changed.
   A double tap on shift locks caps, at a sentence start too. *Shift tap changes a word's case*
-  (Keys, off): with the cursor in a word or text selected, a tap cycles lowercase, Title case,
-  UPPERCASE.
+  (Keys, off): with the cursor in a word, right before one, or text selected, a tap cycles
+  lowercase, Title case, UPPERCASE.
 - Enter searches, sends or goes where the app asks for it, and its label says which; hold it for a
   new line (Typing, on). In a chat box, *Hold enter to send* swaps the two (Typing, off).
 - Keys that fit the field: `@` on the comma in an email field, `/` in a web address, `.com`, `.net`
@@ -192,7 +224,10 @@ channel can install and update over the other.
   space writes it after itself, `hello. World`; a space tap right after it is taken. Tapped text
   such as `e.g.` or `3.14` stays as typed.
 - *Capitalize English I* (Typing, on): `i`, `i'm` and `i'd` as `I`, `I'm` and `I'd`, apart from
-  *Capitalize sentences*. Off, they stay as typed.
+  *Capitalize sentences*. Off, they stay as typed. Under Follow it asks the language you type, so a
+  Polish or Italian `i` stays lowercase.
+- A field that takes keys only, as in terminal apps: digits, space, enter, tab and backspace go in
+  as keys, letters as typed, and swipes write nothing.
 
 ### Shortcuts
 
@@ -209,7 +244,8 @@ channel can install and update over the other.
 - A chord, an edge swipe or an expansion can type text, run an action (paste, copy, undo and redo,
   Tab, the arrows, Home, End, Esc, forward delete, the date, the time, the date and time, clean
   links, copy or cut the line, clipboard history, emoji search, voice input, the editing page) or
-  press Ctrl and a key (Ctrl+A, Ctrl+Del).
+  press a key combination: Ctrl, Alt and Shift, each optional, and a key (Ctrl+C, Alt+Tab,
+  Shift+Tab, Ctrl+Del).
 - Date and time formats (Suggestion bar > *Date and time formats*): the phone's, ISO `2025-12-31`,
   `2025 12 31`, `31.12.2025`, `20251231-093000` and more, or your own pattern (`DD/MM/YYYY`) with a
   live preview.
@@ -238,7 +274,8 @@ channel can install and update over the other.
   a board without the half-key indent.
 - Layout modes: full width, right, left, split, one-handed on either side. Landscape has its own
   height and can be split to the edges, centred or full width. An unfolded phone or a tablet held
-  upright uses the landscape arrangement (Size and layout, on).
+  upright uses the landscape arrangement (Size and layout, on). Split, the symbol pages split too,
+  and the number pad and the editing page show whole on each side.
 - Landscape keeps its own margins, middle row width, handle, bar height and text sizes, in its own
   group of Size and layout.
 - Height by dragging the handle above the bar, side and bottom margins, a live size preview.
@@ -247,7 +284,8 @@ channel can install and update over the other.
   for `don't` or `marco's`; after `nell` or `dell` the swipe goes on as the next word. An apostrophe
   tapped while the other thumb draws joins that word.
 - Two symbol pages and a number pad with `+ ±`, `* /`, `= ≠ ≈`, `. :` and the currency signs on long
-  presses; a configurable comma and period key.
+  presses; a comma and a period key that can each be a character, text, an action or the emoji
+  picker, the mark kept on a hold.
 - The symbol pages can be rewritten as text, a line per row, and every symbol key can have its own
   long-press list (Keys > Symbol pages).
 - Emoji: 1 906 of them, Unicode 16 with sequences and flags. Search in 15 languages from the pane's
@@ -265,17 +303,19 @@ channel can install and update over the other.
   own opacity and the keys' (Theme and look).
 - A swipe shows as a trail from where the finger lands, as the keys it crosses lighting up, or
   both, and a tap as a dot; in one colour, a colour you type, the theme's colour, or rainbow. The
-  trail can stay until the word ends (Theme and look, off).
+  trail can stay until the word ends (Theme and look, off), and has its own width and opacity.
 - Day and night looks (Theme and look, off): a second look, with its own theme, colours, image,
   trail and borders, shows while the phone is in dark theme. Switching it on starts it as a copy
   of the day look.
 
 ### Languages
 
-- English, Italian, Spanish, Polish, Czech, Dutch, German, French, Norwegian, Romanian and
-  Brazilian Portuguese;
+- English, Italian, Spanish, Polish, Czech, Dutch, German, French, Norwegian, Romanian,
+  Brazilian Portuguese and European Portuguese;
   Russian, Ukrainian, Hebrew and Arabic are experimental, each with its own board. 46k to 50k words
-  per language with real corpus frequencies, and up to 100k word pairs.
+  per language with real corpus frequencies, and up to 100k word pairs. German, Dutch, Norwegian,
+  Polish and Italian also hold up to 100k rarer words, long compounds among them: they start on the
+  bar's second page, or the first with Suggestion bar > *Rare words on the first page*.
 - Switch with a chord without leaving the field; the active language shows on the spacebar.
 - Accented words are drawn on their base keys and come out with their accents. A spelling with the
   accents left off is offered only where written text uses it: `pojsc` corrects to `pójść`, while
@@ -286,6 +326,8 @@ channel can install and update over the other.
   the active language and the next enabled one in one list; or follow the language I type, up to
   three as equals, the one you are typing weighs most and shows on the spacebar (experimental).
 - British spelling for English.
+- *Keep this arrangement for every language* (Languages, off): the letter arrangement stays when the
+  language changes, so French keeps QWERTY.
 - A language is data plus registration, so new ones can be contributed:
   [ADDING_A_LANGUAGE.md](ADDING_A_LANGUAGE.md).
 
@@ -301,7 +343,8 @@ channel can install and update over the other.
 - Phrase learning (optional): which word you tend to type after which.
 - Dictionary: learned and blocked words per language, with search, by most used, A to Z, newest
   added or last used. *Capitals only* lists the words kept with a capital; a tick writes them
-  lowercase again. Import of an AOSP word list, merged on the phone.
+  lowercase again. Add a word there with its capitals and a count. Import of an AOSP word list,
+  merged on the phone.
 - *Slides learn in private fields* (Typing > Learning, off): in a field that asks for no learning,
   such as an incognito tab, sliding a held suggestion still changes its weight. Never in a password
   field.
@@ -311,7 +354,8 @@ channel can install and update over the other.
 ### Settings
 
 - Two groups on the home screen, Everyday and More, each row with an icon, a summary and its
-  current value. A search row on top knows several words for each setting.
+  current value. A search row on top knows several words for each setting, and keeps the query:
+  back from a result returns to the results.
 - *Try the keyboard here*: a field on every settings screen, to see a change at once. It learns
   nothing.
 - Changed settings (More): every setting that differs from its default, each with Open and Reset,
@@ -338,7 +382,7 @@ channel can install and update over the other.
   long-press* leaves digits, symbols and the letters of your enabled languages, so Polish keeps `ą`
   on the English keys.
 - **A much bigger dictionary.** Settings > Dictionary > *Import improved dictionary* takes an AOSP
-  `wordlist.combined` and merges it with the bundled list, three to five times the words. Get the
+  `wordlist.combined` and merges it with the bundled list, up to 70 000 new words. Get the
   `main_<code>.combined` file for your language from
   [aosp-dictionaries](https://codeberg.org/Helium314/aosp-dictionaries) under `wordlists/`.
 - **Back to a default.** More > *Changed settings* lists what you moved, with a way back for each.
@@ -472,10 +516,15 @@ MotionEvent
 
 Regenerate a language's dictionary with
 `python3 tools/generate_assets.py --lang <code>` (`--dry-run` to preview); the codes are
-en, it, es, pl, cs, nl, de, fr, no, ro, pt, ru, uk, he and ar.
+en, it, es, pl, cs, nl, de, fr, no, ro, pt, pt_pt, ru, uk, he and ar. `--tail` with the full list as
+`--wordlist-file` writes only the tail list.
 
 - Word frequencies: [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords)
-  (OpenSubtitles 2018), MIT. The 50k list per language; Ukrainian from the full list.
+  (OpenSubtitles 2018), MIT. The 50k list per language; Ukrainian and European Portuguese from the
+  full list, European Portuguese with its old spellings moved to the 1990 ones.
+- Tail lists (`*_tail.txt`, de, nl, no, pl, it): the full list's next rows, up to 100 000, seen 5
+  times or more, words the English list holds left out. Decoded beside the main list, whose lead
+  stays. A German compound Tatoeba never saw takes the capital of its head noun.
 - Word pairs: counted from the [Tatoeba](https://tatoeba.org) sentence corpus of each language,
   [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/), attribution tatoeba.org. The same
   conversational register as the word lists. Tatoeba also decides which accent-less spellings stay
@@ -552,7 +601,7 @@ file, so an unmodified build already complies):
 
 | What | Licence | What you must do |
 |---|---|---|
-| Word frequencies (`*_wordlist.txt`) | MIT (hermitdave/FrequencyWords) | Keep the MIT notice |
+| Word frequencies (`*_wordlist.txt`, `*_tail.txt`) | MIT (hermitdave/FrequencyWords) | Keep the MIT notice |
 | Word pairs (`*_bigrams.txt`) | CC BY 2.0 FR (Tatoeba) | Credit `tatoeba.org` |
 | Emoji set and search words (`emoji/`) | Unicode License v3 (Unicode, CLDR) | Keep the Unicode notice |
 | Action icons (`ic_action_*`) | Apache-2.0 (Material Symbols) | Keep the Apache-2.0 notice |

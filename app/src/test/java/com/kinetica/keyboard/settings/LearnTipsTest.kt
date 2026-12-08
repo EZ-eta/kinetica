@@ -65,6 +65,49 @@ class LearnTipsTest {
         }
     }
 
+    @Test
+    fun theMechanicsSince3HaveTips() {
+        // Each built since 3.0 and invisible until someone says it exists. A tip that names a
+        // setting opens it; the literal guess and emoji search have none.
+        val expected = mapOf(
+            "tip_edit_page" to "pref_edit_page",
+            "tip_clipboard" to "pref_clip_history",
+            "tip_emoji_search" to null,
+            "tip_autofill" to "pref_autofill_pills",
+            "tip_space_after_mark" to "pref_space_after_mark",
+            "tip_guess" to null,
+            "tip_tap_tolerance" to "pref_tap_tolerance",
+            "tip_shift_slide" to "pref_shift_swaps_slides",
+            "tip_spacebar_swipes" to "pref_edge_swipes_screen",
+            "tip_shift_recase" to "pref_shift_tap_recases",
+            "tip_menu_on_lift" to "pref_hold_menu_on_lift",
+            "tip_emoji_key" to "pref_comma_mode",
+            "tip_add_word" to "pref_dictionary_screen",
+            "tip_rare_words" to "pref_bar_rare_first_page",
+        )
+        val tips = tips()
+        for ((tip, key) in expected) {
+            assertTrue("$tip is not on the tips screen", where[tip] == "pref_group_tips")
+            assertTrue("$tip has no row", tip in tips)
+            assertEquals("$tip opens", key, LearnTips.TARGETS[tip]?.key)
+        }
+    }
+
+    @Test
+    fun theTipsAreTranslated() {
+        val it = Paths.get(
+            if (Files.exists(Paths.get("src/main/res/values-it/strings.xml"))) "src/main/res/values-it/strings.xml"
+            else "app/src/main/res/values-it/strings.xml",
+        )
+        assumeTrue("values-it not found", Files.exists(it))
+        val text = Files.newBufferedReader(it).use { r -> r.readText() }
+        for (tip in tips().keys) {
+            for (part in listOf("title", "summary")) {
+                assertTrue("${tip}_$part has no Italian", text.contains("<string name=\"${tip}_$part\""))
+            }
+        }
+    }
+
     private fun strings(): Map<String, String> {
         val direct = Paths.get("src/main/res/values/strings.xml")
         val p: Path = if (Files.exists(direct)) direct else Paths.get("app/src/main/res/values/strings.xml")

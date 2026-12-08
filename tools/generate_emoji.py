@@ -63,7 +63,10 @@ from itertools import combinations
 import urllib.request
 from pathlib import Path
 
-LANGS = ("en", "it", "es", "pl", "cs", "nl", "de", "fr", "no", "ro", "pt", "ru", "he", "ar", "uk")
+LANGS = ("en", "it", "es", "pl", "cs", "nl", "de", "fr", "no", "ro", "pt", "pt_pt", "ru", "he", "ar", "uk")
+# CLDR locales read for a language, each over the one before: CLDR's pt is Brazilian, and
+# pt-PT holds only the words Portugal says differently.
+CLDR_LOCALES = {"pt_pt": ("pt", "pt-PT")}
 
 EMOJI_TEST_URL = "https://www.unicode.org/Public/emoji/16.0/emoji-test.txt"
 EMOJI_TEST_SHA256 = "24f0c534e86cf142e2496953e8f0e46a3e702392911eddcd29c6cced85139697"
@@ -167,17 +170,21 @@ def words(phrases: list[str]) -> list[str]:
 def annotations(lang: str, cache: Path | None) -> dict[str, tuple[list[str], list[str]]]:
     """Emoji, with variation selectors stripped, to its name and its keywords."""
     merged: dict[str, tuple[list[str], list[str]]] = {}
-    for kind, url in CLDR_URLS:
-        local = cache / f"{lang}_{kind}.json" if cache else None
-        if local and local.exists():
-            raw = local.read_bytes()
-        else:
-            raw = fetch(url.format(v=CLDR_VERSION, lang=lang))
-            if local:
-                local.write_bytes(raw)
-        table = json.loads(raw)[kind]["annotations"]
-        for ch, v in table.items():
-            merged[ch.replace("\ufe0f", "")] = (v.get("tts") or [], v.get("default") or [])
+    for locale in CLDR_LOCALES.get(lang, (lang,)):
+        for kind, url in CLDR_URLS:
+            local = cache / f"{locale}_{kind}.json" if cache else None
+            if local and local.exists():
+                raw = local.read_bytes()
+            else:
+                raw = fetch(url.format(v=CLDR_VERSION, lang=locale))
+                if local:
+                    local.write_bytes(raw)
+            table = json.loads(raw)[kind]["annotations"]
+            for ch, v in table.items():
+                key = ch.replace("\ufe0f", "")
+                name, kw = merged.get(key, ([], []))
+                # An overlay entry may carry its name or its words alone.
+                merged[key] = (v.get("tts") or name, v.get("default") or kw)
     return merged
 
 

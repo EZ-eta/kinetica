@@ -42,7 +42,7 @@ class SelectionLedger(
     /** How long any expectation lives. */
     private val lifeMs: Long = LIFE_MS,
 ) {
-    enum class Verdict { OWN, FOREIGN, USER }
+    enum class Verdict { OWN, DRIFT, USER }
 
     private class Entry(val start: Int, val end: Int, val at: Long, val any: Boolean)
 
@@ -81,7 +81,7 @@ class SelectionLedger(
         }
         val recent = lastEditAt != Long.MIN_VALUE && now - lastEditAt <= mismatchWindowMs
         entries.clear()
-        return if (recent) Verdict.FOREIGN else Verdict.USER
+        return if (recent) Verdict.DRIFT else Verdict.USER
     }
 
     fun clear() {

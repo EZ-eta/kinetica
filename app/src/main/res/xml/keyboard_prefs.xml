@@ -30,6 +30,12 @@
                 android:entries="@array/key_arrangement_entries"
                 android:entryValues="@array/key_arrangement_values"
                 android:defaultValue="qwerty" />
+            <SwitchPreferenceCompat
+                android:key="pref_keep_arrangement"
+                android:title="@string/pref_keep_arrangement_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_keep_arrangement_summary"
+                android:defaultValue="false" />
             <MultiSelectListPreference
                 android:key="pref_enabled_languages"
                 android:title="@string/pref_enabled_languages_title"
@@ -219,6 +225,12 @@
                     android:summary="@string/pref_retype_avoids_summary"
                     android:defaultValue="false" />
                 <SwitchPreferenceCompat
+                    android:key="pref_retype_chain"
+                    android:title="@string/pref_retype_chain_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_retype_chain_summary"
+                    android:defaultValue="false" />
+                <SwitchPreferenceCompat
                     android:key="pref_delete_on_block"
                     android:title="@string/pref_delete_on_block_title"
                     app:singleLineTitle="false"
@@ -239,6 +251,27 @@
                 app:min="1"
                 app:showSeekBarValue="true"
                 android:dependency="pref_vibration" />
+            <SwitchPreferenceCompat
+                android:key="pref_tap_tolerance"
+                android:title="@string/pref_tap_tolerance_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_tap_tolerance_summary"
+                android:defaultValue="false" />
+            <Preference
+                android:key="pref_tap_calibration_screen"
+                android:title="@string/pref_tap_calibration_screen_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_tap_calibration_screen_summary">
+                <intent
+                    android:targetPackage="@string/app_pkg"
+                    android:targetClass="com.kinetica.keyboard.settings.TapCalibrationActivity" />
+            </Preference>
+            <SwitchPreferenceCompat
+                android:key="pref_tap_calibration"
+                android:title="@string/pref_tap_calibration_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_tap_calibration_summary"
+                android:defaultValue="false" />
             <SwitchPreferenceCompat
                 android:key="pref_enter_action"
                 android:title="@string/pref_enter_action_title"
@@ -418,6 +451,12 @@
                 android:title="@string/pref_bar_word_marks_title"
                 app:singleLineTitle="false"
                 android:summary="@string/pref_bar_word_marks_summary"
+                android:defaultValue="false" />
+            <SwitchPreferenceCompat
+                android:key="pref_bar_rare_first_page"
+                android:title="@string/pref_bar_rare_first_page_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_bar_rare_first_page_summary"
                 android:defaultValue="false" />
             <!-- app:min and android:max match BarMetrics.RECENT_PCT_MIN and RECENT_PCT_MAX. -->
             <SeekBarPreference
@@ -638,6 +677,24 @@
                     android:key="pref_trail_color_hex"
                     android:title="@string/pref_trail_color_hex_title"
                     app:singleLineTitle="false" />
+                <SeekBarPreference
+                    android:key="pref_trail_width"
+                    android:title="@string/pref_trail_width_title"
+                    app:singleLineTitle="false"
+                    android:defaultValue="10"
+                    android:max="20"
+                    app:min="2"
+                    app:showSeekBarValue="true"
+                    app:updatesContinuously="true" />
+                <SeekBarPreference
+                    android:key="pref_trail_alpha"
+                    android:title="@string/pref_trail_alpha_title"
+                    app:singleLineTitle="false"
+                    android:defaultValue="78"
+                    android:max="100"
+                    app:min="10"
+                    app:showSeekBarValue="true"
+                    app:updatesContinuously="true" />
                 <SwitchPreferenceCompat
                     android:key="pref_key_borders"
                     android:title="@string/pref_key_borders_title"
@@ -730,6 +787,24 @@
                     android:key="pref_trail_color_hex_night"
                     android:title="@string/pref_trail_color_hex_title"
                     app:singleLineTitle="false" />
+                <SeekBarPreference
+                    android:key="pref_trail_width_night"
+                    android:title="@string/pref_trail_width_title"
+                    app:singleLineTitle="false"
+                    android:defaultValue="10"
+                    android:max="20"
+                    app:min="2"
+                    app:showSeekBarValue="true"
+                    app:updatesContinuously="true" />
+                <SeekBarPreference
+                    android:key="pref_trail_alpha_night"
+                    android:title="@string/pref_trail_alpha_title"
+                    app:singleLineTitle="false"
+                    android:defaultValue="78"
+                    android:max="100"
+                    app:min="10"
+                    app:showSeekBarValue="true"
+                    app:updatesContinuously="true" />
                 <SwitchPreferenceCompat
                     android:key="pref_key_borders_night"
                     android:title="@string/pref_key_borders_title"
@@ -1466,6 +1541,50 @@
                     app:singleLineTitle="false"
                     android:summary="@string/tip_peck_summary"
                     android:persistent="false" />
+                <Preference
+                    android:key="tip_edit_page"
+                    android:title="@string/tip_edit_page_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_edit_page_summary"
+                    android:persistent="false" />
+                <Preference
+                    android:key="tip_clipboard"
+                    android:title="@string/tip_clipboard_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_clipboard_summary"
+                    android:persistent="false" />
+                <Preference
+                    android:key="tip_emoji_search"
+                    android:title="@string/tip_emoji_search_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_emoji_search_summary"
+                    android:selectable="false"
+                    android:persistent="false" />
+                <Preference
+                    android:key="tip_autofill"
+                    android:title="@string/tip_autofill_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_autofill_summary"
+                    android:persistent="false" />
+                <Preference
+                    android:key="tip_space_after_mark"
+                    android:title="@string/tip_space_after_mark_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_space_after_mark_summary"
+                    android:persistent="false" />
+                <Preference
+                    android:key="tip_guess"
+                    android:title="@string/tip_guess_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_guess_summary"
+                    android:selectable="false"
+                    android:persistent="false" />
+                <Preference
+                    android:key="tip_tap_tolerance"
+                    android:title="@string/tip_tap_tolerance_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_tap_tolerance_summary"
+                    android:persistent="false" />
             </PreferenceCategory>
             <PreferenceCategory android:title="@string/learn_group_yours">
                 <Preference
@@ -1547,6 +1666,48 @@
                     android:title="@string/tip_layouts_title"
                     app:singleLineTitle="false"
                     android:summary="@string/tip_layouts_summary"
+                    android:persistent="false" />
+                <Preference
+                    android:key="tip_shift_slide"
+                    android:title="@string/tip_shift_slide_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_shift_slide_summary"
+                    android:persistent="false" />
+                <Preference
+                    android:key="tip_spacebar_swipes"
+                    android:title="@string/tip_spacebar_swipes_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_spacebar_swipes_summary"
+                    android:persistent="false" />
+                <Preference
+                    android:key="tip_shift_recase"
+                    android:title="@string/tip_shift_recase_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_shift_recase_summary"
+                    android:persistent="false" />
+                <Preference
+                    android:key="tip_menu_on_lift"
+                    android:title="@string/tip_menu_on_lift_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_menu_on_lift_summary"
+                    android:persistent="false" />
+                <Preference
+                    android:key="tip_emoji_key"
+                    android:title="@string/tip_emoji_key_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_emoji_key_summary"
+                    android:persistent="false" />
+                <Preference
+                    android:key="tip_add_word"
+                    android:title="@string/tip_add_word_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_add_word_summary"
+                    android:persistent="false" />
+                <Preference
+                    android:key="tip_rare_words"
+                    android:title="@string/tip_rare_words_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/tip_rare_words_summary"
                     android:persistent="false" />
             </PreferenceCategory>
         </PreferenceScreen>

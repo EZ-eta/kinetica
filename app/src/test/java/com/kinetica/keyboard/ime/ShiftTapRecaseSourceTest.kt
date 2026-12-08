@@ -28,8 +28,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * A shift tap under its switch re-cases the selection or the word the cursor is inside; the word
- * in hand and a cursor between words keep shift's own tap.
+ * A shift tap under its switch re-cases the selection, the word the cursor is inside or the one it
+ * touches from the left; the word in hand and a cursor between words keep shift's own tap.
  *
  * Needs a live editor, so a source scan ([ImeSources]); a fail-first check needs `--rerun-tasks`.
  */
@@ -58,7 +58,27 @@ class ShiftTapRecaseSourceTest {
         val selection = on.indexOf("recaseSelection(WordCase.nextOnTap(text))")
         val inHand = on.indexOf("if (ime.wordState.tentativeLength != 0) return false")
         assertTrue(selection > 0 && inHand > selection)
-        assertTrue(on.indexOf("if (!cursorInsideWord(before, after)) return false") > inHand)
+        assertTrue(on.indexOf("if (!cursorInsideWord(before, after)) return recaseAfterCursor(before, after) { WordCase.nextOnTap(it) }") > inHand)
         assertTrue(on.contains("recaseAroundCursor(WordCase.nextOnTap(word.head + word.tail))"))
+    }
+
+    // The word after `␣|` takes the tap and the slide, only under the switch.
+    @Test
+    fun theWordAfterTheCursorRecasesOnlyUnderTheSwitch() {
+        val edits = ImeSources.declaring("internal class WordEdits(").text
+        val inHand = body(edits, "fun recaseWordInHand(want: WordCase)")
+        val guard = inHand.substring(inHand.indexOf("if (after != null && after.isNotEmpty() && after[0].isLetter()) {"))
+        val branch = guard.substring(0, guard.indexOf("return\n"))
+        assertTrue(
+            "the slide re-cases the word after only under the switch",
+            branch.contains("if (ime.wordState.tentativeLength == 0 && ime.config.shiftTapRecases) recaseAfterCursor { want }"),
+        )
+        // The tap is under the switch at its one caller (aShiftTapRecasesOnlyUnderItsSwitch).
+        val after = body(edits, "private fun recaseAfterCursor(")
+        assertTrue(after.contains("wordAfterCursor(before, after, KineticaConstants.MAX_WORD_LEN) ?: return false"))
+        assertTrue("lowercase forgets", after.contains("forgetsCapital(case, recased)\n        if (recased == word) return true"))
+        assertTrue("the cursor stays before the word", after.contains("ime.ich.replaceAroundCursor(0, word.length, \"\", recased)"))
+        val ich = ImeSources.declaring("fun replaceAroundCursor(").text
+        assertTrue("an empty head writes nothing", ich.contains("if (head.isNotEmpty() || tail.isEmpty()) ic.commitText(head, 1)"))
     }
 }

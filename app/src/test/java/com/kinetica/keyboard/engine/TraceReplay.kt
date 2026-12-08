@@ -60,10 +60,30 @@ object TraceReplay {
     private val DWELL = Regex("""(\d+)-(\d+)/[0-9.]+kw/\d+n""")
 
     private val PATH = Regex("""^path stream=(LEFT|RIGHT) t=(\d+)\.\.(\d+) pts=(\S+)$""")
+    private val TAPLINE = Regex("""^tap stream=(LEFT|RIGHT) t=(\d+) off=(-?[0-9.]+),(-?[0-9.]+) drift=([0-9.]+) n=(\d+)$""")
     private val BOARD = Regex("""^geometry kwpx=([0-9.]+) mid=([0-9.]+) tap=([0-9.]+) keys=(\S+)$""")
 
     /** A capture's board: the keys its strokes were drawn on, and the tap radius it used. */
     class Board(val g: KeyboardGeometry, val tapDispKw: Float)
+
+    /** Row pitch of the phone's boards, kw: 1.17-1.28 on every recorded one, 1.17 the most often. */
+    const val PHONE_ROW_PITCH_KW = 1.17f
+
+    // `KINETICA_TAP_GRID=1` reads tapped buffers on TestData's 1.5 kw grid, as before the boards.
+    private val TAP_GRID = System.getenv("KINETICA_TAP_GRID") == "1"
+    private val PHONE_GRID by lazy { TestData.qwertyGeometry(PHONE_ROW_PITCH_KW) }
+
+    /** True for a buffer of taps alone: no swipe, so no stroke to rebuild. */
+    fun allTaps(buffer: String): Boolean = !buffer.contains("swipe[")
+
+    /**
+     * The board an all-tap buffer is read on: the row's own, else its capture's, else QWERTY at
+     * the phone's row pitch. A replayed tap sits on its key's centre, so the board's distances
+     * decide which keys it reaches: the 1.5 kw grid put `i` 1.58 kw from `j`, the phone's boards
+     * 1.26-1.44. Null under `KINETICA_TAP_GRID=1`: the caller keeps its old grid.
+     */
+    fun tapBoard(own: Board?, capture: Board?): KeyboardGeometry? =
+        if (TAP_GRID) null else (own ?: capture)?.g ?: PHONE_GRID
 
     /** One stroke's raw points as the capture traced them, in kw. */
     class TracedPath(val stream: StreamId, val tStart: Long, val tEnd: Long, val points: List<PathPoint>)
@@ -106,6 +126,37 @@ object TraceReplay {
     /** The strokes of a field of `path` lines joined by ` | `, as a row carries them; `-` is none. */
     fun paths(field: String): List<TracedPath> = field.split(" | ").mapNotNull { path(it) }
 
+    /** One letter tap as the capture traced it: where it landed from its key's centre, kw. */
+    class TracedTap(val stream: StreamId, val tStart: Long, val dx: Float, val dy: Float, val driftKw: Float, val samples: Int)
+
+    /** The tap of a `tap` line, or null for any other line. */
+    fun tap(line: String): TracedTap? {
+        val m = TAPLINE.find(line) ?: return null
+        val v = m.groupValues
+        return TracedTap(StreamId.valueOf(v[1]), v[2].toLong(), v[3].toFloat(), v[4].toFloat(), v[5].toFloat(), v[6].toInt())
+    }
+
+    /** The taps of a field of `tap` lines joined by ` | `; `-` or no field is none. */
+    fun taps(field: String?): List<TracedTap> = field?.split(" | ")?.mapNotNull { tap(it) }.orEmpty()
+
+    /**
+     * The buffer with each traced tap moved from its key's centre to where it landed, matched by
+     * stream and start time; a tap with no line stays on its centre, as every tap did before.
+     */
+    fun landed(tokens: List<InputToken>, taps: List<TracedTap>, g: KeyboardGeometry): List<InputToken> {
+        if (taps.isEmpty()) return tokens
+        val byStart = taps.associateBy { it.stream to it.tStart }
+        return tokens.map { t ->
+            if (t !is TapToken || !g.hasKey(t.code)) return@map t
+            val tap = byStart[t.streamId to t.tStart] ?: return@map t
+            t.copy(x = g.centerX(t.code) + tap.dx, y = g.centerY(t.code) + tap.dy)
+        }
+    }
+
+    /** [tokens] with the traced taps where they landed. */
+    fun tokens(line: String, g: KeyboardGeometry, taps: List<TracedTap>): List<InputToken> =
+        landed(tokens(line, g), taps, g)
+
     /**
      * The stroke rebuilt as the phone built it: its raw points fed through a [GestureStream] on
      * the capture's board. Null when the points no longer make a swipe.
@@ -124,12 +175,15 @@ object TraceReplay {
      * The buffer on the capture's own board, each swipe with a traced path rebuilt from its raw
      * points; a swipe without one keeps the polyline.
      */
-    fun tokens(line: String, board: Board, paths: List<TracedPath>): List<InputToken> {
+    fun tokens(line: String, board: Board, paths: List<TracedPath>, taps: List<TracedTap> = emptyList()): List<InputToken> {
         val byStart = paths.associateBy { it.stream to it.tStart }
-        return tokens(line, board.g).map { t ->
-            if (t !is SwipeToken) return@map t
-            byStart[t.streamId to t.tStart]?.let { rebuild(it, board) } ?: t
-        }
+        return landed(
+            tokens(line, board.g).map { t ->
+                if (t !is SwipeToken) return@map t
+                byStart[t.streamId to t.tStart]?.let { rebuild(it, board) } ?: t
+            },
+            taps, board.g,
+        )
     }
 
     fun tokens(line: String, g: KeyboardGeometry): List<InputToken> {

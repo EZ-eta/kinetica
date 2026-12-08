@@ -27,6 +27,7 @@ package com.kinetica.keyboard.ime
 import android.os.SystemClock
 import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.KineticaConstants
+import com.kinetica.keyboard.engine.WordPredictor
 import com.kinetica.keyboard.keys.StandaloneLetters
 
 /**
@@ -48,7 +49,15 @@ internal class Autospace(private val ime: KineticaIME) {
     private var stalePending = false
     private val staleBufferRunnable = Runnable {
         stalePending = false
-        if (ime.wordState.lastCandidates.isNotEmpty()) ime.commit.closeBufferKeepBar() else ime.commit.abandonWord()
+        when (staleStep(ime.wordState.literalGuess != null, ime.wordState.lastCandidates.isNotEmpty())) {
+            // The guess stays the word in hand, for a space to keep; the next gesture replaces it.
+            StaleStep.OPEN -> {
+                ime.wordState.guessOpen = true
+                DecodeTrace.log { "  literal guess open" }
+            }
+            StaleStep.KEEP_BAR -> ime.commit.closeBufferKeepBar()
+            StaleStep.ABANDON -> ime.commit.abandonWord()
+        }
     }
 
     // True while the space before the cursor is an autospace that followed a tapped word.
@@ -79,7 +88,7 @@ internal class Autospace(private val ime: KineticaIME) {
             enabled = ime.config.autospaceTappedWords,
             hasSwipeToken = hasSwipe,
             literal = ime.wordState.lastLiteral,
-            literalIsWord = ime.residents.predictor?.isWord(ime.wordState.lastLiteral) == true,
+            literalIsWord = ime.residents.predictor?.let { p -> isTypedWord(p, ime.wordState.lastLiteral) } == true,
             literalIsStandaloneLetter = standaloneLetter(ime.wordState.lastLiteral),
             addressField = ime.editorState.addressField,
             // Re-read when the timer fires, not at scheduling: this site inserts the space,
@@ -141,14 +150,15 @@ internal class Autospace(private val ime: KineticaIME) {
      * pause over 600 ms, against 2% of working ones.
      *
      * Nothing is committed or learned; this clears the composer so the next gesture starts a
-     * word. A bar that still has candidates keeps them: see [CommitPath.closeBufferKeepBar].
+     * word. A bar that still has candidates keeps them: see [CommitPath.closeBufferKeepBar]. A
+     * guess on screen stays in hand instead, open to the next gesture ([staleStep]).
      *
      * The pause ends it, not the emptiness: a long word typed in pieces decodes to nothing in
      * between. Working decodes have a median inter-token gap of 0 ms and a p90 of 415 ms, so
      * twice the autospace delay (600 ms by default) sits above continuations and below retries.
      */
     fun scheduleStaleTimeout() {
-        if (ime.editorState.privateMode || ime.config.wordEndsOnSpace) return
+        if (ime.editorState.privateMode || ime.editorState.raw || ime.config.wordEndsOnSpace) return
         cancelStaleTimeout()
         stalePending = true
         // Follows the swipe delay: the buffer this ends is a swipe buffer.
@@ -276,7 +286,7 @@ internal class Autospace(private val ime: KineticaIME) {
                 enabled = ime.config.autospaceTappedWords,
                 hasSwipeToken = false,
                 literal = literal,
-                literalIsWord = ime.residents.predictor?.isWord(literal) == true,
+                literalIsWord = ime.residents.predictor?.let { p -> isTypedWord(p, literal) } == true,
                 literalIsStandaloneLetter = standaloneLetter(literal),
                 addressField = ime.editorState.addressField,
                 // The word's own letters are already committed, so the character
@@ -318,11 +328,11 @@ internal class Autospace(private val ime: KineticaIME) {
      * default to 300 ms, since the middles barely differ; the sliders let a thumb find the rest.
      */
     private fun schedule() {
-        if (!ime.config.autospace || ime.editorState.privateMode || ime.config.wordEndsOnSpace) {
+        if (!ime.config.autospace || ime.editorState.privateMode || ime.editorState.raw || ime.config.wordEndsOnSpace) {
             // Traced so a capture can say why no space came.
             DecodeTrace.log {
                 "  autospace off autospace=${ime.config.autospace} wordEnds=${ime.config.wordEndsOnSpace} " +
-                    "private=${ime.editorState.privateMode}"
+                    "private=${ime.editorState.privateMode} raw=${ime.editorState.raw}"
             }
             return
         }
@@ -438,6 +448,10 @@ internal class Autospace(private val ime: KineticaIME) {
         fromTaps = false
         afterMark = false
     }
+
+    /** Whether tapped [literal] is a word in [p]'s list or, read the same way, its tail. */
+    private fun isTypedWord(p: WordPredictor, literal: String): Boolean =
+        p.isWord(literal) || p.holdsInTail(literal, ignoringCase = false)
 
     /**
      * The [eatBefore] edit with no punctuation to judge, for the spaceless zone.

@@ -51,10 +51,31 @@ object DecodeTrace {
     @PublishedApi
     internal val heldLines = ThreadLocal<ArrayList<String>?>()
 
+    /** Held by a thread whose lines are dropped unbuilt ([quiet]). */
+    @PublishedApi
+    internal val MUTED = ArrayList<String>(0)
+
     inline fun log(message: () -> String) {
         val s = sink ?: return
         val held = heldLines.get()
+        if (held === MUTED) return
         if (held != null) held.add(message()) else s(message())
+    }
+
+    /**
+     * Runs [block] with this thread's lines dropped, then gives back whatever it held, so it nests
+     * inside [holding]. A tail's decode writes its own summary lines; its `decode in` and `decode out`
+     * would read as a second language's block to the corpus tools.
+     */
+    fun <T> quiet(block: () -> T): T {
+        if (sink == null) return block()
+        val prior = heldLines.get()
+        heldLines.set(MUTED)
+        try {
+            return block()
+        } finally {
+            heldLines.set(prior)
+        }
     }
 
     /**

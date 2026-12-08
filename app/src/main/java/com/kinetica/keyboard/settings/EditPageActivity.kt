@@ -137,7 +137,8 @@ class EditPageActivity : AppCompatActivity() {
         val page = page()
         val existing = col?.let { page.rows.getOrNull(row)?.getOrNull(it) }
         val kinds = ShortcutKinds.editPage
-        val (wasKind, wasField) = ShortcutKinds.decode(existing)
+        val (wasAt, wasField) = ShortcutKinds.decodeIn(kinds, existing)
+        val wasKind = kinds[wasAt]
         val textField = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setText(wasField)
@@ -153,7 +154,7 @@ class EditPageActivity : AppCompatActivity() {
                 android.R.layout.simple_spinner_dropdown_item,
                 kinds.map { getString(ShortcutKinds.labelRes(it)) },
             )
-            setSelection(kinds.indexOf(wasKind).coerceAtLeast(0))
+            setSelection(wasAt)
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                     showFieldFor(kinds[pos])
@@ -189,7 +190,7 @@ class EditPageActivity : AppCompatActivity() {
             val kind = kinds[kindSpinner.selectedItemPosition]
             val output = ShortcutKinds.encode(kind, textField.text.toString())
             val refused = when {
-                output == null -> if (kind == ShortcutKind.CtrlKey) R.string.combo_key_unsendable else R.string.edit_page_text_hint
+                output == null -> if (kind == ShortcutKind.Combo) R.string.combo_key_unsendable else R.string.edit_page_text_hint
                 EditPage.problem(output) == EditPage.Problem.LETTER -> R.string.edit_page_letter
                 EditPage.problem(output) != null -> R.string.edit_page_text_hint
                 else -> null

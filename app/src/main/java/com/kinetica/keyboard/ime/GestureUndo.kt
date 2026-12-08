@@ -48,7 +48,7 @@ internal class GestureUndo {
         val tokens: Int,
         val shift: ShiftState.State,
         val wordShift: ShiftState.State,
-        val emptyDecode: Boolean,
+        val noWords: Boolean,
     )
 
     /**
@@ -89,6 +89,9 @@ internal class GestureUndo {
     fun push(state: State) {
         states.add(state)
     }
+
+    /** The word before its first gesture, the stack emptied, or null when there is none. */
+    fun oldest(): State? = states.firstOrNull().also { states.clear() }
 
     /** The word before its last gesture, or null when there is none to give back. */
     fun pop(): State? = if (states.isEmpty()) null else states.removeAt(states.size - 1)

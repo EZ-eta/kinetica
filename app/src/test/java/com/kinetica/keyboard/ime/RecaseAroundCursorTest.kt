@@ -71,6 +71,26 @@ class RecaseAroundCursorTest {
         assertNull(wordAroundCursor("hello", " there", max))
     }
 
+    // A user on v3.2.0: shift did nothing on `␣|something`, the word the cursor touches.
+    @Test
+    fun theWordTheCursorTouchesFromTheLeft() {
+        assertEquals("something", wordAfterCursor(" ", "something", max))
+        assertEquals("something", wordAfterCursor("", "something else", max))
+        assertEquals("cats", wordAfterCursor("big\n", "cats", max))
+        assertEquals("he", wordAfterCursor("(", "he said", max))
+        assertEquals("don't", wordAfterCursor(" ", "don't go", max))
+        assertEquals("half", wordAfterCursor(" ", "half-hearted", max))
+        // Inside a word, after a mark, or before no word: none.
+        assertNull(wordAfterCursor("a", "word", max))
+        assertNull(wordAfterCursor("done.", "Next", max))
+        assertNull(wordAfterCursor(" ", " word", max))
+        assertNull(wordAfterCursor(" ", "'quoted'", max))
+        assertNull(wordAfterCursor(" ", "42 cats", max))
+        assertNull(wordAfterCursor(" ", "", max))
+        assertNull(wordAfterCursor(" ", "a".repeat(max + 1), max))
+        assertEquals("a".repeat(max), wordAfterCursor(" ", "a".repeat(max) + " ", max))
+    }
+
     @Test
     fun aWordRunningPastTheReadIsRefusedNotHalfRecased() {
         // The caller reads max + 1 each side, so an unbroken run that fills the read has no

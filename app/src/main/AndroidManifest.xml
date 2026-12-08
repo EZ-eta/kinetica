@@ -85,6 +85,12 @@
             android:exported="false" />
 
         <activity
+            android:name=".settings.TapCalibrationActivity"
+            android:label="@string/pref_tap_calibration_screen_title"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize"
+            android:exported="false" />
+
+        <activity
             android:name=".settings.LicensesActivity"
             android:label="@string/licenses_title"
             android:exported="false" />

@@ -72,7 +72,7 @@ class MergedRankingSweepTest {
 
     private fun predictor(lang: String): WordPredictor {
         val (dict, bigrams) = if (lang == "it") IT else ES
-        return WordPredictor(dict.trie, bigrams, g, dict.forms, language = lang)
+        return WordPredictor(dict.trie, bigrams, g, dict.forms, language = lang, tail = TailAssets.predictor(lang, g))
     }
 
     private fun swipeFor(w: String, sloppy: Boolean): InputToken =
@@ -92,9 +92,12 @@ class MergedRankingSweepTest {
     private fun row(active: String, other: String, w: String, sloppy: Boolean): Row {
         val a = predictor(active)
         val tokens = listOf(swipeFor(w, sloppy))
-        val alone = a.decode(tokens, emptyList())
-        val otherList = predictor(other).decode(tokens, emptyList())
-        val m = WordComposer(a, direct, direct, NoCallbacks).merge(alone, otherList)
+        val o = predictor(other)
+        val aloneTiers = a.decodeTiers(tokens, emptyList())
+        val otherTiers = o.decodeTiers(tokens, emptyList())
+        val alone = aloneTiers.list
+        val otherList = otherTiers.list
+        val m = WordComposer(a, direct, direct, NoCallbacks).mergeTiers(aloneTiers, otherTiers, "", o)
         return Row(
             alone.firstOrNull()?.word,
             m,
@@ -188,12 +191,12 @@ class MergedRankingSweepTest {
             listOf(swipeFor("nosotros", sloppy = true)),
         )
         val composer = WordComposer(a, direct, direct, NoCallbacks)
-        for (b in buffers) composer.merge(a.decode(b, emptyList()), o.decode(b, emptyList()))
+        for (b in buffers) composer.mergeTiers(a.decodeTiers(b, emptyList()), o.decodeTiers(b, emptyList()), "", o)
         val t0 = System.nanoTime()
         var n = 0
         repeat(20) {
             for (b in buffers) {
-                composer.merge(a.decode(b, emptyList()), o.decode(b, emptyList()))
+                composer.mergeTiers(a.decodeTiers(b, emptyList()), o.decodeTiers(b, emptyList()), "", o)
                 n++
             }
         }

@@ -26,6 +26,7 @@ package com.kinetica.keyboard.data
 
 import android.content.Context
 import java.io.File
+import java.io.IOException
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -83,5 +84,42 @@ object DictionaryStore {
     fun removeOverride(context: Context, lang: String) {
         wordlistOverride(context, lang).delete()
         infoFile(context, lang).delete()
+        clearFailure(context, lang)
+    }
+
+    /** The file an import is written to first, renamed over [wordlistOverride] once whole. */
+    fun pendingOverride(context: Context, lang: String): File =
+        File(dir(context), "${lang}_wordlist.tmp")
+
+    private fun failureFile(context: Context, lang: String): File =
+        File(dir(context), "${lang}_failed.json")
+
+    /** Marks [lang]'s import as not opened, so every later load uses the bundled list. */
+    fun markFailed(context: Context, lang: String, failure: ImportGuard.Failure) {
+        failureFile(context, lang).writeText(
+            JSONObject()
+                .put("reason", failure.name)
+                .put("at", System.currentTimeMillis())
+                .toString(),
+        )
+    }
+
+    /** Why [lang]'s import is not opened, or null. An unreadable mark still counts as one. */
+    fun failure(context: Context, lang: String): ImportGuard.Failure? {
+        val f = failureFile(context, lang)
+        if (!f.exists()) return null
+        return try {
+            ImportGuard.Failure.valueOf(JSONObject(f.readText()).getString("reason"))
+        } catch (e: JSONException) {
+            ImportGuard.Failure.MEMORY
+        } catch (e: IllegalArgumentException) {
+            ImportGuard.Failure.MEMORY
+        } catch (e: IOException) {
+            ImportGuard.Failure.MEMORY
+        }
+    }
+
+    fun clearFailure(context: Context, lang: String) {
+        failureFile(context, lang).delete()
     }
 }

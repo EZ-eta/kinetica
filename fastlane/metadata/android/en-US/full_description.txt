@@ -21,10 +21,10 @@ Features
 * Long words in one stroke or two thumbs, up to 40 letters, learned as you
   write them
 * English, Italian, Spanish, Polish, Czech, Dutch, German, French, Norwegian,
-  Romanian and Brazilian Portuguese, plus Russian, Ukrainian, Hebrew and Arabic
-  as experimental: 46k
-  to 50k words per language with real corpus frequencies. Accented words are
-  drawn on their base keys and restored on commit
+  Romanian, Brazilian and European Portuguese, plus Russian, Ukrainian, Hebrew
+  and Arabic as experimental: 46k to 50k words per language with real corpus
+  frequencies, and 100k rarer ones in five of them. Accented words are drawn
+  on their base keys and restored on commit
 * Several languages at once: mix two in the suggestions, or let the keyboard
   follow the language you are typing, each word learned into its own
 * A short setup on first open: languages, height, automatic space, theme and a
@@ -38,10 +38,11 @@ Features
 * An editing page: arrows, selection, word moves, undo and redo, the clipboard,
   each key yours to change
 * Tap autocorrect with three levels; backspace right after it undoes it
+* Tap calibration: each key read where your thumbs land on it
 * Your words rank higher as you use them; slide a suggestion to raise, lower or
   block it. Names you write with a capital keep it
 * Chords on ?123 or the spacebar, edge swipes on any key, and text expansions:
-  type text, run an action, or press Ctrl and a key
+  type text, run an action, or press a key combination
 * 1 906 emoji with search in 15 languages, people and hands in the skin tone
   you choose
 * Voice input through a voice keyboard you install: Kinetica itself records
@@ -49,7 +50,6 @@ Features
 * Long-press menus as grids, with your own list for every letter and symbol,
   and symbol pages you can rewrite as text. The letter menus follow your
   languages: German on, and s offers ß
-* A letter from a long-press menu stays in the word: ß, ő, the Italian schwa
 * Keys that fit the field: @ in email fields, / and .com in web addresses,
   words as typed there, and an optional number pad for numbers
 * Clean links: tracking parameters out of a link, as a shortcut or on paste

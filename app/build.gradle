@@ -54,8 +54,8 @@ android {
         applicationId "com.kinetica.keyboard"
         minSdk 26
         targetSdk 34
-        versionCode 138
-        versionName "3.2.0"
+        versionCode 147
+        versionName "3.3.0"
     }
 
     sourceSets {
@@ -116,6 +116,15 @@ android {
         unitTests {
             // Engine golden tests read the real dictionary and layout assets.
             includeAndroidResources = false
+            // HeapProbe fills the heap with ballast: a fixed 3 GB heap, 1 MB regions so a load's
+            // headroom is read to the megabyte. Unset, the suite's heap is unchanged.
+            if (System.getenv('KINETICA_HEAP') != null) {
+                all {
+                    maxHeapSize = '3g'
+                    minHeapSize = '3g'
+                    jvmArgs '-XX:+UseG1GC', '-XX:G1HeapRegionSize=1m'
+                }
+            }
         }
     }
 }

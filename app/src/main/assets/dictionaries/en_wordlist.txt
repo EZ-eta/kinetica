@@ -12325,7 +12325,7 @@ distributed	1753
 pavement	1753
 projector	1753
 rugby	1753
-jt	1753
+jt	1
 fragment	1753
 baldwin	1752
 obscene	1752
@@ -35494,7 +35494,7 @@ jervis	274
 lennart	274
 rediscovered	274
 unmasked	274
-thr	274
+thr	1
 hullo	274
 sects	274
 dddd	274
@@ -38738,7 +38738,7 @@ glassy	231
 wiretaps	231
 saraswati	231
 myrrh	231
-kr	231
+kr	1
 interpersonal	231
 pitts	231
 alder	231

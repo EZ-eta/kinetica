@@ -378,7 +378,7 @@ cara	111953
 cuidado	111524
 bajo	111241
 cerca	110690
-viejo	110403
+viejo	110492
 déjame	109679
 noches	109592
 bastante	109431
@@ -708,7 +708,7 @@ secreto	53504
 baño	53670
 mil	53364
 decirte	53207
-sam	53099
+sam	53082
 pensaba	53018
 novia	52984
 propia	52973
@@ -915,7 +915,7 @@ querías	41341
 ataque	39782
 das	39589
 navidad	39589
-negocios	39553
+negocios	39550
 pudiera	39528
 ocho	39524
 avión	40602
@@ -925,7 +925,7 @@ juro	39329
 mantener	39327
 ejército	39290
 papel	39262
-partes	39251
+partes	39255
 ten	39243
 gracioso	39166
 diría	40338
@@ -1170,7 +1170,7 @@ harry	30134
 escribir	30111
 estación	30915
 pidió	30766
-alta	30051
+alta	30046
 pista	30000
 estrella	29938
 enfermo	29931
@@ -1276,7 +1276,7 @@ golpe	27552
 quedarme	27529
 llamaré	28617
 acabado	27494
-estilo	27480
+estilo	27487
 nueve	27477
 definitivamente	27474
 quedar	27451
@@ -1395,7 +1395,7 @@ mismos	24932
 tomado	24901
 habías	25819
 planes	24830
-cine	24759
+cine	24776
 toca	24753
 brillante	24750
 confianza	24733
@@ -1770,7 +1770,7 @@ piedra	19060
 éramos	19034
 habló	19032
 charles	19029
-paga	19022
+paga	19027
 secretos	19018
 digamos	19007
 intención	19321
@@ -1802,7 +1802,7 @@ actuar	18776
 siga	18750
 llevado	18750
 comenzó	19321
-regresa	18691
+regresa	18683
 privado	18675
 mirada	18665
 demonio	18645
@@ -1833,7 +1833,7 @@ necesidad	18452
 dueño	18451
 merece	18449
 rayos	18443
-d	18432
+d	18430
 mintiendo	18424
 tantas	18422
 imagino	18413
@@ -2060,7 +2060,7 @@ olvides	16229
 volviendo	16220
 coge	16217
 fué	16211
-llamaba	16196
+llamaba	16189
 pete	16182
 tendrán	16699
 instituto	16145
@@ -2099,13 +2099,13 @@ comprendo	15901
 idiotas	15886
 enemigos	15875
 camisa	15874
-superior	15871
+superior	15869
 criminal	15863
 preocupada	15857
 bote	15845
 escribió	16197
 llevamos	15830
-testigos	15794
+testigos	15796
 recoger	15787
 emily	15776
 truco	15752
@@ -2315,7 +2315,7 @@ granja	14132
 podéis	15334
 esfuerzo	14118
 trabajaba	14117
-claire	14106
+claire	14107
 perdóname	14085
 tesoro	14073
 empleo	14071
@@ -2337,7 +2337,7 @@ pregunté	14002
 mostrar	13997
 piloto	13989
 pocas	13989
-tuvieron	13984
+tuvieron	13983
 ayudarle	13979
 bolso	13969
 llorando	13957
@@ -2424,7 +2424,7 @@ labios	13392
 cola	13390
 estemos	13377
 whisky	13374
-taza	13358
+taza	13366
 gary	13354
 preguntarte	13348
 pelota	13342
@@ -2462,7 +2462,7 @@ b	13132
 sonrisa	13131
 cobarde	13126
 olvida	13118
-secundaria	13102
+secundaria	13100
 descubierto	13099
 convirtió	13440
 coches	13082
@@ -2699,7 +2699,7 @@ trabajos	11862
 karen	11860
 preparados	11855
 murieron	11854
-oso	11845
+oso	11847
 curiosidad	11843
 hank	11829
 impresión	12083
@@ -2794,7 +2794,7 @@ encantadora	11363
 salgamos	11362
 sombra	11356
 ganó	11351
-encantada	11350
+encantada	11341
 firmar	11338
 escritorio	11336
 muñeca	11336
@@ -3065,7 +3065,7 @@ suelta	10216
 despedida	10216
 sucedido	10207
 pasta	10196
-cristal	10188
+cristal	10185
 vegas	10180
 gritando	10172
 pare	10147
@@ -3322,7 +3322,7 @@ biblia	9244
 saludos	9241
 katie	9236
 deme	9231
-adultos	9227
+adultos	9230
 sitios	9226
 serpiente	9221
 parker	9220
@@ -3486,7 +3486,7 @@ tomará	8751
 visitas	8749
 cooper	8747
 demasiada	8745
-faltan	8744
+faltan	8743
 planeado	8738
 imperio	8736
 esperaré	9174
@@ -3886,7 +3886,7 @@ desnuda	7618
 payaso	7617
 rayo	7617
 guay	7614
-naves	7613
+naves	7609
 americana	7607
 político	7873
 diseño	7605
@@ -3933,7 +3933,7 @@ patrulla	7498
 brandon	7498
 planeando	7495
 ann	7494
-tragedia	7484
+tragedia	7489
 ethan	7478
 miami	7478
 autoridades	7476
@@ -3957,7 +3957,7 @@ significado	7449
 mueren	7445
 shawn	7443
 cincuenta	7440
-jugadores	7438
+jugadores	7435
 web	7432
 apropiado	7432
 robot	7429
@@ -4351,7 +4351,7 @@ corbata	6630
 dispuesta	6630
 necesitaré	6627
 cuartel	6627
-cazar	6622
+cazar	6623
 robando	6621
 convencer	6619
 rollo	6618
@@ -4764,7 +4764,7 @@ gabriel	5908
 vodka	5908
 dí	5907
 re	5906
-terribles	5904
+terribles	5905
 infeliz	5903
 enormes	5903
 geniales	5902
@@ -5159,7 +5159,7 @@ homicidios	5358
 cajón	5357
 tragos	5356
 salve	5356
-valores	5355
+valores	5354
 pierre	5353
 leslie	5353
 ejecución	5352
@@ -5425,7 +5425,7 @@ sufre	5029
 internos	5029
 casé	5028
 teresa	5028
-pudieran	5024
+pudieran	5026
 ola	5023
 equivoca	5022
 desaparecida	5020
@@ -5675,7 +5675,7 @@ camarera	4745
 herencia	4742
 vaquero	4741
 trenes	4741
-largos	4740
+largos	4739
 patria	4738
 ponía	4738
 enviando	4738
@@ -5739,7 +5739,7 @@ dentista	4693
 amamos	4692
 encontraba	4691
 menú	4901
-may	4689
+may	4691
 necesariamente	4688
 negras	4688
 descubrimiento	4687
@@ -6309,7 +6309,7 @@ argumento	4154
 dueños	4154
 castle	4154
 viajando	4153
-metiste	4151
+metiste	4150
 terminaron	4149
 sip	4149
 esperábamos	4148

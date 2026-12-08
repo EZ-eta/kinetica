@@ -124,7 +124,7 @@ internal class CommitPath(private val ime: KineticaIME) {
         val cased = if (ime.wordState.caseChosen || !rewrites) {
             finalWord
         } else {
-            AutoCapitalization.forWord(finalWord, ime.config.language, ime.languageOf(finalWord), ime.config.capitalizeI)
+            AutoCapitalization.forWord(finalWord, ime.pronounLanguage(), ime.languageOf(finalWord), ime.config.capitalizeI)
         }
         if (cased != finalWord) {
             ime.replaceTentative(cased)
@@ -134,7 +134,10 @@ internal class CommitPath(private val ime: KineticaIME) {
         return true
     }
 
-    private fun commitWordInternal(word: String) {
+    /** [picked]: the bar gave the word, so it learns even where letters typed as a slip row would not. */
+    private fun commitWordInternal(word: String, picked: Boolean = false) {
+        // The letters as tapped, read before the commit clears them.
+        val literal = ime.wordState.lastLiteral
         recordTypingSpeed(word)
         noteLanguageMomentum(word)
         // Correction options, each a tappable zone: the committed word, the other ranked
@@ -179,6 +182,8 @@ internal class CommitPath(private val ime: KineticaIME) {
         }
         // Read before the commit clears the buffer: a reloaded word does not lead Follow's filing.
         val seeded = ime.composer?.bufferSeeded == true
+        // The taps, for the calibration's check, read before the commit clears them.
+        val tapped = if (ime.tapCalibrator.watching) ime.composer?.tokensSnapshot() else null
         ime.composer?.commitWord(spoken.lowercase())
         // The head's pair is read before the context holds the two words.
         val headContext = if (parts.size == 2) ime.composer?.contextSnapshot()?.dropLast(1)?.plus(parts[0].lowercase()) else null
@@ -206,10 +211,15 @@ internal class CommitPath(private val ime: KineticaIME) {
             // Every commit (top prediction, tapped correction or manual typing) is one unit of
             // personal evidence, filed to the dictionary the word came from by its per-word
             // provenance. The one commit that learns nothing is a swipe whose full-buffer
-            // decode gave no auto-committable word: the screen then shows a stale partial decode.
+            // decode gave no auto-committable word and no guess: the screen then shows a stale
+            // partial decode.
             // A reopened commit committed again unchanged stays learned once: backspaced into and
             // retyped, the reload's letters are not the word, so learnsOnCommit alone counts it twice.
-            if (!ime.wordState.swipeDecodeEmpty && learnsOnCommit(word, ime.wordState.reloadedWord) && !keepsReopened(reopened?.word, word)) {
+            val learns = learnsAtCommit(ime.wordState.swipeDecodeEmpty, ime.wordState.literalGuess) &&
+                learnsOnCommit(word, ime.wordState.reloadedWord) && !keepsReopened(reopened?.word, word)
+            val typedSlip = learns && !learnsTyped(word, literal, picked, ime.residents::spellsSlipRow)
+            if (typedSlip) DecodeTrace.log { "  learn refused word=$word slip" }
+            if (learns && !typedSlip) {
                 // An elision's head first, with no lesson of its own: a reload reopens the word after
                 // the apostrophe, whose lesson the commit keeps.
                 if (parts.size == 2) {
@@ -223,6 +233,7 @@ internal class CommitPath(private val ime: KineticaIME) {
             }
         }
         if (word.isNotEmpty()) ime.commitMarks.record(start, word, lesson)
+        if (word.isNotEmpty()) ime.tapCalibrator.committed(word, tapped, lesson != null)
         // Not under the learning guard above, and not the same condition: see
         // showsCorrectionStrip. With recent words or the word dropdowns on, the alternatives are
         // already in the word's column or list, so the strip gives the bar back to next-word
@@ -248,6 +259,8 @@ internal class CommitPath(private val ime: KineticaIME) {
             ime.suggestionBar?.showCorrection(ime.barContents.stripOptions.map { ime.barContents.barSuggestion(it) }, selected = 0)
         }
         ime.wordState.swipeDecodeEmpty = false
+        ime.wordState.literalGuess = null
+        ime.wordState.guessOpen = false
         ime.wordState.reloadedWord = null
         ime.wordState.reopenedLesson = null
         ime.gestureUndo.clear()
@@ -278,6 +291,7 @@ internal class CommitPath(private val ime: KineticaIME) {
         val voted = ime.learner.voteCase(word, filed, vote)
         ime.learner.lastLearnedWord = word.lowercase()
         ime.learner.lastLearnedWordLang = filed
+        ime.notePronounAnchor(word, filed)
         // The pair is learned from the same evidence as the word, under the same guards; lastCommit
         // is emptied on every field change.
         val pair = ime.learner.learnPair(context, word, filed)
@@ -303,6 +317,8 @@ internal class CommitPath(private val ime: KineticaIME) {
         ime.wordState.candidateLanguages = emptyMap()
         ime.wordState.lastLiteral = ""
         ime.wordState.swipeDecodeEmpty = false
+        ime.wordState.literalGuess = null
+        ime.wordState.guessOpen = false
         ime.suggestionBar?.clearSuggestions()
         ime.barContents.clearCorrection()
         ime.barContents.updateBarWordPending()
@@ -335,6 +351,8 @@ internal class CommitPath(private val ime: KineticaIME) {
         ime.wordState.lastTentative = null
         ime.wordState.lastLiteral = ""
         ime.wordState.swipeDecodeEmpty = false
+        ime.wordState.literalGuess = null
+        ime.wordState.guessOpen = false
         ime.barContents.clearCorrection()
         ime.barContents.updateBarWordPending()
         ime.wordEnded()
@@ -380,7 +398,7 @@ internal class CommitPath(private val ime: KineticaIME) {
             ime.wordState.tentativeWord = kept.staleWord
         }
         ime.replaceTentative(word)
-        commitWordInternal(word)
+        commitWordInternal(word, picked = true)
         // Tidy spaces holds a pick's space as it holds the autospace: a word picked in front of
         // `!` gains no space before it.
         val after = if (ime.config.tidySpaces) ime.ich.textAfterCursor(2) else null
@@ -414,6 +432,8 @@ internal class CommitPath(private val ime: KineticaIME) {
         ime.ich.replaceBeforeCursor(span, replacement + tail)
         ime.expectAfter(span, replacement.length + tail.length, rewritesWord = true)
         ime.lastCommit.onReplaced(replacement)
+        // Before the unlearn below drops it: the taps meant the word picked.
+        ime.tapCalibrator.retarget(current, replacement)
         val replacementLang = ime.filedLanguage(replacement, ime.languageOf(replacement))
         ime.barContents.recentWords.onReplaced(0, replacement, replacementLang)
         // Same transfer the unigram counts get below: the pair the wrong commit recorded
@@ -445,6 +465,7 @@ internal class CommitPath(private val ime: KineticaIME) {
         }
         ime.learner.lastLearnedWord = replacement.lowercase()
         ime.learner.lastLearnedWordLang = replacementLang
+        ime.notePronounAnchor(replacement, replacementLang)
         // Beside the next words, the first zone now holds the word replaced and the next words
         // follow the new one; the full strip is left as it is.
         if (ime.config.nextWordBeside) ime.barContents.refreshPredictions()

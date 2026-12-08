@@ -35,7 +35,7 @@ package com.kinetica.keyboard.keys
  * Kept beside [AutoCapitalization] because the language decides here too, not the position: `e`
  * is a word in Italian and not in English, `y` in Spanish and nowhere else here.
  *
- * [lang] is the active language code, matching [AutoCapitalization.forWord]. Cost: with per-word
+ * [lang] is the active language code. Cost: with per-word
  * auto-detect on, Italian typed while English is active gets the English set, so an Italian `e`
  * does not space. A union of the enabled languages would import each language's risk into the
  * others, and a wrong fire costs a space the user has to delete.
@@ -76,8 +76,8 @@ object StandaloneLetters {
      *    dialectal `og`). No native-speaker report behind it, so it is the narrowest reading.
      *  - `ro`: `a` (to / has), `e` (is, beside `este`) and `o` (the feminine indefinite
      *    article). `îi`, `ți` and the other clitics are two letters or hyphen-joined.
-     *  - `pt`: `a` (the, to), `e` (and) and `o` (the). `é` (is) and `à` (to the) fold onto `e`
-     *    and `a`.
+     *  - `pt`, `pt_pt`: `a` (the, to), `e` (and) and `o` (the). `é` (is) and `à` (to the) fold
+     *    onto `e` and `a`.
      *  - `ru`: the one-letter prepositions and conjunctions а в и к о с у я.
      *  - `uk`: а в з і й о у я. Ukrainian writes і for "and" and з for "with".
      *  - `he`, `ar`: empty. Their one-letter words (Hebrew ו ה ב ל מ ש כ, Arabic و ب ل ف) are
@@ -93,7 +93,7 @@ object StandaloneLetters {
         "fr" -> FR
         "no" -> NO
         "ro" -> RO
-        "pt" -> PT
+        "pt", "pt_pt" -> PT
         "ru" -> RU
         "uk" -> UK
         "he" -> HE

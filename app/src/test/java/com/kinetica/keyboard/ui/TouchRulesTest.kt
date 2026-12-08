@@ -88,4 +88,17 @@ class TouchRulesTest {
         assertFalse(TouchRules.holdOpensMenu(otherOnLetters = false, swipeBeside = true))
         assertFalse(TouchRules.holdOpensMenu(otherOnLetters = true, swipeBeside = true))
     }
+
+    /**
+     * Gate capture 73, step 4: `z` held as `zorvak`'s first letter, its menu up with `'` chosen,
+     * the right thumb landing on `o`. The `z` is typed. A thumb that already slid in the menu is
+     * choosing, and a thumb landing on the spacebar is no letter of the word.
+     */
+    @Test
+    fun aHeldLetterYieldsToTheOtherThumbBeforeItMoves() {
+        assertTrue(TouchRules.holdYieldsToTap(menuFromLetter = true, engaged = false, otherOnLetter = true))
+        assertFalse(TouchRules.holdYieldsToTap(menuFromLetter = true, engaged = true, otherOnLetter = true))
+        assertFalse(TouchRules.holdYieldsToTap(menuFromLetter = true, engaged = false, otherOnLetter = false))
+        assertFalse(TouchRules.holdYieldsToTap(menuFromLetter = false, engaged = false, otherOnLetter = true))
+    }
 }

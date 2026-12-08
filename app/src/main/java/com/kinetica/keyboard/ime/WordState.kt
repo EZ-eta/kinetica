@@ -71,6 +71,13 @@ internal class WordState {
     // be autospaced or learned.
     var swipeDecodeEmpty = false
 
+    // The keys of that buffer, written as the word in hand (writesGuess), or null: then the text
+    // on screen is stale and a commit learns nothing. Cleared with swipeDecodeEmpty.
+    var literalGuess: String? = null
+
+    // Set once the stale pause passed with a guess on screen: the next gesture replaces it.
+    var guessOpen = false
+
     // True while the composer holds a word reloaded from the editor that has received no
     // token since. A reload is not a finished word: the user parked the cursor in it or a
     // delete laid it bare. WordComposer.seed decodes, and without this flag that decode

@@ -289,7 +289,8 @@ class EdgeSwipeSettingsActivity : AppCompatActivity() {
         // What the swipe does, from ShortcutKinds, shared with the chord and expansion editors and
         // derived from EditorAction.entries, so every action the keyboard can run is assignable.
         val kinds = ShortcutKinds.edgeSwipes
-        val (wasKind, wasField) = ShortcutKinds.decode(existing?.output)
+        val (wasAt, wasField) = ShortcutKinds.decodeIn(kinds, existing?.output)
+        val wasKind = kinds[wasAt]
         val textField = EditText(this).apply {
             // Multi-line so a target with a newline in it can be typed, not only pasted.
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -306,7 +307,7 @@ class EdgeSwipeSettingsActivity : AppCompatActivity() {
                 android.R.layout.simple_spinner_dropdown_item,
                 kinds.map { getString(ShortcutKinds.labelRes(it)) },
             )
-            setSelection(kinds.indexOf(wasKind).coerceAtLeast(0))
+            setSelection(wasAt)
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                     showFieldFor(kinds[pos])
@@ -352,7 +353,7 @@ class EdgeSwipeSettingsActivity : AppCompatActivity() {
             val output = ShortcutKinds.encode(kind, textField.text.toString())
             if (output == null) {
                 textField.error = getString(
-                    if (kind == ShortcutKind.CtrlKey) R.string.combo_key_unsendable else R.string.edge_swipe_text_hint,
+                    if (kind == ShortcutKind.Combo) R.string.combo_key_unsendable else R.string.edge_swipe_text_hint,
                 )
                 return@setOnClickListener
             }

@@ -38,7 +38,7 @@ import org.junit.Test
 class GestureUndoTest {
 
     private fun state(text: String, tokens: Int, shift: ShiftState.State = ShiftState.State.NONE) =
-        GestureUndo.State(text, tokens, shift, ShiftState.State.NONE, emptyDecode = false)
+        GestureUndo.State(text, tokens, shift, ShiftState.State.NONE, noWords = false)
 
     @Test
     fun eachGestureGivesBackTheWordAsItStoodBeforeIt() {
@@ -53,6 +53,18 @@ class GestureUndoTest {
         assertEquals(state("F", 1), undo.pop())
         assertEquals(state("", 0, ShiftState.State.SHIFT), undo.pop())
         assertNull("nothing left: the next backspace deletes a letter", undo.pop())
+    }
+
+    @Test
+    fun aGuessGoesBackToTheWordBeforeItsFirstGesture() {
+        // `ca` reloaded, then two strokes that decode nothing: the guess goes, `ca` stays, with no
+        // gesture left to take back.
+        val undo = GestureUndo()
+        undo.push(state("ca", 2, ShiftState.State.SHIFT))
+        undo.push(state("cardpv", 3))
+        assertEquals(state("ca", 2, ShiftState.State.SHIFT), undo.oldest())
+        assertEquals(0, undo.size)
+        assertNull(undo.oldest())
     }
 
     @Test

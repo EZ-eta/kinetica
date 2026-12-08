@@ -77,8 +77,9 @@ class LanguageDetectGoldenTest {
         ctx: List<String> = emptyList(),
     ): WordComposer.Merged {
         val it = italian()
+        val es = spanish()
         val composer = WordComposer(it, direct, direct, Capture())
-        return composer.merge(it.decode(tokens, ctx), spanish().decode(tokens, ctx))
+        return composer.mergeTiers(it.decodeTiers(tokens, ctx), es.decodeTiers(tokens, ctx), "", es)
     }
 
     /** True when the word the editor would take comes from Spanish. */
@@ -287,12 +288,12 @@ class LanguageDetectGoldenTest {
 
     private fun italian(): WordPredictor {
         val (dict, bigrams) = IT
-        return WordPredictor(dict.trie, bigrams, g, dict.forms, language = "it")
+        return WordPredictor(dict.trie, bigrams, g, dict.forms, language = "it", tail = TailAssets.predictor("it", g))
     }
 
     private fun spanish(): WordPredictor {
         val (dict, bigrams) = ES
-        return WordPredictor(dict.trie, bigrams, g, dict.forms, language = "es")
+        return WordPredictor(dict.trie, bigrams, g, dict.forms, language = "es", tail = TailAssets.predictor("es", g))
     }
 
     private companion object {

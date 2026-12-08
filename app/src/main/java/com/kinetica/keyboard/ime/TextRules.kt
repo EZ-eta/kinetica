@@ -188,6 +188,23 @@ internal fun wordAroundCursor(before: CharSequence, after: CharSequence, maxLen:
 internal data class WordAround(val head: String, val tail: String)
 
 /**
+ * The word the cursor touches from the left, `␣|word`, or null. Before the cursor sits the field's
+ * start, whitespace or an opener; the word starts on a letter, so `|'quoted` is no word. The caller
+ * reads [maxLen] + 1 characters after the cursor: a word that runs past the read is refused.
+ */
+internal fun wordAfterCursor(before: CharSequence, after: CharSequence, maxLen: Int): String? {
+    if (before.isNotEmpty()) {
+        val c = before[before.length - 1]
+        if (!c.isWhitespace() && c !in WORD_OPENERS) return null
+    }
+    if (after.isEmpty() || !after[0].isLetter()) return null
+    var end = 0
+    while (end < after.length && isWordChar(after[end])) end++
+    if (end > maxLen) return null
+    return after.subSequence(0, end).toString()
+}
+
+/**
  * Whether the text before the cursor ends a sentence, so the next letter is capitalized.
  * [before] is at most `CAPS_LOOKBACK_CHARS` of the editor's text; empty is the start of the
  * field.
@@ -201,42 +218,83 @@ internal data class WordAround(val head: String, val tail: String)
  * - Closing punctuation is skipped, so 'he said "hi."' still ends one.
  * - A lone period inside its own word is an abbreviation, the platform's rule, so "e.g. "
  *   stays lower-case; a run of marks is a terminator, so "Wait..." is one.
+ * - An opening bracket or quote counts as whitespace in both checks above, so "(e." is
+ *   an initial too. One last in the text takes the answer before it: "Done. (" starts one.
+ * - A closed bracket group ends a sentence only where it opened one: "unsure (?) next" and
+ *   "[sic!] next" stay lower-case, "(He left.) Then" does not. An opener past the lookback
+ *   leaves the mark's own answer.
  * - Accepted cost: "example.com" typed in a prose field reads "example.Com", as on stock
  *   keyboards; a URL field asks for no sentence caps.
  */
 internal fun startsNewSentence(before: CharSequence): Boolean {
+    // The platform's caps mode skips an opener too: `Done. (he` writes `(He`.
+    var opened = before.length
+    while (opened > 0 && before[opened - 1] in WORD_OPENERS) opened--
+    if (opened < before.length) return startsNewSentence(before.subSequence(0, opened))
     var i = before.length
     while (i > 0 && (before[i - 1] == ' ' || before[i - 1] == '\t')) i--
     val spaced = i < before.length
     if (i == 0) return true
     if (before[i - 1] == '\n') return true
-    while (i > 0 && before[i - 1] in SENTENCE_CLOSERS) i--
+    var brackets = 0
+    while (i > 0 && before[i - 1] in SENTENCE_CLOSERS) {
+        if (before[i - 1] in BRACKET_CLOSERS) brackets++
+        i--
+    }
     if (i == 0) return true
     val last = before[i - 1]
     if (last in SENTENCE_OPENERS) return true
+    if (!endsOnTerminator(before, i, spaced)) return false
+    if (brackets == 0) return true
+    val open = bracketOpener(before, i, brackets)
+    return open < 0 || startsNewSentence(before.subSequence(0, open))
+}
+
+/** Whether [before] up to [end] ends on a sentence mark, not an initial or an abbreviation. */
+private fun endsOnTerminator(before: CharSequence, end: Int, spaced: Boolean): Boolean {
+    val last = before[end - 1]
     if (last !in SENTENCE_TERMINATORS) return false
-    var run = i
+    var run = end
     while (run > 0 && before[run - 1] in SENTENCE_TERMINATORS) run--
-    if (i - run > 1 || last != '.') return true
+    if (end - run > 1 || last != '.') return true
     // One letter and a period with no space yet is an initial, the `e.` of `e.g.`;
     // once a space follows it may end a sentence, as `Plan A. ` does.
     if (!spaced && run >= 1 && before[run - 1].isLetter() &&
-        (run == 1 || before[run - 2].isWhitespace())
+        (run == 1 || before[run - 2].isWhitespace() || before[run - 2] in WORD_OPENERS)
     ) return false
     var j = run
     while (j > 0) {
         val c = before[j - 1]
-        if (c == ' ' || c == '\t' || c == '\n') break
+        if (c == ' ' || c == '\t' || c == '\n' || c in WORD_OPENERS) break
         if (c == '.') return false
         j--
     }
     return true
 }
 
+/**
+ * The index of the bracket that opens the outermost of [depth] groups closing at [end], or -1
+ * when it lies before [before]'s start.
+ */
+private fun bracketOpener(before: CharSequence, end: Int, depth: Int): Int {
+    var open = depth
+    var j = end
+    while (j > 0) {
+        val c = before[j - 1]
+        if (c in BRACKET_CLOSERS) open++
+        if (c in BRACKET_OPENERS && --open == 0) return j - 1
+        j--
+    }
+    return -1
+}
+
 private const val SENTENCE_TERMINATORS = ".!?\u2026"
 
 /** Skipped before looking for a terminator: quotes and closing brackets. */
 internal const val SENTENCE_CLOSERS = ")]}\"'\u00bb\u201d\u2019"
+
+private const val BRACKET_CLOSERS = ")]}"
+private const val BRACKET_OPENERS = "([{"
 
 /** Spanish opens a sentence with these, so the word after one begins it. */
 internal const val SENTENCE_OPENERS = "\u00bf\u00a1"

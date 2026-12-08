@@ -47,6 +47,7 @@ object NativeLetters {
         "no" to "æøåé",
         "ro" to "ăâîșț",
         "pt" to "áâãàçéêíóôõú",
+        "pt_pt" to "áâãàçéêíóôõú",
     )
 
     /** The letters [lang] writes; empty for English and for a language on its own script. */

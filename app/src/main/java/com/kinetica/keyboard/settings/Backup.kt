@@ -112,14 +112,15 @@ object Backup {
      * cuts do not: alone they would point at no file. The cuts ride in the image's own record
      * ([Backdrop]), and a restore of it writes a new stamp. The night look's the same. Nor does
      * the setup's progress, which belongs to the install, nor the clipboard history switch: an
-     * import never starts keeping copies on another phone.
+     * import never starts keeping copies on another phone. Nor the tap calibration switch: the
+     * calibration stays on the phone it was made on.
      */
     fun carried(key: String): Boolean = key !in NOT_CARRIED
 
     private val IMAGE_KEYS = listOf(Prefs.BACKDROP, Prefs.BACKDROP_CROP, Prefs.BACKDROP_CROP_LANDSCAPE)
 
     private val NOT_CARRIED = (IMAGE_KEYS + IMAGE_KEYS.map(Prefs::nightTwin) + Prefs.SETUP_STEP + Prefs.SETUP_DONE +
-        Prefs.CLIP_HISTORY).toSet()
+        Prefs.CLIP_HISTORY + Prefs.TAP_CALIBRATION).toSet()
 
     /** True when [s] can survive a round trip: no separator, no newline. */
     fun encodable(s: String): Boolean = s.none { it == '\t' || it == '\n' || it == '\r' }

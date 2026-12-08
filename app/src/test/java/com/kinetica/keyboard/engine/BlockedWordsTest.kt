@@ -148,4 +148,15 @@ class BlockedWordsTest {
         )
         assertEquals(0, out.trie.wordCount)
     }
+
+    @Test
+    fun aBlockedSlipRowIsAReachKeyOnly() {
+        // A slip row (count 1 beside counts in the millions) the user blocks leaves no node, and its key
+        // stays for the reach alone; a blocked word at any common count leaves nothing behind.
+        fun list() = reader("it\t5000000", "jr\t900", "jt\t1", "the\t9000000")
+        val d = DictionaryLoader.load(list(), blocked = setOf("jt", "jr"))
+        assertEquals(-1, d.trie.nodeFor("jt"))
+        assertEquals(setOf("jt"), d.blockedSlips)
+        assertTrue(DictionaryLoader.load(list()).blockedSlips.isEmpty())
+    }
 }

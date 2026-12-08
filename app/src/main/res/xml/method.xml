@@ -62,6 +62,11 @@
         android:imeSubtypeMode="keyboard"
         android:isAsciiCapable="true" />
     <subtype
+        android:label="@string/subtype_pt_pt"
+        android:imeSubtypeLocale="pt_PT"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true" />
+    <subtype
         android:label="@string/subtype_ru_ru"
         android:imeSubtypeLocale="ru_RU"
         android:imeSubtypeMode="keyboard"

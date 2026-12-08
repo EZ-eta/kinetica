@@ -25,6 +25,7 @@
 package com.kinetica.keyboard.engine
 
 import com.kinetica.keyboard.engine.models.InputToken
+import com.kinetica.keyboard.engine.models.SwipeToken
 import com.kinetica.keyboard.engine.models.TapToken
 import com.kinetica.keyboard.engine.models.WordCandidate
 import java.util.concurrent.Callable
@@ -58,7 +59,15 @@ class WordComposer(
     private val alternateExecutor: ExecutorService? = null,
     /** Where a third language decodes, with no primary language: its own thread, as above. */
     private val extraExecutor: ExecutorService? = null,
+    /** Where each language's tail decodes beside its list, or null to decode each after its list. */
+    private val tailExecutors: TailExecutors? = null,
 ) {
+    /**
+     * One tail thread per decode thread, so a tail has one owner as its list has. A tail decoded after
+     * its list cost 80% of the JVM p99, beside it 19%.
+     */
+    class TailExecutors(val active: ExecutorService, val alternate: ExecutorService, val extra: ExecutorService)
+
     interface Callbacks {
         /**
          * Fresh candidates for the current word, ranked across every enabled
@@ -165,6 +174,13 @@ class WordComposer(
     @Volatile
     var languageWeights: Map<String, Float>? = null
 
+    /**
+     * Tail words take bar places by score, the first page included; off, the lists' next
+     * [KineticaConstants.TAIL_BAR_LIST_SLOTS] words come first. Main thread writes, decode thread reads.
+     */
+    @Volatile
+    var tailsByScore: Boolean = false
+
     val hasPendingWord: Boolean get() = tokens.isNotEmpty()
 
     /** When the last thumb lifted on the word in hand, or -1 with no token. Main thread. */
@@ -220,7 +236,10 @@ class WordComposer(
         requestDecode()
     }
 
-    fun literal(): String = buildLiteral(tokens)
+    fun literal(): String = tappedLiteral(tokens, predictor.alphabet)
+
+    /** The keys the buffer touched, in time order: what a swipe that decodes nothing writes ([keyLiteral]). Main thread. */
+    fun guessLiteral(): String = keyLiteral(tokens, predictor.alphabet)
 
     /** The buffer as it stands, in lift order; kept past a commit so a backspace can restore it. */
     fun tokensSnapshot(): List<InputToken> = tokens.toList()
@@ -365,7 +384,7 @@ class WordComposer(
             tokens = snapshot,
             context = context.toList(),
             generation = generation.incrementAndGet(),
-            literal = buildLiteral(snapshot),
+            literal = tappedLiteral(snapshot, predictor.alphabet),
             alternate = alternatePredictor,
             extraLang = extraPredictor,
             momentum = languageWeights,
@@ -404,7 +423,7 @@ class WordComposer(
             val weights = request.momentum
             if (weights != null && alternate != null && request.literal.isEmpty()) {
                 val merged = equalFootingDecode(request, alternate, weights) ?: continue
-                deliver(request, rescueHeld(merged))
+                deliver(request, merged)
                 continue
             }
             // The second language decodes beside the first, so a bilingual buffer waits for the
@@ -416,14 +435,17 @@ class WordComposer(
                         if (request.generation != generation.get()) {
                             null
                         } else {
-                            DecodeTrace.holding { alternate.decode(request.tokens, request.context, beam = false) }
+                            DecodeTrace.holding {
+                                alternate.decodeTiers(request.tokens, request.context, beam = false, beside = tailExecutors?.alternate)
+                            }
                         }
                     },
                 )
             } else {
                 null
             }
-            val active = predictor.decode(request.tokens, request.context)
+            val activeTiers = predictor.decodeTiers(request.tokens, request.context, beside = tailExecutors?.active)
+            val active = activeTiers.list
             // If input advanced during the active-language pass, drop the second-language pass
             // and immediately drain the newest snapshot instead.
             if (request.generation != generation.get()) {
@@ -434,31 +456,25 @@ class WordComposer(
             // Tapped words merge too: skipped, a tapped English word with
             // Polish active was never found and was learned into Polish.
             // tapLeadAllowed and WordPredictor.tapAutocorrect keep autocorrect sound.
-            var other: List<WordCandidate> = emptyList()
+            var otherTiers = WordPredictor.Tiers(emptyList(), emptyList())
             val merged = if (alternate != null) {
-                other = if (beside != null) {
+                otherTiers = if (beside != null) {
                     val done = awaitBeside(beside) ?: continue
                     DecodeTrace.write(done.second)
                     done.first
                 } else {
-                    alternate.decode(request.tokens, request.context, beam = false)
+                    alternate.decodeTiers(request.tokens, request.context, beam = false, beside = tailExecutors?.alternate)
                 }
                 if (request.generation != generation.get()) continue
-                merge(active, other, tapOnly = request.literal.isNotEmpty()).also { m ->
-                    DecodeTrace.log {
-                        val a = active.firstOrNull()
-                        val o = other.firstOrNull()
-                        val t = m.tentative
-                        "merge ${predictor.language}=${a?.word}(d=${a?.dtwDistance}) " +
-                            "${alternate.language}=${o?.word}(d=${o?.dtwDistance}) " +
-                            "shared=${other.size - m.foreignKept} -> " +
-                            "lead=${t?.word ?: "<none>"}[${t?.language ?: "-"}] ${m.reason}"
-                    }
-                }
+                mergeTiers(activeTiers, otherTiers, request.literal, alternate)
             } else {
-                Merged(active, active.firstOrNull(), foreignKept = 0, reason = "single")
-            }.let { rescueHeld(it) }
-            val score = if (request.literal.isEmpty()) Float.NaN else literalScore(request.literal, listOf(merged.candidates, active, other))
+                singleTiers(activeTiers, request.literal)
+            }
+            val score = if (request.literal.isEmpty()) {
+                Float.NaN
+            } else {
+                literalScore(request.literal, listOf(merged.candidates, active, otherTiers.list, activeTiers.tail, otherTiers.tail))
+            }
             deliver(request, merged, score)
         }
     }
@@ -476,7 +492,7 @@ class WordComposer(
 
     /**
      * The best score [literal] reads at, as spelled, in any of [lists]: the merged list and both
-     * languages' own. The merge drops the other language's reading of a spelling both lists hold,
+     * languages' own, tails included. The merge drops the other language's reading of a spelling both lists hold,
      * so Italian `ti` would otherwise be judged by the English list's rare `ti`. 0 when no list
      * reads it.
      */
@@ -491,44 +507,119 @@ class WordComposer(
      * [equalFootingMerge] ranks them as one. Null when the request went stale on the way.
      */
     private fun equalFootingDecode(request: DecodeRequest, alternate: WordPredictor, weights: Map<String, Float>): Merged? {
-        fun besideOn(executor: ExecutorService?, p: WordPredictor?): Future<Pair<List<WordCandidate>, List<String>>?>? {
+        fun besideOn(executor: ExecutorService?, p: WordPredictor?, tails: ExecutorService?): Future<Pair<WordPredictor.Tiers, List<String>>?>? {
             if (p == null || executor == null) return null
             return executor.submit(
                 Callable {
                     if (request.generation != generation.get()) null
-                    else DecodeTrace.holding { p.decode(request.tokens, request.context, beam = true) }
+                    else DecodeTrace.holding { p.decodeTiers(request.tokens, request.context, beam = true, beside = tails) }
                 },
             )
         }
-        val second = besideOn(alternateExecutor, alternate)
-        val third = besideOn(extraExecutor, request.extraLang)
-        val active = predictor.decode(request.tokens, request.context)
+        val second = besideOn(alternateExecutor, alternate, tailExecutors?.alternate)
+        val third = besideOn(extraExecutor, request.extraLang, tailExecutors?.extra)
+        val active = predictor.decodeTiers(request.tokens, request.context, beside = tailExecutors?.active)
         if (request.generation != generation.get()) {
             second?.cancel(false)
             third?.cancel(false)
             return null
         }
-        val lists = ArrayList<List<WordCandidate>>(3)
-        lists.add(active)
+        val tiers = ArrayList<WordPredictor.Tiers>(3)
+        tiers.add(active)
         if (second != null) {
             val done = awaitBeside(second) ?: return null
             DecodeTrace.write(done.second)
-            lists.add(done.first)
+            tiers.add(done.first)
         } else {
-            lists.add(alternate.decode(request.tokens, request.context, beam = true))
+            tiers.add(alternate.decodeTiers(request.tokens, request.context, beam = true, beside = tailExecutors?.alternate))
         }
         if (third != null) {
             val done = awaitBeside(third) ?: return null
             DecodeTrace.write(done.second)
-            lists.add(done.first)
+            tiers.add(done.first)
         }
         if (request.generation != generation.get()) return null
-        return equalFootingMerge(lists, weights).also { m ->
+        return equalFootingTiers(tiers, weights, request.literal, listOfNotNull(predictor, alternate, request.extraLang))
+    }
+
+    /** One language's tiers as the composer ranks them: a rescue-only list held, the tail behind it. */
+    internal fun singleTiers(tiers: WordPredictor.Tiers, literal: String): Merged {
+        val single = Merged(tiers.list, tiers.list.firstOrNull(), foreignKept = 0, reason = "single")
+        return joinTails(rescueHeld(single), listOf(tiers.tail), literal, listOf(predictor))
+    }
+
+    /**
+     * Every resident's tiers with no primary language: the lists ranked as one ([equalFootingMerge]),
+     * a rescue-only lead held, then every tail behind them. [residents] in [tiers]' order.
+     */
+    internal fun equalFootingTiers(
+        tiers: List<WordPredictor.Tiers>,
+        weights: Map<String, Float>,
+        literal: String,
+        residents: List<WordPredictor>,
+    ): Merged {
+        val merged = equalFootingMerge(tiers.map { it.list }, weights).also { m ->
             DecodeTrace.log {
                 "merge equal w=${weights.entries.joinToString(",") { "${it.key}:${"%.2f".format(it.value)}" }} -> " +
                     "lead=${m.tentative?.word ?: "<none>"}[${m.tentative?.language ?: "-"}] ${m.reason}"
             }
         }
+        return joinTails(rescueHeld(merged), tiers.map { it.tail }, literal, residents, weights)
+    }
+
+    /**
+     * Two languages' tiers as the composer ranks them: the lists merged ([merge]), a rescue-only list
+     * held ([rescueHeld]), then both tails behind them ([joinTails]), the other's less what the active
+     * list spells.
+     */
+    internal fun mergeTiers(
+        active: WordPredictor.Tiers,
+        other: WordPredictor.Tiers,
+        literal: String,
+        alternate: WordPredictor,
+    ): Merged {
+        val m = merge(active.list, other.list, tapOnly = literal.isNotEmpty())
+        DecodeTrace.log {
+            val a = active.list.firstOrNull()
+            val o = other.list.firstOrNull()
+            val t = m.tentative
+            "merge ${predictor.language}=${a?.word}(d=${a?.dtwDistance}) " +
+                "${alternate.language}=${o?.word}(d=${o?.dtwDistance}) " +
+                "shared=${other.list.size - m.foreignKept} -> " +
+                "lead=${t?.word ?: "<none>"}[${t?.language ?: "-"}] ${m.reason}"
+        }
+        return joinTails(rescueHeld(m), listOf(active.tail, foreignTail(other.tail)), literal, listOf(predictor, alternate))
+    }
+
+    /** The other language's tail words, less the spellings the active list holds: rule 1 of [merge]. */
+    private fun foreignTail(tail: List<WordCandidate>): List<WordCandidate> =
+        if (tail.isEmpty()) tail else tail.filter { !predictor.holdsSpelling(it.word) }
+
+    /**
+     * [TailTier.joinMerged] over every resident's tail, a word typed out judged against every
+     * [residents] list, and its trace line. [weights] are the flow weights an equal-footing merge
+     * ranked by.
+     */
+    private fun joinTails(
+        m: Merged,
+        tails: List<List<WordCandidate>>,
+        literal: String,
+        residents: List<WordPredictor>,
+        weights: Map<String, Float>? = null,
+    ): Merged {
+        val all = tails.flatten()
+        if (all.isEmpty()) return m
+        val joined = TailTier.joinMerged(
+            m, all, literal,
+            listHolds = { w -> residents.any { it.holdsKey(w) } },
+            weight = { c -> weights?.get(c.language) ?: 1f },
+            held = if (tailsByScore) 0 else KineticaConstants.TAIL_BAR_LIST_SLOTS,
+        )
+        DecodeTrace.log {
+            val t = joined.tentative
+            "tier lead=${t?.word ?: "<none>"}[${t?.language ?: "-"}] tail=${joined.candidates.count { it.tail }} ${joined.reason}"
+        }
+        return joined
     }
 
     /**
@@ -686,20 +777,49 @@ class WordComposer(
     private fun tapLeadAllowed(head: WordCandidate, activeLead: WordCandidate): Boolean =
         head.frequencyWeight >= activeLead.frequencyWeight
 
-    private fun buildLiteral(list: List<InputToken>): String {
-        if (list.isEmpty() || list.any { it !is TapToken }) return ""
-        val sorted = list.sortedBy { it.tStart }
-        val sb = StringBuilder(sorted.size)
-        val alphabet = predictor.alphabet
-        for (t in sorted) {
-            val code = (t as TapToken).code
-            // A tap read on another script's board, between a language switch and its dictionary
-            // loading, has no letter here: it gives no literal, not an index past the alphabet.
-            if (code !in 0 until alphabet.size) return ""
-            sb.append(alphabet.charOf(code))
-        }
-        return sb.toString()
+}
+
+/** The letters of an all-tap buffer in time order; "" when a stroke is in it. */
+internal fun tappedLiteral(list: List<InputToken>, alphabet: Alphabet): String {
+    if (list.isEmpty() || list.any { it !is TapToken }) return ""
+    val sorted = list.sortedBy { it.tStart }
+    val sb = StringBuilder(sorted.size)
+    for (t in sorted) {
+        val code = (t as TapToken).code
+        // A tap read on another script's board, between a language switch and its dictionary
+        // loading, has no letter here: it gives no literal, not an index past the alphabet.
+        if (code !in 0 until alphabet.size) return ""
+        sb.append(alphabet.charOf(code))
     }
+    return sb.toString()
+}
+
+/**
+ * Every key the buffer touched, both thumbs, in time order: a tap at its down, a stroke's key
+ * contacts at each entry. A letter equal to the one before it is dropped, unless both are taps:
+ * a stroke re-entering a key, or a tap on the key a stroke ended on, is one letter, while two taps
+ * type a double letter. A code outside [alphabet] gives "", as the tapped literal does.
+ */
+internal fun keyLiteral(tokens: List<InputToken>, alphabet: Alphabet): String {
+    class Touch(val t: Long, val code: Int, val tap: Boolean)
+    val touches = ArrayList<Touch>()
+    for (token in tokens) {
+        when (token) {
+            is TapToken -> touches.add(Touch(token.tStart, token.code, tap = true))
+            is SwipeToken -> for (c in token.keyContacts) touches.add(Touch(c.tEnter, c.code, tap = false))
+        }
+    }
+    touches.sortBy { it.t }
+    val sb = StringBuilder(touches.size)
+    var prev: Touch? = null
+    for (touch in touches) {
+        if (touch.code !in 0 until alphabet.size) return ""
+        val p = prev
+        prev = touch
+        if (p != null && p.code == touch.code && !(p.tap && touch.tap)) continue
+        sb.append(alphabet.charOf(touch.code))
+    }
+    return sb.toString()
 }
 
 /**

@@ -81,4 +81,17 @@ class FollowCueTest {
         assertTrue(ime.contains("followCue.retain(residentLanguages())"))
         assertTrue(ime.contains("config.languageMode != previous.languageMode) {\n                // A switch by hand names its language"))
     }
+
+    /** The switch and its notice step from the language shown; on the active one it drops the lean. */
+    @Test
+    fun theSwitchReadsTheCue() {
+        val root = listOf(Paths.get("src/main/java/com/kinetica/keyboard/ime"), Paths.get("app/src/main/java/com/kinetica/keyboard/ime"))
+            .firstOrNull { Files.exists(it) } ?: return
+        val commands = String(Files.readAllBytes(root.resolve("EditorCommands.kt")))
+        assertTrue(commands.contains("ActionRow.languageSwitch(ime.config.enabledLanguages, ime.config.language, followShown())"))
+        assertTrue(commands.contains("shown = followShown(),"))
+        assertTrue(commands.contains("if (next == ime.config.language) {"))
+        assertTrue(commands.contains("ime.followCue.reset()\n            ime.views.refreshSpacebarLabel()\n            return"))
+        assertTrue(commands.contains("if (ime.config.languageMode == LanguageMode.FOLLOW) ime.followCue.shown else null"))
+    }
 }

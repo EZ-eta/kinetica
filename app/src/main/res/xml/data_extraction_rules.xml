@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12 and later. Everything is backed up and transferred as before but the clipboard
-     history, which stays on this phone only: not in the cloud, not on a new phone. -->
+     history, which stays on this phone only: not in the cloud, not on a new phone. The tap
+     calibration stays too: it is where this phone's keys sit under this user's thumbs. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="no_backup/clip_history.sealed" />
+        <exclude domain="sharedpref" path="tap_calibration.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="root" path="no_backup/clip_history.sealed" />
+        <exclude domain="sharedpref" path="tap_calibration.xml" />
     </device-transfer>
 </data-extraction-rules>

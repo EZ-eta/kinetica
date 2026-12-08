@@ -132,22 +132,31 @@ data class KeyCombo(val ctrl: Boolean, val shift: Boolean, val alt: Boolean, val
         )
 
         /**
-         * The Ctrl combination a key typed after "Ctrl +" names: `a`, `Del`, `shift+left`. Null
-         * when it names no key this build can send, or a modifier other than Shift and Alt.
+         * Modifier names a typed combination may use. Maiusc is Shift on an Italian keyboard, the
+         * name the Italian editor shows for Shift+Tab.
+         */
+        private val TYPED_MODIFIERS = mapOf(
+            "ctrl" to "ctrl", "control" to "ctrl", "shift" to "shift", "maiusc" to "shift", "alt" to "alt",
+        )
+
+        /**
+         * The combination typed in an editor's field: `Ctrl+C`, `Alt+Tab`, `Shift+Tab`,
+         * `ctrl+shift+left`. Null when it names no key this build can send, repeats a modifier,
+         * or holds none: a bare key would only type itself.
          */
         fun typed(text: String): KeyCombo? {
             val parts = text.trim().lowercase().split('+').map { it.trim() }
             if (parts.any { it.isEmpty() }) return null
-            val mods = parts.dropLast(1)
-            if (mods.any { it != "shift" && it != "alt" } || mods.size != mods.toSet().size) return null
+            val mods = parts.dropLast(1).map { TYPED_MODIFIERS[it] ?: return null }
+            if (mods.isEmpty() || mods.size != mods.toSet().size) return null
             val key = parts.last().let { TYPED_NAMES[it] ?: it }
             if (keyCodeOf(key) == null) return null
-            return KeyCombo(ctrl = true, shift = "shift" in mods, alt = "alt" in mods, key = key)
+            return KeyCombo(ctrl = "ctrl" in mods, shift = "shift" in mods, alt = "alt" in mods, key = key)
         }
 
-        /** What the "Ctrl +" field shows for [combo]: the text [typed] reads back to it. */
+        /** What an editor's field shows for [combo]: the text [typed] reads back to it. */
         fun typedOf(combo: KeyCombo): String =
-            (listOfNotNull("Shift".takeIf { combo.shift }, "Alt".takeIf { combo.alt }) +
+            (combo.modifierNames().map { it.replaceFirstChar(Char::uppercaseChar) } +
                 if (combo.key == "delete") "Del" else keyLabel(combo.key)).joinToString("+")
 
         /** A combo for [key] with Ctrl, as the one-shot Ctrl sends it; null for a key with no code. */

@@ -9,10 +9,14 @@ follow.
 1. Word frequency lists
    (en_wordlist.txt, it_wordlist.txt, es_wordlist.txt, pl_wordlist.txt,
    cs_wordlist.txt, nl_wordlist.txt, de_wordlist.txt, fr_wordlist.txt,
-   no_wordlist.txt, ro_wordlist.txt, pt_wordlist.txt, ru_wordlist.txt,
-   he_wordlist.txt, ar_wordlist.txt, uk_wordlist.txt, and en_gb_variants.txt,
-   which is derived from en_wordlist.txt by orthographic rule and adds no new
-   data; pt_wordlist.txt is the Brazilian Portuguese list, pt_br)
+   no_wordlist.txt, ro_wordlist.txt, pt_wordlist.txt, pt_pt_wordlist.txt,
+   ru_wordlist.txt, he_wordlist.txt, ar_wordlist.txt, uk_wordlist.txt, and
+   en_gb_variants.txt, which is derived from en_wordlist.txt by orthographic
+   rule and adds no new data; pt_wordlist.txt is the Brazilian Portuguese
+   list, pt_br, and pt_pt_wordlist.txt the European Portuguese list, pt, with
+   the spellings before the 1990 agreement moved to the reformed ones; and
+   the rarer-word lists de_tail.txt, nl_tail.txt, no_tail.txt, pl_tail.txt and
+   it_tail.txt, the next rows of the same full lists past each wordlist)
 
 Derived from hermitdave/FrequencyWords (OpenSubtitles 2018 frequency lists):
 https://github.com/hermitdave/FrequencyWords
@@ -43,8 +47,9 @@ THE SOFTWARE.
 2. Bigram tables
    (en_bigrams.txt, it_bigrams.txt, es_bigrams.txt, pl_bigrams.txt,
    cs_bigrams.txt, nl_bigrams.txt, de_bigrams.txt, fr_bigrams.txt,
-   no_bigrams.txt, ro_bigrams.txt, pt_bigrams.txt, ru_bigrams.txt,
-   he_bigrams.txt, ar_bigrams.txt, uk_bigrams.txt)
+   no_bigrams.txt, ro_bigrams.txt, pt_bigrams.txt, pt_pt_bigrams.txt,
+   ru_bigrams.txt, he_bigrams.txt, ar_bigrams.txt, uk_bigrams.txt; both
+   Portuguese tables come from the one Portuguese corpus)
 
    German noun capitalization in de_wordlist.txt is also derived from this
    corpus: the display spellings come from the case Tatoeba preserves.

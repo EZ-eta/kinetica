@@ -1,0 +1,10 @@
+Tap calibration: each key read where your thumbs land
+Rare words: 100 000 more in German, Dutch, Norwegian, Polish, Italian
+European Portuguese
+Word dropdowns on the bar: swap, retype, recase
+Split landscape: symbols split, number pad and editing page on both sides
+A swipe that matches no word writes its keys
+Tapped slips one key off (jt, kr) give the word meant
+Key combinations everywhere
+Terminal apps take keys
+Optional: QWERTY for French, trail width and opacity, emoji on comma or period

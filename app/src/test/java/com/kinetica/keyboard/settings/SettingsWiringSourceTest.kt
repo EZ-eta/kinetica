@@ -52,6 +52,43 @@ class SettingsWiringSourceTest {
     }
 
     @Test
+    fun theSearchKeepsItsQueryAndBackReturnsToTheResults() {
+        val src = source("SettingsActivity.kt")
+        // The magnifier on every screen: nothing hides it by depth or rebuilds the menu, which would
+        // collapse a search opened again on the way back.
+        assertFalse(src.contains("backStackEntryCount == 0"))
+        assertFalse(src.contains("invalidateOptionsMenu()"))
+        // The collapse blanks the field: that is no query typed.
+        val menu = body(src, "override fun onCreateOptionsMenu(")
+        assertTrue(menu.contains("memory.typed(newText, collapsing)"))
+        val collapse = menu.substring(menu.indexOf("override fun onMenuItemActionCollapse("))
+        assertTrue(collapse.indexOf("collapsing = true") in 0 until collapse.indexOf("hideResults()"))
+        assertTrue(menu.contains("view.post { view.setQuery(memory.query, false) }"))
+        // A result records where it opened; another activity's result leaves the search open.
+        val open = body(src, "private fun openResult(")
+        assertTrue(open.indexOf("return") in 0 until open.indexOf("closeSearch()"))
+        assertTrue(open.indexOf("memory.opened(searchAt, supportFragmentManager.backStackEntryCount)") > open.indexOf("revealSetting("))
+        // Back and Up from the result go back to the results.
+        assertTrue(src.contains("onBackPressedDispatcher.addCallback(this, backToResults)"))
+        val up = body(src, "override fun onSupportNavigateUp(")
+        assertTrue(up.indexOf("backToResults.isEnabled") in 0 until up.indexOf("popBackStack()"))
+        assertTrue(body(src, "override fun onSaveInstanceState(").contains("outState.putString(STATE_QUERY, memory.query)"))
+        // Every screen searches the whole tree.
+        assertTrue(body(source("KeyboardPrefsFragment.kt"), "fun searchEntries(").contains("while (true) root = root.parent ?: break"))
+    }
+
+    @Test
+    fun learnedWordsOpensWithNoWordAndAnAddReloadsOnce() {
+        // The add row lives in the list: hidden at 0 words, there was no way to the first add.
+        val src = source("DictionarySettingsActivity.kt")
+        assertFalse("Learned words must show at 0 words", src.contains("if (s.personalWords > 0)"))
+        assertFalse("an empty list must still open", body(src, "private fun showPersonalWords(").contains("rows.isEmpty()"))
+        val add = body(src, "private fun addWords(")
+        assertTrue("an add writes through LearnedWordAdd", add.contains("LearnedWordAdd.write("))
+        assertTrue("one reload per add", add.split("bumpGeneration()").size == 2)
+    }
+
+    @Test
     fun theEditingPagesSlideIsMovedUpAfterItIsSeeded() {
         // A set saved before the page gets the slide up; one seeded with the slide down has it moved
         // once. In this order, so the move reads what the first seed wrote.

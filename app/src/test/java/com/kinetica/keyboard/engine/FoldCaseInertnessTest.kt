@@ -46,7 +46,7 @@ class FoldCaseInertnessTest {
         return Paths.get("app/src/main/assets/dictionaries/$name")
     }
 
-    private val lowercaseLangs = listOf("en", "it", "es", "pl", "cs", "nl", "fr", "no", "ro", "pt")
+    private val lowercaseLangs = listOf("en", "it", "es", "pl", "cs", "nl", "fr", "no", "ro", "pt", "pt_pt")
 
     @Test
     fun everyAssetOutsideGermanIsStillEntirelyLowercase() {

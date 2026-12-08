@@ -26,6 +26,7 @@ package com.kinetica.keyboard.settings
 
 import android.content.res.Configuration
 import com.kinetica.keyboard.ui.SwipeLook
+import com.kinetica.keyboard.ui.TrailLook
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -67,6 +68,8 @@ class LookSetsTest {
                 Prefs.nightTwin(Prefs.KEY_ALPHA) to 40,
                 Prefs.nightTwin(Prefs.SWIPE_LOOK) to "keys",
                 Prefs.nightTwin(Prefs.TRAIL_COLOR) to "green",
+                Prefs.nightTwin(Prefs.TRAIL_WIDTH) to 4,
+                Prefs.nightTwin(Prefs.TRAIL_ALPHA) to 50,
                 Prefs.nightTwin(Prefs.KEY_BORDERS) to true,
                 Prefs.nightTwin(Prefs.KEY_BORDER_WIDTH) to 3,
             ),
@@ -82,12 +85,15 @@ class LookSetsTest {
         assertEquals(SwipeLook.fromPref("keys"), c.swipeLook)
         assertEquals("green", c.trailColorMode)
         assertEquals(120f, c.trailBaseHue, 0f)
+        assertEquals(4, c.trailWidthDp)
+        assertEquals(50, c.trailAlphaPct)
         assertEquals(3, c.keyBorderDp)
         // The day look is untouched by the night one.
         val day = KeyboardConfig.from(p, systemNight = false)
         assertEquals(Prefs.DEFAULT_THEME_BRIGHTNESS, day.themeBrightness)
         assertEquals("", day.backdropStamp)
         assertEquals(0, day.keyBorderDp)
+        assertEquals(TrailLook.WIDTH_DEFAULT, day.trailWidthDp)
     }
 
     @Test

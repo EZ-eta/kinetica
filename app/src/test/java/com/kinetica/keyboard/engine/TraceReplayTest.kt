@@ -27,8 +27,10 @@ package com.kinetica.keyboard.engine
 import com.kinetica.keyboard.engine.models.InputToken
 import com.kinetica.keyboard.engine.models.StreamId
 import com.kinetica.keyboard.engine.models.SwipeToken
+import com.kinetica.keyboard.engine.models.TapToken
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -152,5 +154,92 @@ class TraceReplayTest {
         }
         assertEquals(3, lines.count { it.startsWith("path ") })
         assertEquals(2, lines.count { it.startsWith("geometry ") })
+    }
+
+    /** Taps alone through a real engine, each landing [off] kw from its key's centre, the lines kept. */
+    private fun tapped(lines: MutableList<String>, word: String, off: List<Pair<Float, Float>>): List<TapToken> {
+        val got = ArrayList<InputToken>()
+        val engine = GestureEngine(object : GestureEngine.Listener {
+            override fun onTokenFinalized(token: InputToken) { got.add(token) }
+            override fun onKeyTransition(streamId: StreamId, code: Int) {}
+            override fun onAllPointersUp() {}
+        }).also { it.setGeometry(g, 30f) }
+        DecodeTrace.sink = { lines.add(it) }
+        try {
+            val k = g.keyWidthPx
+            for ((i, ch) in word.withIndex()) {
+                val x = g.centerX(ch - 'a') + off[i].first
+                val y = g.centerY(ch - 'a') + off[i].second
+                val t = 1_000L + 200L * i
+                engine.onPointerDown(0, x * k, y * k, t)
+                engine.onPointerMove(0, (x + 0.05f) * k, y * k, t + 30)
+                engine.onPointerUp(0, (x + 0.05f) * k, y * k, t + 60)
+            }
+        } finally {
+            DecodeTrace.sink = null
+        }
+        return got.map { it as TapToken }
+    }
+
+    @Test
+    fun aTapLogsWhereItLandedAndComesBackThere() {
+        // A tap's letter says which key it took, not where on it: `jt` tapped low on `j` read
+        // the row below on the phone and `it` on the replay, which put the tap on the centre.
+        val lines = ArrayList<String>()
+        val taps = tapped(lines, "jt", listOf(0.04f to 0.27f, -0.12f to -0.08f))
+        assertEquals(1, lines.count { it.startsWith("geometry ") })
+        val tapLines = lines.filter { it.startsWith("tap ") }
+        assertEquals(2, tapLines.size)
+        assertTrue(lines.indexOfFirst { it.startsWith("geometry ") } < lines.indexOfFirst { it.startsWith("tap ") })
+        assertEquals("tap stream=${taps[0].streamId} t=1000 off=0.04,0.27 drift=0.05 n=3", tapLines[0])
+        val traced = tapLines.mapNotNull { TraceReplay.tap(it) }
+        assertEquals(2, traced.size)
+        val board = requireNotNull(lines.firstNotNullOfOrNull { TraceReplay.board(it) })
+        val line = "decode in[en]: " + taps.joinToString(" ") { "tap[${('a' + it.code)},${it.streamId},t=${it.tStart}]" } + " ctx=[]"
+        val back = TraceReplay.tokens(line, board.g, traced).map { it as TapToken }
+        for ((a, b) in taps.zip(back)) {
+            assertEquals(a.code, b.code)
+            assertEquals(a.x, b.x, 0.006f)
+            assertEquals(a.y, b.y, 0.006f)
+        }
+        // With no traced taps the replay keeps them on their centres, as before.
+        val centred = TraceReplay.tokens(line, board.g, emptyList()).map { it as TapToken }
+        for (t in centred) {
+            assertEquals(board.g.centerX(t.code), t.x, 1e-6f)
+            assertEquals(board.g.centerY(t.code), t.y, 1e-6f)
+        }
+    }
+
+    @Test
+    fun aTapLineGoesOnlyWithATapOnAKey() {
+        assertNull(GestureEngine.tapLine(TapToken.apostrophe(StreamId.LEFT, g.alphabet.apostrophe, 5L), g, 0f, 1))
+        val t = TapToken(StreamId.RIGHT, 'k' - 'a', g.centerX('k' - 'a'), g.centerY('k' - 'a'), false, 7L, 60L)
+        assertEquals("tap stream=RIGHT t=7 off=0.00,0.00 drift=0.10 n=4", GestureEngine.tapLine(t, g, 0.1f, 4))
+        // A stroke writes a path line, never a tap line.
+        val lines = ArrayList<String>()
+        drawn(lines)
+        assertEquals(0, lines.count { it.startsWith("tap ") })
+    }
+
+    @Test
+    fun aSpacebarTapLogsItsPointOnTheBoardsFrame() {
+        val lines = ArrayList<String>()
+        val engine = GestureEngine(object : GestureEngine.Listener {
+            override fun onTokenFinalized(token: InputToken) {}
+            override fun onKeyTransition(streamId: StreamId, code: Int) {}
+            override fun onAllPointersUp() {}
+        }).also { it.setGeometry(g, 30f) }
+        val k = g.keyWidthPx
+        engine.traceSpaceTap(5.2f * k, 4.1f * k, 2.5f * k, 3.6f * k, 7.5f * k, 4.8f * k)
+        assertTrue(lines.isEmpty())
+        DecodeTrace.sink = { lines.add(it) }
+        try {
+            engine.traceSpaceTap(5.2f * k, 4.1f * k, 2.5f * k, 3.6f * k, 7.5f * k, 4.8f * k)
+        } finally {
+            DecodeTrace.sink = null
+        }
+        assertEquals(2, lines.size)
+        assertTrue(lines[0].startsWith("geometry "))
+        assertEquals("space tap at=5.20,4.10 key=2.50,3.60,7.50,4.80", lines[1])
     }
 }

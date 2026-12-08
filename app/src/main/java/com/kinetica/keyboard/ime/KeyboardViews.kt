@@ -206,6 +206,8 @@ internal class KeyboardViews(private val ime: KineticaIME) {
             if (ime.config.trailColorMode == "theme") theme.accentHue else ime.config.trailBaseHue
         kv.trailCycles = ime.config.trailColorMode == "rainbow"
         kv.setTrailTone(ime.config.trailSaturation, ime.config.trailValue)
+        kv.trailWidthDp = ime.config.trailWidthDp
+        kv.trailAlphaPct = ime.config.trailAlphaPct
         kv.keyBorderDp = ime.config.keyBorderDp
         kv.swipeLook = ime.config.swipeLook
         kv.longPressMs = ime.config.longPressMs
@@ -339,7 +341,7 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         } else {
             ime.config.language
         }
-        if (ime.config.enabledLanguages.size > 1) parts.add(named.uppercase())
+        if (ime.config.enabledLanguages.size > 1) parts.add(spacebarCode(named))
         if (ime.config.peckMode) parts.add("TAP")
         return if (parts.isEmpty()) null else parts.joinToString(" · ")
     }

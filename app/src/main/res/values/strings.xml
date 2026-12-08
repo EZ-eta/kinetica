@@ -18,6 +18,7 @@
     <string name="subtype_nb_no" translatable="false">Norsk</string>
     <string name="subtype_ro_ro" translatable="false">Română</string>
     <string name="subtype_pt_br" translatable="false">Português (Brasil)</string>
+    <string name="subtype_pt_pt" translatable="false">Português (Portugal)</string>
     <string name="subtype_ru_ru" translatable="false">Русский</string>
     <string name="subtype_uk_ua" translatable="false">Українська</string>
     <string name="subtype_he_il" translatable="false">עברית</string>
@@ -120,19 +121,47 @@
     <string name="tip_shortcut_row_summary">Choose them for the bar; the ?123 menu has its own set</string>
     <string name="tip_midword_title">Tap inside a word to change it</string>
     <string name="tip_midword_summary">The bar offers other words for the whole word; pick one and it is replaced</string>
-    <string name="tip_ctrl_title">Ctrl and a key</string>
+    <string name="tip_ctrl_title">Key combinations</string>
     <!-- Keep a, c, v and Del as they are: they are typed into the field. -->
-    <string name="tip_ctrl_summary">Set a chord or an edge swipe to Ctrl + key and type the key: a, c, v, Del</string>
+    <string name="tip_ctrl_summary">Set a chord, an edge swipe or a spacebar swipe to Key combination and type it: Ctrl+C, Alt+Tab, Shift+Tab, Ctrl+Del</string>
     <string name="tip_backup_title">Keep everything in one file</string>
     <string name="tip_backup_summary">Backup saves every setting, learned word, chord and swipe, and restores them on another phone</string>
     <string name="tip_learned_title">See what Kinetica learned</string>
     <string name="tip_learned_summary">Dictionary lists your learned and blocked words, per language</string>
     <string name="tip_bigger_dictionary_title">A bigger dictionary</string>
-    <string name="tip_bigger_dictionary_summary">Dictionary imports an AOSP word list and merges it on the phone, with no network</string>
+    <string name="tip_bigger_dictionary_summary">Dictionary imports an AOSP word list and merges up to 70 000 new words on the phone, with no network</string>
     <string name="tip_search_title">Search the settings</string>
     <string name="tip_search_summary">The search icon finds a setting by the word you use for it</string>
     <string name="tip_layouts_title">Split or one-handed</string>
     <string name="tip_layouts_summary">Layout mode: full width, right, left, split or one-handed, and its own keys for landscape</string>
+    <string name="tip_edit_page_title">Slide up on ?123 for the editing page</string>
+    <string name="tip_edit_page_summary">Arrows, selection, copy and paste on a page of their own. Its keys can be changed</string>
+    <string name="tip_clipboard_title">Paste an earlier copy</string>
+    <string name="tip_clipboard_summary">Keep clipboard history, off by default, holds the last 20 copies; the bar\'s clipboard shortcut lists them</string>
+    <string name="tip_emoji_search_title">Search emoji by name</string>
+    <string name="tip_emoji_search_summary">In the emoji pane tap Search and type a word, in any of the keyboard\'s languages</string>
+    <string name="tip_autofill_title">Fill passwords from the bar</string>
+    <string name="tip_autofill_summary">A password manager\'s suggestions show in the bar\'s place, Android 11 and later. The keyboard never sees what they fill</string>
+    <string name="tip_space_after_mark_title">Punctuation brings its own space</string>
+    <string name="tip_space_after_mark_summary">A full stop or comma after a swiped or picked word takes the space; a space tap right after it is not doubled</string>
+    <string name="tip_guess_title">A swipe that matches no word</string>
+    <string name="tip_guess_summary">Its keys are written as swiped. A space keeps and learns them, backspace takes them back</string>
+    <string name="tip_tap_tolerance_title">Taps that land a row off</string>
+    <string name="tip_tap_tolerance_summary">Tap tolerance, off by default: a word typed with taps only also reads the key above or below each tap</string>
+    <string name="tip_shift_slide_title">Hold shift to switch the slide step</string>
+    <string name="tip_shift_slide_summary">Off by default. Shift held makes the spacebar and backspace slides move by word instead of letter, or the other way</string>
+    <string name="tip_spacebar_swipes_title">Swipe the spacebar up or down</string>
+    <string name="tip_spacebar_swipes_summary">Edge swipe shortcuts gives the spacebar an action up and one down; sideways still moves the cursor</string>
+    <string name="tip_shift_recase_title">Tap shift to recase a word</string>
+    <string name="tip_shift_recase_summary">Off by default. With the cursor in a word or text selected, shift turns it lowercase, Title case, then UPPERCASE</string>
+    <string name="tip_menu_on_lift_title">Open a long-press menu on lift</string>
+    <string name="tip_menu_on_lift_summary">Off by default. A held key opens its menu when you lift, then a tap picks; good with a very short long-press time</string>
+    <string name="tip_emoji_key_title">Turn comma or period into an emoji key</string>
+    <string name="tip_emoji_key_summary">Comma key or Period key, Emoji picker: a tap opens the emoji, a hold still gives the mark</string>
+    <string name="tip_add_word_title">Teach a word before you type it</string>
+    <string name="tip_add_word_summary">Dictionary, a language, Review learned words: Add takes it with its capitals, suggested at once</string>
+    <string name="tip_rare_words_title">Rare words on the first page</string>
+    <string name="tip_rare_words_summary">German, Dutch, Norwegian, Polish and Italian hold 100 000 rarer words. Off, they start on the bar\'s second page</string>
     <string name="pref_height_title">Keyboard height (% of screen)</string>
     <string name="pref_height_landscape_title">Keyboard height in landscape (% of screen)</string>
     <string name="pref_landscape_arrangement_title">Keys in landscape</string>
@@ -143,7 +172,9 @@
     <string name="pref_drag_handle_title">Resize handle height</string>
     <string name="pref_drag_handle_summary">The grip above the suggestion bar, in dp. 0 removes it; the height slider above still resizes the keyboard</string>
     <string name="pref_key_arrangement_title">Letter arrangement</string>
-    <string name="pref_key_arrangement_summary">Which letter sits on which key; accents, digits and symbols stay put. AZERTY is for French only and also moves M to the middle row. Choosing French switches to AZERTY unless you picked an arrangement here</string>
+    <string name="pref_key_arrangement_summary">Which letter sits on which key; accents, digits and symbols stay put. AZERTY is for French only and also moves M to the middle row. Choosing French switches to AZERTY unless you picked another arrangement here, or keep this one below</string>
+    <string name="pref_keep_arrangement_title">Keep this arrangement for every language</string>
+    <string name="pref_keep_arrangement_summary">Choosing French no longer switches to AZERTY: the arrangement above stays for every language</string>
     <string name="pref_layout_mode_title">Layout mode</string>
     <string name="pref_auto_capitalize_title">Capitalize sentences</string>
     <string name="pref_auto_capitalize_summary">A capital after a full stop. Off: none there. English I has its own switch</string>
@@ -189,6 +220,34 @@
     <string name="pref_key_alpha_title">Key opacity over the image (%)</string>
     <string name="pref_vibration_title">Vibration on key press</string>
     <string name="pref_vibration_intensity_title">Vibration intensity</string>
+    <string name="pref_tap_tolerance_title">Tap tolerance</string>
+    <string name="pref_tap_tolerance_summary">A word typed with taps only also reads the key straight above or below each tap. The bar may then lead a word one key off what you typed</string>
+    <string name="tap_calibration_board_changed">Tap calibration paused: the keyboard changed. Calibrate again in Settings</string>
+    <string name="tap_calibration_stopped">Tap calibration stopped: it read fewer taps right than your taps alone. Calibrate again in Settings</string>
+    <string name="pref_tap_calibration_screen_title">Tap calibration</string>
+    <string name="pref_tap_calibration_screen_summary">Tap a set of words so each key is read where your thumbs land on it</string>
+    <string name="pref_tap_calibration_title">Use tap calibration</string>
+    <string name="pref_tap_calibration_summary">Taps are read where your thumbs land, once a calibration read more taps right than your taps alone. Swipes are untouched</string>
+    <string name="tap_calibration_portrait">Portrait</string>
+    <string name="tap_calibration_landscape">Landscape</string>
+    <string name="tap_calibration_row_none">%1$s: not calibrated</string>
+    <string name="tap_calibration_row_applied">%1$s: on their letter %2$d of %3$d, raw %4$d</string>
+    <string name="tap_calibration_row_no_gain">%1$s: no gain, not used (%2$d of %3$d, raw %4$d)</string>
+    <string name="tap_calibration_row_stopped">%1$s: stopped, it lost taps on your typing (%2$d of %3$d, raw %4$d)</string>
+    <string name="tap_calibration_intro">With Kinetica as the keyboard, tap each word as you type, one tap per letter, then space. No swipes, and leave your mistakes: it learns from the misses. A backspace starts the word again. The card comes twice: one pass checks the other.</string>
+    <string name="tap_calibration_step">Word %1$d of %2$d, pass %3$d of %4$d</string>
+    <string name="tap_calibration_thumbs">Taps so far: left thumb %1$d, right thumb %2$d</string>
+    <string name="tap_calibration_field_hint">Tap the word here, then space</string>
+    <string name="tap_calibration_refused_count">Taps: %1$d, letters: %2$d. Tap the word again</string>
+    <string name="tap_calibration_refused_taps">Taps only, no swipes: tap the word again</string>
+    <string name="tap_calibration_refused_board">This keyboard lacks a letter of the word: switch to a Latin layout</string>
+    <string name="tap_calibration_restarted">The keyboard changed: the run starts again</string>
+    <string name="tap_calibration_result">Taps: %1$d, each pass read by the other\'s fit. On their letter: raw %2$d, calibrated %3$d. Gained %4$d, lost %5$d.</string>
+    <string name="tap_calibration_thumb_means">From the key centres, in key widths: left thumb %1$.2f across, %2$.2f down; right thumb %3$.2f across, %4$.2f down.</string>
+    <string name="tap_calibration_applied">Applied in %1$s. Typing &gt; Use tap calibration turns it off.</string>
+    <string name="tap_calibration_not_applied">Not applied: calibrated taps were no more often on their letter than your taps alone.</string>
+    <string name="tap_calibration_again">Calibrate again</string>
+    <string name="tap_calibration_close">Done</string>
     <string name="pref_trail_color_title">Swipe colour</string>
     <string name="pref_language_title">Primary language</string>
     <string name="pref_enabled_languages_title">Enabled languages</string>
@@ -200,7 +259,7 @@
     <string name="pref_retype_button_dp_summary">Wider is easier to hit with a case on. Every dp comes out of the words</string>
     <string name="pref_british_spelling_title">British spelling</string>
     <string name="pref_british_spelling_summary">Rank colour, centre and organise above the American spellings. English only</string>
-    <string name="pref_enabled_languages_summary">Languages the language switch cycles through (order: English, Italiano, Español, Polski, Čeština, Nederlands, Deutsch, Français, Norsk, Română, Português, then the experimental Русский, עברית, العربية, Українська)</string>
+    <string name="pref_enabled_languages_summary">Languages the language switch cycles through (order: English, Italiano, Español, Polski, Čeština, Nederlands, Deutsch, Français, Norsk, Română, Português (Brasil), Português (Portugal), then the experimental Русский, עברית, العربية, Українська)</string>
     <string name="pref_peck_mode_title">Peck-type mode</string>
     <!-- TAP is the spacebar's own label and stays in English. -->
     <string name="pref_peck_mode_summary">No swiping, suggestions or autocorrect: every tap types exactly its letter. For slang and words the dictionary keeps changing. The spacebar shows TAP while it is on</string>
@@ -226,6 +285,8 @@
     <string name="pref_private_weight_slide_title">Slides learn in private fields</string>
     <string name="pref_private_weight_slide_summary">In a field that asks for no learning, such as an incognito tab, sliding a held suggestion still changes its weight. Nothing else is learned there. Never in a password field</string>
     <string name="pref_retype_avoids_title">Retype offers a different word</string>
+    <string name="pref_retype_chain_title">Retype again deletes the word before</string>
+    <string name="pref_retype_chain_summary">Each retype right after another deletes one more word back, as the backspace slide steps</string>
     <string name="pref_retype_avoids_summary">After the retype button, the rejected word moves to the end of the bar instead of leading again. It stays pickable</string>
     <string name="pref_group_look_title">Theme and look</string>
     <string name="pref_group_look_summary">Theme, colours, background image, swipe trail</string>
@@ -354,11 +415,11 @@
     <string name="shortcut_key_mode" translatable="false">\?123</string>
     <string name="chord_kind_label">This chord</string>
     <string name="chord_kind_text">Text</string>
-    <string name="chord_kind_combo">Ctrl + key</string>
+    <string name="chord_kind_combo">Key combination</string>
     <string name="chord_kind_shift_tab">Shift+Tab</string>
     <!-- Del, Tab, Left, Home, Backspace, Shift+ and Alt+ are what the field accepts: keep them in English. -->
-    <string name="combo_key_unsendable">Not a key Ctrl can press: a letter, a digit, or a name such as Del, Tab or Left</string>
-    <string name="combo_key_hint">Key to press with Ctrl: c, v, a, Del, Backspace, Tab, Left, Home…; Shift+ or Alt+ in front adds that too</string>
+    <string name="combo_key_unsendable">Ctrl, Alt or Shift, then one key: a letter, a digit, or a name such as Del, Tab or Left</string>
+    <string name="combo_key_hint">Ctrl, Alt or Shift and a key: Ctrl+C, Alt+Tab, Shift+Tab, Ctrl+Del, Ctrl+Shift+Left, Ctrl+Home…</string>
     <string name="chord_kind_paste">Paste</string>
     <string name="chord_kind_copy">Copy</string>
     <string name="chord_kind_cut">Cut</string>
@@ -513,6 +574,8 @@
     <string name="pref_bar_space_bold_title">Bold the word space writes</string>
     <string name="pref_bar_word_marks_title">Mark new and personal words</string>
     <string name="pref_bar_word_marks_summary">A mark beside each word: + learned when you write it, ? unknown and not learned here, C your own. None for a dictionary word</string>
+    <string name="pref_bar_rare_first_page_title">Rare words on the first page</string>
+    <string name="pref_bar_rare_first_page_summary">Rare words, such as long compounds, take a place on the first page when they fit better. Off, they start on the second page, after the common words</string>
     <string name="pref_bar_space_bold_summary">Only the word a space would write is bold, none if it is not on the bar. The letters you tapped come second, not last</string>
     <string name="pref_enter_hold_sends_title">Hold enter to send</string>
     <string name="pref_enter_hold_sends_summary">In a multi-line field with an action, such as a chat box, a tap on enter writes a new line and a hold runs the action. Single-line fields and the symbol pages keep the action on the tap</string>
@@ -656,7 +719,7 @@
         <item quantity="other">%1$s · %2$d commits, suggested from %3$d</item>
     </plurals>
     <string name="dict_word_row_taken_back">%1$s · taken back, not suggested</string>
-    <string name="dict_words_help">The number counts how often you typed the word; sliding it up on the bar adds more. From %1$d it is suggested; below that it is kept but not suggested. Tick words to delete or raise them; with Capitals only, to write them lowercase.</string>
+    <string name="dict_words_help">The number counts how often you typed the word; sliding it up on the bar adds more. From %1$d it is suggested; below that it is kept but not suggested. Tick words to delete or raise them; with Capitals only, to write them lowercase. A word added here starts at %1$d.</string>
     <string name="dict_word_raise_checked">Raise ticked</string>
     <string name="dict_words_capitals_only">Capitals only</string>
     <string name="dict_word_lowercase_checked">Lowercase ticked</string>
@@ -671,6 +734,13 @@
     <string name="dict_word_search_hint">Search learned words</string>
     <string name="dict_words_order_hint">Order</string>
     <string name="dict_word_search_empty">No learned word matches that.</string>
+    <string name="dict_words_none">No learned words yet. Add one above, written as it should appear.</string>
+    <string name="dict_words_add_hint">Word to add, with its capitals</string>
+    <string name="dict_words_add_count_hint">Count</string>
+    <string name="dict_words_add">Add</string>
+    <string name="dict_words_add_not_a_word">Letters only, an apostrophe inside, up to 40 letters</string>
+    <string name="dict_words_add_count">A count of 1 or more</string>
+    <string name="dict_words_added">Added %1$s, count %2$d</string>
     <string name="dict_word_delete_checked">Delete ticked</string>
     <plurals name="dict_words_delete_confirm">
         <item quantity="one">Delete %1$d learned word and its weight? Typing it again will learn it back.</item>
@@ -683,6 +753,10 @@
     <string name="dict_reset_personal">Reset personal dictionary</string>
     <string name="dict_reset_confirm">Delete all learned words and personal weights for %1$s? This cannot be undone.</string>
     <string name="dict_import_done">Merged dictionary imported: %1$d new words added</string>
+    <string name="dict_import_done_capped">Merged dictionary imported. New words added: %1$d. Rarer words left out: %2$d</string>
+    <string name="dict_import_too_large">Import failed: the list is too large for this phone</string>
+    <string name="dict_import_failed_memory">The imported list did not fit in memory, so the built-in list is in use. Remove it or import a smaller one.</string>
+    <string name="dict_import_failed_size">The imported list is larger than the keyboard can hold, so the built-in list is in use. Import it again to keep its most frequent words, or remove it.</string>
     <string name="dict_import_not_wordlist">Not an AOSP wordlist.combined file (no word entries found)</string>
     <string name="dict_import_not_personal">Not a Kinetica personal dictionary export</string>
     <string name="dict_import_failed">Import failed: could not read the file</string>
@@ -694,7 +768,7 @@
     <string name="dict_personal_import_mode_message">Merge adds the file\'s counts onto what is already learned. Replace deletes all learned words for this language first.</string>
     <string name="dict_personal_import_merge">Merge</string>
     <string name="dict_personal_import_replace">Replace</string>
-    <string name="dict_import_note">Takes an AOSP wordlist.combined file, such as main_it from the Helium314/aosp-dictionaries mirror (Apache-2.0). It is merged with the bundled list on the phone; abbreviations, offensive entries and spellings missing a bundled word\'s accents are dropped. Word pairs stay the bundled ones.</string>
+    <string name="dict_import_note">Takes an AOSP wordlist.combined file, such as main_it from the Helium314/aosp-dictionaries mirror (Apache-2.0). It is merged with the bundled list on the phone; abbreviations, offensive entries and spellings missing a bundled word\'s accents are dropped. Word pairs stay the bundled ones. At most 70 000 new words are added, the most frequent: a larger list does not fit in the keyboard\'s memory.</string>
 
     <string name="pref_backspace_char_slide_title">Backspace slide deletes letters</string>
     <string name="pref_backspace_undo_title">Backspace undoes the last tap or swipe</string>
@@ -709,7 +783,7 @@
     <string name="pref_shortcuts_button_title">Shortcuts button on the suggestion bar</string>
     <string name="pref_shortcuts_button_summary">A button at the left end of the bar while it shows words. One tap brings back the shortcuts, until your next key; another tap brings back the words</string>
     <string name="pref_shift_swaps_slides_title">Hold shift to swap the slide step</string>
-    <string name="pref_shift_swaps_slides_summary">While shift is held, the spacebar and backspace slides move by letter instead of word, or by word instead of letter. Shift does not change case after such a slide</string>
+    <string name="pref_shift_swaps_slides_summary">While shift is held, the spacebar and backspace slides move by letter instead of word, or by word instead of letter, from the next step on, so a backspace slide back under shift returns a staged word letter by letter. Shift does not change case after such a slide</string>
     <string name="pref_spacebar_word_slide_title">Spacebar slide moves by word</string>
 
     <string name="pref_spacebar_word_slide_summary">The spacebar slide moves the cursor a word at a time, as the backspace slide does. Punctuation moves with the word</string>
@@ -792,12 +866,12 @@
     <string name="pref_emoji_key_summary">Makes the emoji picker the first long-press option on the comma key</string>
     <string name="pref_emoji_tone_title">Emoji skin tone</string>
     <string name="pref_comma_mode_title">Comma key</string>
-    <string name="pref_comma_mode_summary">Keep the comma, remove it (the spacebar widens), or make it a character, text or action of your own. A repurposed key keeps the comma in its long-press menu</string>
+    <string name="pref_comma_mode_summary">Keep the comma, remove it (the spacebar widens), or make it a character, text, action or the emoji picker. A repurposed key keeps the comma in its long-press menu</string>
     <string name="pref_period_alternates_title">Period long-press symbols</string>
     <string name="pref_comma_alternates_title">Comma long-press symbols</string>
     <string name="pref_punctuation_alternates_summary">Space-separated, up to eight. Leave blank to keep the built-in list. A shortcut\'s bar symbol or its name, such as :paste, runs it</string>
     <string name="pref_period_mode_title">Period key</string>
-    <string name="pref_period_mode_summary">Keep the period, remove it (the spacebar widens), or make it a character, text or action of your own. Removing both keys drops the emoji long-press they share</string>
+    <string name="pref_period_mode_summary">Keep the period, remove it (the spacebar widens), or make it a character, text, action or the emoji picker. A repurposed key keeps the period in its long-press menu. Removing both keys drops the emoji long-press they share</string>
     <string name="pref_period_custom_title">Period key custom text</string>
     <string name="pref_period_custom_summary">Used by the custom character and custom text options above</string>
     <string name="pref_comma_custom_title">Comma key custom text</string>
@@ -814,6 +888,8 @@
     <string name="theme_preview_note_fixed">Preview: this palette ignores the colour. Choose Custom colour to use it.</string>
     <string name="pref_theme_color_hex_title">Theme colour</string>
     <string name="pref_trail_color_hex_title">Custom trail colour</string>
+    <string name="pref_trail_width_title">Trail width (dp)</string>
+    <string name="pref_trail_alpha_title">Trail opacity (%)</string>
     <string name="pref_look_sets_title">Day and night looks</string>
     <string name="pref_look_sets_summary_off">One look, day and night</string>
     <string name="pref_look_sets_summary_on">The night look shows while the phone is in dark theme</string>

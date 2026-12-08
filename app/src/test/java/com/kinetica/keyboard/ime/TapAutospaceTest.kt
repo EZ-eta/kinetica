@@ -130,6 +130,15 @@ class TapAutospaceTest {
                     literalIsStandaloneLetter = StandaloneLetters.isWord(letter, "pt"),
                 ),
             )
+            assertEquals(
+                "European Portuguese '$letter' autospace",
+                letter in "aeo",
+                fires(
+                    literal = letter.toString(),
+                    literalIsWord = true,
+                    literalIsStandaloneLetter = StandaloneLetters.isWord(letter, "pt_pt"),
+                ),
+            )
         }
     }
 

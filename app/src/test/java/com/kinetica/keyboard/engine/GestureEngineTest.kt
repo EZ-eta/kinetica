@@ -225,4 +225,27 @@ class GestureEngineTest {
         assertEquals('j' - 'a', split.letterNear(9.0f, 2.25f))
         assertEquals('h' - 'a', split.letterNear(7.52f, 1.52f))
     }
+
+    /**
+     * Gate capture 73, step 4: `z` held for `zorvak` past the long press, its stream dropped for
+     * the menu, then given back at its own down point and time when the right thumb lands on `o`.
+     * It lifts last but leads the word, a tap on the left.
+     */
+    @Test
+    fun aHeldLetterGivenBackLeadsTheWord() {
+        val t0 = 16_853_315L
+        assertTrue(down(0, 'z', t0))
+        engine.cancelPointer(0)
+        assertTrue(down(0, 'z', t0))
+        assertTrue(down(1, 'o', t0 + 620))
+        up(1, 'o', t0 + 700)
+        up(0, 'z', t0 + 760)
+        val word = tokens.sortedBy { it.tStart }
+        assertEquals(2, word.size)
+        val z = word[0] as TapToken
+        assertEquals('z' - 'a', z.code)
+        assertEquals(StreamId.LEFT, z.streamId)
+        assertEquals(t0, z.tStart)
+        assertEquals(StreamId.RIGHT, (word[1] as TapToken).streamId)
+    }
 }

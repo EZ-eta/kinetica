@@ -344,7 +344,8 @@ class RealDictionaryTest {
         val p = assetPath("it_wordlist.txt")
         assumeTrue("it_wordlist asset not found", Files.exists(p))
         val dict = Files.newBufferedReader(p).use { DictionaryLoader.load(it) }
-        val pred = WordPredictor(dict.trie, BigramTable.EMPTY, TestData.qwertyGeometry(), dict.forms)
+        val g = TestData.qwertyGeometry()
+        val pred = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("it", g))
 
         // Finished words swallowing the next one, the reported bug. Each of these
         // decoded to nothing on device once the space had been taken back.

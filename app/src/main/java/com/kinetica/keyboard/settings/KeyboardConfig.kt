@@ -44,6 +44,7 @@ import com.kinetica.keyboard.ui.EmojiTone
 import com.kinetica.keyboard.ui.Hsv
 import com.kinetica.keyboard.ui.KeyBorder
 import com.kinetica.keyboard.ui.SwipeLook
+import com.kinetica.keyboard.ui.TrailLook
 
 /**
  * Immutable snapshot of all preferences the keyboard consumes, rebuilt on any preference change
@@ -63,6 +64,8 @@ data class KeyboardConfig(
     val layoutMode: LayoutMode,
     /** Letter arrangement: qwerty | qwertz | qzerty. */
     val keyArrangement: String,
+    /** [keyArrangement] for every language: a language change never writes it. */
+    val keepArrangement: Boolean,
     val autospace: Boolean,
     /** Capitalize the first word of a sentence. */
     val autoCapitalize: Boolean,
@@ -88,6 +91,10 @@ data class KeyboardConfig(
     /** Saturation and value of the trail; the presets draw at the retired slider's. */
     val trailSaturation: Float,
     val trailValue: Float,
+    /** A fresh trail's width, dp. */
+    val trailWidthDp: Int,
+    /** The trail's opacity, percent. */
+    val trailAlphaPct: Int,
     /** The line round each key in dp; 0 = off. */
     val keyBorderDp: Int,
     /** The background image's pick stamp, empty for none ([Prefs.BACKDROP]). */
@@ -108,6 +115,8 @@ data class KeyboardConfig(
     /** The spacebar's own lead-in before a tap is a spacebar chord. */
     val spaceChordArmMs: Long,
     val retypeAvoidsRejected: Boolean,
+    /** A retype right after a retype takes the word before. */
+    val retypeChain: Boolean = Prefs.DEFAULT_RETYPE_CHAIN,
     /** A weight slide learns in a no-learning field; the slide is the one deliberate learn there. */
     val privateWeightSlide: Boolean,
     val autocorrectConfidence: Float?,   // null = autocorrect off
@@ -181,6 +190,12 @@ data class KeyboardConfig(
     val autofillPills: Boolean,
     /** A mark on each bar word for what it is to the dictionaries. */
     val barWordMarks: Boolean,
+    /** Rare words compete for the bar's first page by score. */
+    val barRareFirstPage: Boolean,
+    /** Words typed with taps only reach the next row's nearest keys. */
+    val tapTolerance: Boolean,
+    /** Taps are read through this device's calibration where one applies ([Prefs.TAP_CALIBRATION]). */
+    val tapCalibration: Boolean,
     /** Recent-word columns swap up for the word above. */
     val recentSwipeReversed: Boolean,
     /** Keys show their ?123 chords while it is held. */
@@ -340,6 +355,7 @@ data class KeyboardConfig(
             keyArrangement = prefs.getString(
                 Prefs.KEY_ARRANGEMENT, Prefs.DEFAULT_KEY_ARRANGEMENT,
             ) ?: Prefs.DEFAULT_KEY_ARRANGEMENT,
+            keepArrangement = prefs.getBoolean(Prefs.KEEP_ARRANGEMENT, Prefs.DEFAULT_KEEP_ARRANGEMENT),
             autospace = prefs.getBoolean(Prefs.AUTOSPACE, Prefs.DEFAULT_AUTOSPACE),
             autoCapitalize = prefs.getBoolean(
                 Prefs.AUTO_CAPITALIZE, Prefs.DEFAULT_AUTO_CAPITALIZE,
@@ -381,6 +397,10 @@ data class KeyboardConfig(
             trailBaseHue = trailHue(prefs),
             trailSaturation = trailTone(prefs, Hsv::saturationOf, 0.85f),
             trailValue = trailTone(prefs, Hsv::valueOf, 1f),
+            trailWidthDp = prefs.getInt(Prefs.TRAIL_WIDTH, TrailLook.WIDTH_DEFAULT)
+                .coerceIn(TrailLook.WIDTH_MIN, TrailLook.WIDTH_MAX),
+            trailAlphaPct = prefs.getInt(Prefs.TRAIL_ALPHA, TrailLook.ALPHA_DEFAULT)
+                .coerceIn(TrailLook.ALPHA_MIN, TrailLook.ALPHA_MAX),
             swipeLook = SwipeLook.fromPref(prefs.getString(Prefs.SWIPE_LOOK, Prefs.DEFAULT_SWIPE_LOOK)),
             keyBorderDp = if (prefs.getBoolean(Prefs.KEY_BORDERS, Prefs.DEFAULT_KEY_BORDERS)) {
                 prefs.getInt(Prefs.KEY_BORDER_WIDTH, Prefs.DEFAULT_KEY_BORDER_WIDTH)
@@ -406,6 +426,7 @@ data class KeyboardConfig(
             retypeAvoidsRejected = prefs.getBoolean(
                 Prefs.RETYPE_AVOIDS_REJECTED, Prefs.DEFAULT_RETYPE_AVOIDS_REJECTED,
             ),
+            retypeChain = prefs.getBoolean(Prefs.RETYPE_CHAIN, Prefs.DEFAULT_RETYPE_CHAIN),
             privateWeightSlide = prefs.getBoolean(
                 Prefs.PRIVATE_WEIGHT_SLIDE, Prefs.DEFAULT_PRIVATE_WEIGHT_SLIDE,
             ),
@@ -493,6 +514,9 @@ data class KeyboardConfig(
             barSpaceBold = prefs.getBoolean(Prefs.BAR_SPACE_BOLD, Prefs.DEFAULT_BAR_SPACE_BOLD),
             autofillPills = prefs.getBoolean(Prefs.AUTOFILL_PILLS, Prefs.DEFAULT_AUTOFILL_PILLS),
             barWordMarks = prefs.getBoolean(Prefs.BAR_WORD_MARKS, Prefs.DEFAULT_BAR_WORD_MARKS),
+            barRareFirstPage = prefs.getBoolean(Prefs.BAR_RARE_FIRST_PAGE, Prefs.DEFAULT_BAR_RARE_FIRST_PAGE),
+            tapTolerance = prefs.getBoolean(Prefs.TAP_TOLERANCE, Prefs.DEFAULT_TAP_TOLERANCE),
+            tapCalibration = prefs.getBoolean(Prefs.TAP_CALIBRATION, Prefs.DEFAULT_TAP_CALIBRATION),
             chordLabels = prefs.getBoolean(Prefs.CHORD_LABELS, Prefs.DEFAULT_CHORD_LABELS),
             spaceChordWiggle = prefs.getBoolean(Prefs.SPACE_CHORD_WIGGLE, Prefs.DEFAULT_SPACE_CHORD_WIGGLE),
             triggerCase = TriggerCase.fromPref(prefs.getString(Prefs.TRIGGER_CASE, Prefs.DEFAULT_TRIGGER_CASE)),
@@ -595,12 +619,12 @@ data class KeyboardConfig(
         }
 
         private val PUNCTUATION_MODES =
-            setOf("keep", "remove", "char", "text", "paste", "select_all")
+            setOf("keep", "remove", "char", "text", "paste", "select_all", "emoji")
 
         /**
          * A char/text mode without usable custom content degrades to "keep" (never a blank key),
          * and so do unknown values from stale prefs. Shared by the comma and the period, which
-         * have the same six modes and both default to "keep".
+         * have the same seven modes and both default to "keep".
          */
         private fun punctuationMode(
             prefs: SharedPreferences,

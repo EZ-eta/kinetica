@@ -28,14 +28,17 @@ import android.content.Context
 import android.os.Handler
 import android.util.Log
 import com.kinetica.keyboard.data.DictionaryStore
+import com.kinetica.keyboard.data.ImportGuard
 import com.kinetica.keyboard.data.KineticaDb
 import com.kinetica.keyboard.data.UserBigram
 import com.kinetica.keyboard.data.UserWord
 import com.kinetica.keyboard.engine.Alphabet
+import com.kinetica.keyboard.engine.BigramTable
 import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.DictionaryLoader
 import com.kinetica.keyboard.engine.KeyboardGeometry
 import com.kinetica.keyboard.engine.KineticaConstants
+import com.kinetica.keyboard.engine.LoadedDictionary
 import com.kinetica.keyboard.engine.WordPredictor
 import com.kinetica.keyboard.settings.KeyboardConfig
 import com.kinetica.keyboard.settings.LanguageMode
@@ -108,6 +111,22 @@ internal class ResidentDictionaries(
     // Count changes since each load's rows were read. Main thread only.
     private val learnJournal = LearnJournal()
 
+    // The installed lists and the inputs each was built from: a reload rebuilds only the changed.
+    private val reuse = ResidentReuse<Pair<LoadedDictionary, BigramTable>>()
+
+    // The installed tails, by language and blocked set alone: a learn or a setting reload keeps them.
+    private val tails = ResidentReuse<LoadedDictionary>()
+
+    // The tails the assets ship, read once.
+    private val shippedTails: Set<String> by lazy {
+        try {
+            context.assets.list("dictionaries").orEmpty().filter { it.endsWith(TAIL_SUFFIX) }.toSet()
+        } catch (e: IOException) {
+            Log.w(KineticaIME.TAG, "dictionary assets unlisted", e)
+            emptySet()
+        }
+    }
+
     /** A count change a load in flight has not read; its install replays it. Main thread. */
     fun noteLearn(lang: String, word: String, amount: Int) = learnJournal.note(lang, word, amount)
 
@@ -150,6 +169,8 @@ internal class ResidentDictionaries(
         val phrases = config().learnPhrases
         // A change of the switch asks a new load, so the flags are set before any decode reads them.
         val strokes = config().apostropheStrokes
+        val enabled = config().enabledLanguages
+        val british = config().britishSpelling
         val rowsRead = FutureTask {
             listOfNotNull(lang, detectLang, extraLang).associateWith { readUserRows(it, phrases) }
         }
@@ -166,75 +187,57 @@ internal class ResidentDictionaries(
                 // Learned words merge into the trie at load, gated and scaled by
                 // PERSONAL_MERGE_MIN_COUNT and USER_FREQ_SCALE (rationale in KineticaConstants).
                 val userRows = read.getValue(lang).words
-                val userWords =
-                    DictionaryLoader.userWordsForMerge(userRows.map { it.word to it.frequency })
                 val pairRows = read.getValue(lang).pairs
-                // Words the user has blocked never reach the trie, so they
-                // cannot be decoded, completed or suggested.
-                val blocked = blockedWords(lang)
                 val allBlocked = allBlockedWords()
-                val swaps = spellingSwaps(lang, config())
-                val dict = openWordlist(lang).bufferedReader().use {
-                    DictionaryLoader.load(it, userWords, blocked, swaps, Alphabet.forLanguage(lang), casesOf(userRows))
-                }
-                val bigrams = context.assets.open(bigramsAsset(lang)).bufferedReader().use {
-                    DictionaryLoader.loadBigrams(it, dict.trie)
-                }
                 // The other enabled language stays resident so swipe decodes consult both
                 // dictionaries, with its own personal counts: both lists rank together, and
                 // one-sided weighting favoured the active language by up to 1.83x on device.
-                var altRows: List<UserWord> = emptyList()
-                var altPairRows: List<UserBigram> = emptyList()
-                val alt = detectLang?.let { other ->
-                    try {
-                        altRows = read.getValue(other).words
-                        altPairRows = read.getValue(other).pairs
-                        val d = openWordlist(other).bufferedReader().use {
-                            DictionaryLoader.load(
-                                it,
-                                DictionaryLoader.userWordsForMerge(
-                                    altRows.map { r -> r.word to r.frequency },
-                                ),
-                                blockedWords(other),
-                                spellingSwaps(other, config()),
-                                Alphabet.forLanguage(other),
-                                casesOf(altRows),
-                            )
-                        }
-                        val b = context.assets.open(bigramsAsset(other)).bufferedReader().use {
-                            DictionaryLoader.loadBigrams(it, d.trie)
-                        }
-                        d to b
-                    } catch (e: IOException) {
-                        Log.w(KineticaIME.TAG, "secondary dictionary load failed for $other", e)
-                        null
-                    }
+                val altRows: List<UserWord> = detectLang?.let { read.getValue(it).words }.orEmpty()
+                val altPairRows: List<UserBigram> = detectLang?.let { read.getValue(it).pairs }.orEmpty()
+                val extraRows: List<UserWord> = extraLang?.let { read.getValue(it).words }.orEmpty()
+                val extraPairRows: List<UserBigram> = extraLang?.let { read.getValue(it).pairs }.orEmpty()
+                // An import is opened only while it is not marked failed and within the cap; a load
+                // that runs out of memory with one open marks it and builds on the bundled lists.
+                val imports = listOfNotNull(lang, detectLang, extraLang).filterTo(HashSet()) { importInUse(it) }
+                // Any of these changed rebuilds every resident; otherwise only those whose inputs did.
+                val scope = ResidentReuse.Scope(
+                    language = lang,
+                    mode = mode.name,
+                    enabled = enabled,
+                    phrases = phrases,
+                    strokes = strokes,
+                    british = british,
+                    lists = listOfNotNull(lang, detectLang, extraLang).associateWith { listStamp(it, it in imports) },
+                )
+                val mainInputs = inputsFor(lang, userRows, config())
+                val altInputs = detectLang?.let { inputsFor(it, altRows, config()) }
+                val extraInputs = extraLang?.let { inputsFor(it, extraRows, config()) }
+                val guarded = ImportGuard.withFallback(imports, ::markImportFailed) { open ->
+                    // An import replaces the bundled list its tail was cut against: no tail under one.
+                    // Tails first: a learned word only a tail holds merges into its list in the tail's spelling.
+                    val tails = listOfNotNull(mainInputs, altInputs, extraInputs).filter { it.lang !in open }.mapNotNull(::loadTail)
+                    val tailBy = tails.associate { it.inputs.lang to it.built }
+                    val main = mainInputs.copy(opened = lang in open)
+                    Built(
+                        checkNotNull(reuse.take(scope, main) { buildResident(main, open, tailBy) }),
+                        altInputs?.let { loadResident(scope, it.copy(opened = it.lang in open), open, tailBy, "secondary") },
+                        extraInputs?.let { loadResident(scope, it.copy(opened = it.lang in open), open, tailBy, "third") },
+                        tails,
+                    )
                 }
-                var extraRows: List<UserWord> = emptyList()
-                var extraPairRows: List<UserBigram> = emptyList()
-                val extra = extraLang?.let { other ->
-                    try {
-                        extraRows = read.getValue(other).words
-                        extraPairRows = read.getValue(other).pairs
-                        val d = openWordlist(other).bufferedReader().use {
-                            DictionaryLoader.load(
-                                it,
-                                DictionaryLoader.userWordsForMerge(extraRows.map { r -> r.word to r.frequency }),
-                                blockedWords(other),
-                                spellingSwaps(other, config()),
-                                Alphabet.forLanguage(other),
-                                casesOf(extraRows),
-                            )
-                        }
-                        val b = context.assets.open(bigramsAsset(other)).bufferedReader().use {
-                            DictionaryLoader.loadBigrams(it, d.trie)
-                        }
-                        d to b
-                    } catch (e: IOException) {
-                        Log.w(KineticaIME.TAG, "third dictionary load failed for $other", e)
-                        null
-                    }
+                if (guarded.fellBack.isNotEmpty()) {
+                    DecodeTrace.log { "  userdict load oom fallback=bundled langs=${guarded.fellBack.sorted().joinToString(",")}" }
                 }
+                val built = guarded.value
+                if (built == null) {
+                    DecodeTrace.log { "  userdict load oom lang=$lang no fallback" }
+                    Log.e(KineticaIME.TAG, "dictionary load ran out of memory for $lang", guarded.error)
+                    return@Thread
+                }
+                val (dict, bigrams) = built.main.built
+                val alt = built.alt?.built
+                val extra = built.extra?.built
+                val tailBy = built.tails.associate { it.inputs.lang to it.built }
                 mainHandler.post {
                     // Two parses race to the main thread: an older one landing after a newer one
                     // would put back older rows, an older trie and an older blocked set.
@@ -243,6 +246,18 @@ internal class ResidentDictionaries(
                         return@post
                     }
                     blockedSpellings = allBlocked
+                    // [l]'s tail ranks with its list's live counts and pairs, flags as its list's.
+                    fun tailOf(l: String?, counts: Map<String, Int>, pairs: Map<String, Int>): WordPredictor? =
+                        tailBy[l]?.let { d ->
+                            WordPredictor(
+                                d.trie, BigramTable.EMPTY, geometry(), d.forms, counts, pairs, language = l ?: "",
+                                blockedSlips = d.blockedSlips,
+                            )
+                                .also {
+                                    strokeApostrophes(it, strokes)
+                                    it.tapOnly = config().tapTolerance
+                                }
+                        }
                     val held = heldInstall.offer(wordPending()) install@{
                         val learns = learnJournal.take(journal) ?: return@install
                         // The user may have toggled languages again mid-parse, or while it was held.
@@ -258,7 +273,12 @@ internal class ResidentDictionaries(
                         personalPairs = pairs
                         val p = WordPredictor(
                             dict.trie, bigrams, geometry(), dict.forms, counts, pairs, lang, dict.learned,
-                        ).also { strokeApostrophes(it, strokes) }
+                            tail = tailOf(lang, counts, pairs),
+                            blockedSlips = dict.blockedSlips,
+                        ).also {
+                            strokeApostrophes(it, strokes)
+                            it.tapOnly = config().tapTolerance
+                        }
                         // Before any decode reads them: no composer holds these predictors yet. By
                         // spelling, as askUserDictReload: a new accented form of a held key is not merged.
                         stale += replayLearns(counts, lang, learns, p::holdsSpelling)
@@ -274,8 +294,11 @@ internal class ResidentDictionaries(
                             WordPredictor(
                                 d.trie, b, geometry(), d.forms, altCounts, altPairs,
                                 language = detectLang ?: "", learnedOnly = d.learned,
+                                tail = tailOf(detectLang, altCounts, altPairs),
+                                blockedSlips = d.blockedSlips,
                             ).also { s ->
                                 strokeApostrophes(s, strokes)
+                                s.tapOnly = config().tapTolerance
                                 stale += replayLearns(altCounts, s.language, learns, s::holdsSpelling)
                             }
                         }
@@ -286,14 +309,30 @@ internal class ResidentDictionaries(
                         extraPairs = xPairs
                         extraLanguage = if (extra != null) extraLang else null
                         extraPredictor = extra?.let { (d, b) ->
-                            WordPredictor(d.trie, b, geometry(), d.forms, xCounts, xPairs, language = extraLang ?: "", learnedOnly = d.learned)
-                                .also { x ->
+                            WordPredictor(
+                                d.trie, b, geometry(), d.forms, xCounts, xPairs,
+                                language = extraLang ?: "", learnedOnly = d.learned,
+                                tail = tailOf(extraLang, xCounts, xPairs),
+                                blockedSlips = d.blockedSlips,
+                            ).also { x ->
                                     strokeApostrophes(x, strokes)
+                                    x.tapOnly = config().tapTolerance
                                     stale += replayLearns(xCounts, x.language, learns, x::holdsSpelling)
                                 }
                         }
+                        val residents = listOfNotNull(built.main, built.alt, built.extra)
+                        reuse.installed(scope, residents)
+                        tails.installed(ResidentReuse.TAIL_SCOPE, built.tails)
                         learnJournal.installed(journal)
                         onReady(p)
+                        DecodeTrace.log {
+                            "  userdict reuse kept=${residents.filter { it.kept }.joinToString(",") { it.inputs.lang }}" +
+                                " built=${residents.filterNot { it.kept }.joinToString(",") { it.inputs.lang }}"
+                        }
+                        DecodeTrace.log {
+                            "  userdict tails kept=${built.tails.filter { it.kept }.joinToString(",") { it.inputs.lang }}" +
+                                " built=${built.tails.filterNot { it.kept }.joinToString(",") { it.inputs.lang }}"
+                        }
                         for ((l, r) in read) DecodeTrace.log { "  userdict rows lang=$l ${r.tally}" }
                         if (learns.isNotEmpty()) DecodeTrace.log { "  userdict install replay learns=${learns.size}" }
                         if (stale.isNotEmpty()) {
@@ -304,6 +343,7 @@ internal class ResidentDictionaries(
                             KineticaIME.TAG,
                             "dictionary ready [$lang]: ${dict.trie.wordCount} words, " +
                                 "${bigrams.size} bigrams, ${dict.forms.size} display forms" +
+                                (tailBy[lang]?.let { t -> ", tail ${t.trie.wordCount} words" } ?: "") +
                                 (detectLang?.let { d -> ", auto-detect vs $d" } ?: "") +
                                 (extraLanguage?.let { x -> " and $x" } ?: "") +
                                 (if (config().languageMode == LanguageMode.FOLLOW) ", no primary" else ""),
@@ -321,6 +361,10 @@ internal class ResidentDictionaries(
                 // On its own thread an exception kills the keyboard; the dictionary already
                 // loaded keeps serving instead.
                 Log.e(KineticaIME.TAG, "dictionary load failed for $lang", e)
+            } catch (e: OutOfMemoryError) {
+                // Past the guarded build (the rows, the install's maps): the same rule, the
+                // dictionary already loaded keeps serving.
+                Log.e(KineticaIME.TAG, "dictionary load ran out of memory for $lang", e)
             }
         }, "kinetica-dict-load").start()
     }
@@ -328,6 +372,13 @@ internal class ResidentDictionaries(
     /** Runs the held install once no word is [wordPending]. */
     fun releaseInstall(wordPending: Boolean) {
         if (heldInstall.release(wordPending)) DecodeTrace.log { "  userdict install run" }
+    }
+
+    /** Every resident predictor reads taps with Tap tolerance as set; a tail takes it at each decode. */
+    fun setTapOnly(on: Boolean) {
+        predictor?.tapOnly = on
+        secondaryPredictor?.tapOnly = on
+        extraPredictor?.tapOnly = on
     }
 
     /** Every resident predictor follows the board on screen. */
@@ -347,6 +398,10 @@ internal class ResidentDictionaries(
         lang == extraLanguage && lang != active -> extraPredictor
         else -> predictor
     }
+
+    /** Whether a resident list, not a tail, holds [word] as a slip row. */
+    fun spellsSlipRow(word: String): Boolean =
+        listOfNotNull(predictor, secondaryPredictor, extraPredictor).any { it.isSlipRow(word) }
 
     /** Live count map backing [lang]'s predictor; the active one by default. */
     fun countsFor(lang: String, active: String): ConcurrentHashMap<String, Int> = when {
@@ -368,23 +423,19 @@ internal class ResidentDictionaries(
     /**
      * The resident languages whose lexicon holds [word], each with its frequency byte there.
      * Empty with one language resident, which leaves every filing to provenance. [listsOnly]
-     * leaves out a spelling only the user's learning put in a trie.
+     * leaves out a spelling only the user's learning put in a trie, and asks the tails when no
+     * list holds it.
      */
     fun heldBy(word: String, active: String, listsOnly: Boolean = false): Map<String, Int> {
         val second = secondaryPredictor ?: return emptyMap()
         val secondLang = secondaryLanguage ?: return emptyMap()
-        val out = HashMap<String, Int>(3)
-        // Held means this exact spelling: `è` is Italian's, not English's through its `e`.
-        fun held(p: WordPredictor, lang: String) {
-            val holds = if (listsOnly) p.holdsListSpelling(word) else p.holdsSpelling(word)
-            if (holds) p.frequencyByte(word).takeIf { it >= 0 }?.let { out[lang] = it }
-        }
-        predictor?.let { held(it, active) }
-        held(second, secondLang)
+        val residents = ArrayList<Pair<WordPredictor, String>>(3)
+        predictor?.let { residents.add(it to active) }
+        residents.add(second to secondLang)
         val third = extraPredictor
         val thirdLang = extraLanguage
-        if (third != null && thirdLang != null) held(third, thirdLang)
-        return out
+        if (third != null && thirdLang != null) residents.add(third to thirdLang)
+        return heldByResidents(word, residents, listsOnly)
     }
 
     /**
@@ -423,11 +474,120 @@ internal class ResidentDictionaries(
         emptySet()
     }
 
-    /** Imported (AOSP-merged) wordlist overrides the bundled asset. */
-    private fun openWordlist(lang: String): java.io.InputStream {
-        val override = DictionaryStore.wordlistOverride(context, lang)
-        return if (override.exists()) override.inputStream() else context.assets.open(wordlistAsset(lang))
+    /** One load's lists and pairs: the active language's, then the second and third, if any; their tails. */
+    private class Built(
+        val main: ResidentReuse.Taken<Pair<LoadedDictionary, BigramTable>>,
+        val alt: ResidentReuse.Taken<Pair<LoadedDictionary, BigramTable>>?,
+        val extra: ResidentReuse.Taken<Pair<LoadedDictionary, BigramTable>>?,
+        val tails: List<ResidentReuse.Taken<LoadedDictionary>>,
+    )
+
+    /**
+     * What [lang]'s list is built from. Learned words merge into the trie, gated and scaled by
+     * PERSONAL_MERGE_MIN_COUNT and USER_FREQ_SCALE; blocked words never reach it, so they cannot be
+     * decoded, completed or suggested. Whether the import opens is set inside the guard.
+     */
+    private fun inputsFor(lang: String, rows: List<UserWord>, config: KeyboardConfig) = ResidentReuse.Inputs(
+        lang = lang,
+        opened = false,
+        extraWords = DictionaryLoader.userWordsForMerge(rows.map { it.word to it.frequency }),
+        blocked = blockedWords(lang),
+        swaps = spellingSwaps(lang, config),
+        cases = casesOf(rows),
+    )
+
+    /**
+     * One resident's list and pairs from [inputs]: the import when it is among [imports]. Its tail in
+     * [tails] spells the learned words only it holds; a tail is built from the same blocked set, so the
+     * inputs still say when the list must be rebuilt.
+     */
+    private fun buildResident(
+        inputs: ResidentReuse.Inputs,
+        imports: Set<String>,
+        tails: Map<String, LoadedDictionary>,
+    ): Pair<LoadedDictionary, BigramTable> {
+        val lang = inputs.lang
+        val d = openWordlist(lang, imports).bufferedReader().use {
+            DictionaryLoader.load(it, inputs.extraWords, inputs.blocked, inputs.swaps, Alphabet.forLanguage(lang), inputs.cases, tails[lang])
+        }
+        val b = context.assets.open(bigramsAsset(lang)).bufferedReader().use {
+            DictionaryLoader.loadBigrams(it, d.trie)
+        }
+        return d to b
     }
+
+    /** A resident beside the active one, reused or built, or null when its list cannot be read. */
+    private fun loadResident(
+        scope: ResidentReuse.Scope,
+        inputs: ResidentReuse.Inputs,
+        imports: Set<String>,
+        tails: Map<String, LoadedDictionary>,
+        role: String,
+    ): ResidentReuse.Taken<Pair<LoadedDictionary, BigramTable>>? = try {
+        reuse.take(scope, inputs) { buildResident(inputs, imports, tails) }
+    } catch (e: IOException) {
+        Log.w(KineticaIME.TAG, "$role dictionary load failed for ${inputs.lang}", e)
+        null
+    }
+
+    /**
+     * The tail of [list]'s language, reused or built, or null where none ships or it cannot be read.
+     * Built from the blocked set alone: learned words merge into the list, never the tail.
+     */
+    private fun loadTail(list: ResidentReuse.Inputs): ResidentReuse.Taken<LoadedDictionary>? {
+        val lang = list.lang
+        val name = "${lang}$TAIL_SUFFIX"
+        if (name !in shippedTails) return null
+        val inputs = ResidentReuse.tailInputs(list)
+        return try {
+            tails.take(ResidentReuse.TAIL_SCOPE, inputs) {
+                context.assets.open("dictionaries/$name").bufferedReader().use {
+                    DictionaryLoader.load(it, blocked = inputs.blocked, alphabet = Alphabet.forLanguage(lang))
+                }
+            }
+        } catch (e: IOException) {
+            Log.w(KineticaIME.TAG, "tail load failed for $lang", e)
+            null
+        }
+    }
+
+    /** [lang]'s list as the scope sees it: the bundled asset, or the import by its size and time. */
+    private fun listStamp(lang: String, imported: Boolean): String {
+        if (!imported) return "bundled"
+        val f = DictionaryStore.wordlistOverride(context, lang)
+        return "import:${f.length()}:${f.lastModified()}"
+    }
+
+    /**
+     * Whether [lang]'s imported list is opened. An import over the cap, made before it, is marked
+     * once here and never opened: opening it ran the keyboard out of memory at every start.
+     */
+    private fun importInUse(lang: String): Boolean {
+        if (!DictionaryStore.wordlistOverride(context, lang).exists()) return false
+        val failure = DictionaryStore.failure(context, lang)
+        val added = DictionaryStore.readInfo(context, lang)?.added
+        if (ImportGuard.opensImport(true, failure, added, KineticaConstants.IMPORT_MAX_ADDED_ROWS)) return true
+        if (failure == null) markImportFailed(lang, ImportGuard.Failure.SIZE)
+        return false
+    }
+
+    private fun markImportFailed(lang: String, failure: ImportGuard.Failure) {
+        try {
+            DictionaryStore.markFailed(context, lang, failure)
+        } catch (e: IOException) {
+            Log.w(KineticaIME.TAG, "import mark failed for $lang", e)
+        }
+        DecodeTrace.log { "  userdict import failed lang=$lang reason=${failure.name.lowercase()}" }
+        Log.w(KineticaIME.TAG, "imported list for $lang not used: ${failure.name.lowercase()}")
+    }
+
+    /** The imported (AOSP-merged) list when [lang] is among [imports], else the bundled asset. */
+    private fun openWordlist(lang: String, imports: Set<String>): java.io.InputStream =
+        if (lang in imports) {
+            DictionaryStore.wordlistOverride(context, lang).inputStream()
+        } else {
+            context.assets.open(wordlistAsset(lang))
+        }
 
     private fun wordlistAsset(lang: String) = "dictionaries/${lang}_wordlist.txt"
     private fun bigramsAsset(lang: String) = "dictionaries/${lang}_bigrams.txt"
@@ -479,6 +639,8 @@ internal class ResidentDictionaries(
         DictionaryLoader.learnedCases(rows.map { Triple(it.word, it.display, it.caseVotes) })
 
     private companion object {
+        const val TAIL_SUFFIX = "_tail.txt"
+
         /** The most used rows a load reads, for their counts; the reads below add what it drops. */
         const val USER_DICT_LIMIT = 5000
         const val USER_PAIR_LIMIT = 5000
@@ -490,6 +652,24 @@ internal class ResidentDictionaries(
          */
         const val USER_MERGE_LIMIT = 20_000
     }
+}
+
+/**
+ * [ResidentDictionaries.heldBy] over [residents], each predictor with its language. Held means this
+ * exact spelling: `è` is Italian's, not English's through its `e`. With no primary language
+ * ([listsOnly]) a word no list holds files by the tail that holds it, a German compound German, not
+ * by the last single-list word.
+ */
+internal fun heldByResidents(word: String, residents: List<Pair<WordPredictor, String>>, listsOnly: Boolean): Map<String, Int> {
+    val out = HashMap<String, Int>(3)
+    for ((p, lang) in residents) {
+        val holds = if (listsOnly) p.holdsListSpelling(word) else p.holdsSpelling(word)
+        if (holds) p.frequencyByte(word).takeIf { it >= 0 }?.let { out[lang] = it }
+    }
+    if (listsOnly && out.isEmpty()) {
+        for ((p, lang) in residents) p.tailFrequencyByte(word).takeIf { it >= 0 }?.let { out[lang] = it }
+    }
+    return out
 }
 
 /**

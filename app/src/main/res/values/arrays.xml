@@ -293,6 +293,7 @@
         <item>Custom text</item>
         <item>Paste</item>
         <item>Select all</item>
+        <item>Emoji picker</item>
     </string-array>
     <string-array name="trigger_case_entries">
         <item>Exact: the trigger as written</item>
@@ -311,6 +312,7 @@
         <item>Custom text</item>
         <item>Paste</item>
         <item>Select all</item>
+        <item>Emoji picker</item>
     </string-array>
     <string-array name="comma_mode_values" translatable="false">
         <item>keep</item>
@@ -319,6 +321,7 @@
         <item>text</item>
         <item>paste</item>
         <item>select_all</item>
+        <item>emoji</item>
     </string-array>
 
     <string-array name="autocorrect_entries">
@@ -397,6 +400,7 @@
         <item>Norsk</item>
         <item>Română</item>
         <item>Português (Brasil)</item>
+        <item>Português (Portugal)</item>
         <item>Русский (experimental)</item>
         <item>Українська (experimental)</item>
         <item>עברית (experimental)</item>
@@ -414,6 +418,7 @@
         <item>no</item>
         <item>ro</item>
         <item>pt</item>
+        <item>pt_pt</item>
         <item>ru</item>
         <item>uk</item>
         <item>he</item>
@@ -432,6 +437,7 @@
         <item>no</item>
         <item>ro</item>
         <item>pt</item>
+        <item>pt_pt</item>
     </string-array>
 
 

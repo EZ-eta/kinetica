@@ -59,5 +59,17 @@ object LearnTips {
         "tip_learned" to Target(null, "pref_dictionary_screen"),
         "tip_bigger_dictionary" to Target(null, "pref_dictionary_screen"),
         "tip_layouts" to Target("pref_group_size", "pref_layout_mode"),
+        "tip_edit_page" to Target("pref_group_keys", "pref_edit_page"),
+        "tip_clipboard" to Target("pref_group_clips", "pref_clip_history"),
+        "tip_autofill" to Target("pref_group_bar", "pref_autofill_pills"),
+        "tip_space_after_mark" to Target("pref_group_spacing", "pref_space_after_mark"),
+        "tip_tap_tolerance" to Target("pref_group_typing", "pref_tap_tolerance"),
+        "tip_shift_slide" to Target("pref_group_gestures_more", "pref_shift_swaps_slides"),
+        "tip_spacebar_swipes" to Target("pref_group_gestures", "pref_edge_swipes_screen"),
+        "tip_shift_recase" to Target("pref_group_keys", "pref_shift_tap_recases"),
+        "tip_menu_on_lift" to Target("pref_group_keys", "pref_hold_menu_on_lift"),
+        "tip_emoji_key" to Target("pref_group_keys", "pref_comma_mode"),
+        "tip_add_word" to Target(null, "pref_dictionary_screen"),
+        "tip_rare_words" to Target("pref_group_bar", "pref_bar_rare_first_page"),
     )
 }

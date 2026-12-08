@@ -24,8 +24,13 @@
 
 package com.kinetica.keyboard.ime
 
+import com.kinetica.keyboard.keys.DeleteSpan
 import com.kinetica.keyboard.keys.EditorAction
+import com.kinetica.keyboard.settings.Prefs
+import java.nio.file.Files
+import java.nio.file.Paths
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -248,6 +253,58 @@ class RetypeTest {
         val memory = CommitMemory()
         memory.onCommit("provarne", stripShown = false)
         assertTrue(memory.offerAfterRetype("provarne", 10).isEmpty())
+    }
+
+    /** #64: a second retype tap after the first deleted nothing; with its switch it takes the word before. */
+    @Test
+    fun aRetypeRightAfterARetypeTakesTheWordBefore() {
+        // "one two three " less "three ": the stale commit memory still names `three`.
+        val left = retypeTailAfter("one two three ", 6)
+        assertEquals("one two ", left)
+        assertTrue(retypeChains("one two ", left))
+        val before = DeleteSpan.words("one two ", 1)
+        assertEquals(4, retypeSpan(tentativeLength = 0, commitSpan = 6, wordUnderCursor = "", wordBefore = before))
+        assertEquals("before", retypeSource(tentativeLength = 0, commitSpan = 6, wordBefore = before))
+        // A word in hand still goes first.
+        assertEquals(3, retypeSpan(tentativeLength = 3, commitSpan = -1, wordUnderCursor = "", wordBefore = before))
+        // Off, or the chain broken, the second tap on a space deletes nothing, as before.
+        assertEquals(0, retypeSpan(tentativeLength = 0, commitSpan = -1, wordUnderCursor = ""))
+        assertEquals("cursor", retypeSource(tentativeLength = 0, commitSpan = -1))
+    }
+
+    @Test
+    fun anyEditSinceTheLastRetypeEndsTheChain() {
+        val left = retypeTailAfter("one two three ", 6)
+        assertFalse(retypeChains("one two t", left))
+        assertFalse(retypeChains("one two", left))
+        assertFalse(retypeChains(null, left))
+        assertFalse("a retype that deleted nothing", retypeChains("one two ", null))
+        // A long field is compared at the read's length.
+        val long = "x".repeat(200) + " one two "
+        assertEquals(CommitPath.KEPT_BAR_TAIL_CHARS, retypeTailAfter(long, 4).length)
+        assertTrue(retypeChains(long.dropLast(4).takeLast(CommitPath.KEPT_BAR_TAIL_CHARS), retypeTailAfter(long, 4)))
+    }
+
+    @Test
+    fun theChainStepsAsTheBackspaceSlideDoes() {
+        // Words keep their punctuation, pieces cut a link at it, a line break is a step of its own.
+        assertEquals(4, DeleteSpan.words("one, two ", 1))
+        assertEquals(5, DeleteSpan.words("one, ", 1))
+        assertEquals(5, DeleteSpan.pieces("one, ", 1))
+        assertEquals(4, DeleteSpan.pieces("see example.com/", 1))
+        assertEquals(1, DeleteSpan.words("one\n", 1))
+    }
+
+    /** The chain is read only under its switch, and the word step is the slide's own choice. */
+    @Test
+    fun theChainIsBehindItsSwitch() {
+        val root = listOf(Paths.get("src/main/java/com/kinetica/keyboard"), Paths.get("app/src/main/java/com/kinetica/keyboard"))
+            .firstOrNull { Files.exists(it) } ?: return
+        val edits = String(Files.readAllBytes(root.resolve("ime/WordEdits.kt")))
+        assertTrue(edits.contains("if (!ime.config.retypeChain || midWord || ime.wordState.tentativeLength > 0) return -1"))
+        assertTrue(edits.contains("if (ime.config.backspacePunctuationStops) DeleteSpan.pieces(before, 1) else DeleteSpan.words(before, 1)"))
+        assertTrue(edits.contains("retypeTail = null\n            ime.commit.abandonWord()"))
+        assertEquals(false, Prefs.DEFAULT_RETYPE_CHAIN)
     }
 
     @Test

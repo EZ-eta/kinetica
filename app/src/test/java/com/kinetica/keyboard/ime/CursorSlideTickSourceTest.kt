@@ -43,7 +43,7 @@ class CursorSlideTickSourceTest {
         val tick = body.indexOf("views.vibrateForKeyPress()")
         assertTrue("a cursor step does not tick", tick >= 0)
         assertTrue("a step under the emoji search ticks", search in 0 until tick)
-        val backspace = ImeSources.declaring("fun stage(units: Int, granularity: DeleteSpan.Granularity)").text
+        val backspace = ImeSources.declaring("fun step(forward: Boolean, unit: DeleteSpan.Granularity").text
         assertTrue("the backspace slide no longer ticks", backspace.contains("ime.views.vibrateForKeyPress()"))
     }
 }

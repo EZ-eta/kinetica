@@ -79,6 +79,7 @@ class StandaloneLettersTest {
         assertEqualsSet("aeo", "ro")
         // Portuguese: a (the, to), e (and), o (the); é and à fold onto e and a.
         assertEqualsSet("aeo", "pt")
+        assertEqualsSet("aeo", "pt_pt")
         // The other scripts: Russian's prepositions and conjunctions; Hebrew and Arabic write
         // their one-letter words joined to the next, so a lone one is still being typed.
         for (c in "авикосуя") assertTrue("ru $c", StandaloneLetters.isWord(c, "ru"))

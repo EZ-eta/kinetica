@@ -25,6 +25,7 @@
 package com.kinetica.keyboard.engine
 
 import java.io.BufferedReader
+import java.util.PriorityQueue
 
 /**
  * On-device port of `tools/generate_assets.py --merge-aosp`: merges an AOSP
@@ -50,6 +51,7 @@ object DictionaryMerger {
         "no" to Regex("^[a-zæøåé]+(?:'[a-zæøåé]+)*$"),
         "ro" to Regex("^[a-zăâîșț]+(?:'[a-zăâîșț]+)*$"),
         "pt" to Regex("^[a-záâãàçéêíóôõúü]+(?:'[a-záâãàçéêíóôõúü]+)*$"),
+        "pt_pt" to Regex("^[a-záâãàçéêíóôõúü]+(?:'[a-záâãàçéêíóôõúü]+)*$"),
         "ru" to Regex("^[а-яё]+$"),
         "he" to Regex("^[\u05D0-\u05EA]+(?:'[\u05D0-\u05EA]+)*$"),
         "ar" to Regex("^[\u0621-\u063A\u0641-\u064A\u0671]+$"),
@@ -68,7 +70,12 @@ object DictionaryMerger {
         val added: Int,
         /** How many parsable word lines the AOSP file contained. */
         val aospParsed: Int,
+        /** Words that passed every filter but fell past the cap, the weakest first. */
+        val dropped: Int = 0,
     )
+
+    /** One addition in waiting; [seq] keeps file order on ties and in the output. */
+    private class Addition(val word: String, val count: Int, val seq: Int)
 
     fun wordPattern(lang: String): Regex = WORD_RES[lang] ?: WORD_RES.getValue("en")
 
@@ -96,8 +103,17 @@ object DictionaryMerger {
      * against OpenSubtitles counts. Abbreviations and possibly-offensive
      * entries are dropped: they would surface in suggestions with no way to
      * filter them later.
+     *
+     * At most [maxAdded] words are added, the most frequent, whatever the file's order: an
+     * uncapped list ran the keyboard out of memory at every start. A bounded heap holds them, so
+     * the merge's own memory stays bounded by the cap, not by the file.
      */
-    fun merge(primary: List<Pair<String, Int>>, aosp: BufferedReader, lang: String): MergeResult {
+    fun merge(
+        primary: List<Pair<String, Int>>,
+        aosp: BufferedReader,
+        lang: String,
+        maxAdded: Int = KineticaConstants.IMPORT_MAX_ADDED_ROWS,
+    ): MergeResult {
         val wordRe = wordPattern(lang)
         val primaryWords = HashSet<String>(primary.size * 2)
         val primarySpellings = HashSet<String>(primary.size * 2)
@@ -110,7 +126,10 @@ object DictionaryMerger {
             if (c > maxCount) maxCount = c
         }
 
-        val merged = ArrayList<Pair<String, Int>>()
+        // The weakest addition at the head: lowest count, then the latest seen.
+        val kept = PriorityQueue<Addition>(compareBy<Addition>({ it.count }, { -it.seq }))
+        var seq = 0
+        var dropped = 0
         var parsed = 0
         aosp.forEachLine { raw ->
             val line = raw.trim()
@@ -132,10 +151,23 @@ object DictionaryMerger {
                 1.0,
                 Math.pow(maxCount.toDouble(), f.coerceIn(0, 255) / 255.0),
             ).toInt()
-            merged.add(word to count)
             primaryWords.add(word)
+            val next = Addition(word, count, seq++)
+            when {
+                kept.size < maxAdded -> kept.add(next)
+                // A tie keeps the word seen first.
+                maxAdded > 0 && count > kept.peek().count -> {
+                    kept.poll()
+                    kept.add(next)
+                    dropped++
+                }
+                else -> dropped++
+            }
         }
+        // File order among the added words, as before the cap, so an uncapped merge writes the
+        // same file.
+        val merged = kept.sortedBy { it.seq }.map { it.word to it.count }
         val rows = (primary + merged).sortedByDescending { it.second }
-        return MergeResult(rows, merged.size, parsed)
+        return MergeResult(rows, merged.size, parsed, dropped)
     }
 }

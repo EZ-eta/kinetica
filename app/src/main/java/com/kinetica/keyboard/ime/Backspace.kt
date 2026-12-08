@@ -31,6 +31,7 @@ import com.kinetica.keyboard.engine.WordComposer
 import com.kinetica.keyboard.engine.models.InputToken
 import com.kinetica.keyboard.keys.DeleteSpan
 import com.kinetica.keyboard.keys.ShiftState
+import com.kinetica.keyboard.keys.StagedSteps
 
 /**
  * The backspace key and its slide.
@@ -108,7 +109,10 @@ internal class Backspace(private val ime: KineticaIME) {
         } else {
             ime.wordState.wordShift = state.wordShift
             ime.wordState.caseChosen = false
-            ime.wordState.swipeDecodeEmpty = state.emptyDecode
+            ime.wordState.swipeDecodeEmpty = state.noWords
+            // The decode of the tokens kept writes a guess again if it finds nothing.
+            ime.wordState.literalGuess = null
+            ime.wordState.guessOpen = false
             ime.wordState.seededWithoutTokens = true
             ime.wordState.lastCandidates = emptyList()
             ime.wordState.lastTentative = null
@@ -122,6 +126,24 @@ internal class Backspace(private val ime: KineticaIME) {
             ime.shift.autoShift(true)
             ime.keyboardView?.setShiftUppercase(ime.shift.isShifted)
         }
+    }
+
+    /**
+     * Takes the guess on screen back whole: the word as it stood before its first gesture. A new
+     * word goes; a word reloaded from the editor keeps its reloaded letters. Backspace and a
+     * gesture after the stale pause both come here ([src], for the trace).
+     */
+    fun dropGuess(src: String) {
+        val comp = ime.composer ?: return
+        val guess = ime.wordState.literalGuess
+        DecodeTrace.log { "  literal guess dropped src=$src word=$guess" }
+        val first = ime.gestureUndo.oldest()
+        if (first == null) {
+            ime.replaceTentative("")
+            ime.commit.abandonWord()
+            return
+        }
+        backToGesture(comp, first, kept = null)
     }
 
     /**
@@ -163,104 +185,131 @@ internal class Backspace(private val ime: KineticaIME) {
         if (left != null && left >= 0) DecodeTrace.log { "  backspace into commit word=$word left=$left src=$src" }
     }
 
-    // Reversible backspace slide: [stagedDeletion] is the span that would be deleted,
-    // previewed struck-through above the backspace key. Nothing is deleted until the finger
-    // lifts with a non-empty stage; sliding back retracts unit by unit down to a no-op. A
-    // unit is a word, or a character when the char-slide preference is on.
-    private var stagedDeletion = ""
+    // Reversible backspace slide: the steps staged, previewed struck-through above the backspace
+    // key and highlighted in the text. Nothing is deleted until the finger lifts; sliding back
+    // returns steps down to a no-op. Null until the slide's first step.
+    private var steps: StagedSteps? = null
 
-    private var stagedDeletionLength = 0
+    // A raw field gives no text to stage and the emoji search keeps its own query: the steps are
+    // counted on an empty snapshot, shown nowhere.
+    private var stepsHidden = false
 
-    // Cursor offset the staged span is measured back from, captured once when staging
-    // starts. selStart/selEnd follow every selection made below, so re-reading them
-    // mid-slide would walk this backwards a span at a time. -1 means nothing is staged.
+    // The snapshot's own offsets, captured once at the first step. The live selection is one
+    // this class makes from then on, and reading it as the user's would walk the span a step at
+    // a time. [stageAnchor] is the selection's end, -1 when the editor gave none.
     private var stageAnchor = -1
-
-    // The rest of the snapshot taken when staging starts: the text before the
-    // anchor, and any selection the user already had (its length and its text).
-    private var stageBefore = ""
 
     private var stageSelected = 0
 
     private var stageSelectedText = ""
 
-    fun stage(units: Int, granularity: DeleteSpan.Granularity) {
-        if (units <= 0) {
-            if (stagedDeletionLength > 0) clearStaged(restoreCursor = true)
-            return
+    /**
+     * One step of the slide in [unit], staged ([forward]) or returned; answers the unit the step
+     * covered, null when nothing was staged. [shown] false: counted, not shown (emoji search).
+     */
+    fun step(forward: Boolean, unit: DeleteSpan.Granularity, shown: Boolean = true): DeleteSpan.Granularity? {
+        val s = steps ?: if (forward) snapshot(shown) else return null
+        val was = s.span
+        val covered = if (forward) {
+            s.forward(unit)
+            unit
+        } else {
+            s.back(unit) ?: return null
+        }
+        if (stepsHidden) {
+            if (forward && ime.editorState.raw) DecodeTrace.log { "  backspace stage raw" }
+            return covered
         }
         ime.autospace.cancel()
-        // One tick per unit: BackspaceController reports only a changed count, so this fires
-        // on each threshold crossing and never while the finger sits still. Retractions tick
-        // too, or a slide deletes less than intended unnoticed. Honours the vibration setting.
+        // One tick per step, forward or back, or a slide deletes less than meant unnoticed.
+        // Honours the vibration setting.
         ime.views.vibrateForKeyPress()
-        if (ime.composer?.hasPendingWord == true || ime.wordState.tentativeLength > 0) ime.commit.abandonWord()
-
-        // Snapshot the editor once, when staging starts. From the first highlight on, the
-        // live selection is one this method made, and reading it as the user's would grow the
-        // span by a unit per crossing, retractions included.
-        if (stagedDeletionLength == 0) {
-            // Read from the editor, not the cache: the highlight below is placed by it.
-            val live = ime.ich.liveSelection()
-            stageAnchor = live?.second ?: -1
-            // A selection the user had when the slide began is the first staged unit
-            // (DeleteSpan.staged); its text is captured for the chip while still readable.
-            stageSelected = live?.let { it.second - it.first } ?: ime.selectionLength()
-            stageBefore = ime.ich.textBeforeCursor(STAGE_FETCH_CHARS)?.toString() ?: ""
-            stageSelectedText = if (stageSelected > 0) {
-                ime.ich.selectedText()?.toString()?.takeIf { it.length == stageSelected }
-                    ?: UNREADABLE.repeat(stageSelected)
-            } else {
-                ""
-            }
+        DecodeTrace.log {
+            "  backspace step dir=${if (forward) "+" else "-"} unit=$covered " +
+                "chars=${kotlin.math.abs(s.span - was)} staged=${s.span} depth=${s.depth}"
         }
-        val before = stageBefore
-        val span = DeleteSpan.staged(stageSelected, before, units, granularity)
-        stagedDeletionLength = span
-        val tail = (span - stageSelected).coerceIn(0, before.length)
-        stagedDeletion =
-            before.substring(before.length - tail) + stageSelectedText
-        // Highlight what would go in the text itself. The chip stays, because the text may
-        // have scrolled out of view or be a password field. Presentation only: the span
-        // deleted on lift is the same either way.
-        if (stageAnchor >= span && span > 0) {
-            ime.ich.setSelection(stageAnchor - span, stageAnchor)
-            ime.expectAt(stageAnchor - span, stageAnchor)
+        show(s)
+        return covered
+    }
+
+    /** The editor read once, at the slide's first step: the snapshot every step walks. */
+    private fun snapshot(shown: Boolean): StagedSteps {
+        stepsHidden = !shown || ime.editorState.raw
+        if (stepsHidden) return StagedSteps("", 0).also { steps = it }
+        ime.autospace.cancel()
+        if (ime.composer?.hasPendingWord == true || ime.wordState.tentativeLength > 0) ime.commit.abandonWord()
+        // Read from the editor, not the cache: the highlight is placed by it.
+        val live = ime.ich.liveSelection()
+        stageAnchor = live?.second ?: -1
+        // A selection the user had when the slide began is the first staged step
+        // (StagedSteps); its text is captured for the chip while still readable.
+        stageSelected = live?.let { it.second - it.first } ?: ime.selectionLength()
+        val before = ime.ich.textBeforeCursor(STAGE_FETCH_CHARS)?.toString() ?: ""
+        stageSelectedText = if (stageSelected > 0) {
+            ime.ich.selectedText()?.toString()?.takeIf { it.length == stageSelected }
+                ?: UNREADABLE.repeat(stageSelected)
+        } else {
+            ""
+        }
+        return StagedSteps(before, stageSelected).also { steps = it }
+    }
+
+    /**
+     * Highlights what would go, in the text itself, and in the chip: the text may have scrolled
+     * out of view or be a password field. Presentation only: the span deleted on lift is the same
+     * either way. With every step returned the user's own selection comes back.
+     */
+    private fun show(s: StagedSteps) {
+        val span = s.span
+        if (stageAnchor >= 0) {
+            val start = if (span > 0) stageAnchor - span else stageAnchor - stageSelected
+            if (start >= 0) {
+                ime.ich.setSelection(start, stageAnchor)
+                ime.expectAt(start, stageAnchor)
+            }
         }
         ime.keyboardView?.setDeletePreview(
             when {
                 span <= 0 -> null
                 // Never echo password characters into the preview chip.
                 ime.editorState.privateMode -> "\u2022".repeat(span.coerceAtMost(24))
-                else -> stagedDeletion
+                else -> s.text(stageSelectedText)
             },
         )
     }
 
-    /** Drops the staged span, optionally putting the cursor back where it was. */
-    private fun clearStaged(restoreCursor: Boolean) {
-        if (restoreCursor && stageAnchor >= 0) {
-            ime.ich.setSelection(stageAnchor, stageAnchor)
-            ime.expectAt(stageAnchor)
+    /** The touch was cancelled: what was staged is dropped and the user's selection comes back. */
+    fun clearStaged() {
+        val s = steps ?: return
+        if (!stepsHidden && s.span > 0 && stageAnchor >= 0) {
+            ime.ich.setSelection((stageAnchor - stageSelected).coerceAtLeast(0), stageAnchor)
+            ime.expectAt((stageAnchor - stageSelected).coerceAtLeast(0), stageAnchor)
         }
-        stagedDeletion = ""
-        stagedDeletionLength = 0
+        forgetStaged()
+    }
+
+    private fun forgetStaged() {
+        steps = null
+        stepsHidden = false
         stageAnchor = -1
         stageSelected = 0
-        stageBefore = ""
         stageSelectedText = ""
         ime.keyboardView?.setDeletePreview(null)
     }
 
+    /** Steps staged and not returned when the slide lifted, the hidden ones included. */
+    val stagedDepth: Int get() = steps?.depth ?: 0
+
     fun commitStaged() {
-        val span = stagedDeletionLength
+        val s = steps
+        val span = if (stepsHidden) 0 else s?.span ?: 0
         val anchor = stageAnchor
-        val staged = stagedDeletion
-        val selectedPart = stageSelected
+        val staged = s?.text(stageSelectedText) ?: ""
+        val selectedPart = if (s?.selectionStaged == true) stageSelected else 0
         val placeholder = selectedPart > 0 && stageSelectedText.startsWith(UNREADABLE)
         // No cursor restore here: the span is about to go, and collapsing the selection
         // first would make the delete flicker.
-        clearStaged(restoreCursor = false)
+        forgetStaged()
         if (span <= 0) return
         // Whether the span holds the keyboard's own space is decided before the delete, as
         // onBackspace does: afterwards the evidence is gone.
@@ -297,8 +346,20 @@ internal class Backspace(private val ime: KineticaIME) {
     /** [tap]: a tap on the key, which may take a gesture back; a repeat or an action may not. */
     fun onKey(tap: Boolean = false) {
         if (ime.commands.consumeCtrl("backspace")) return
+        // A raw field: one delete key per press, as AOSP's keyboard sends there. Nothing is read
+        // back, no word or guess is in hand, and the selection is the app's to delete.
+        if (ime.editorState.raw) {
+            ime.ich.sendKey(RawKeys.DELETE_KEY, 0)
+            DecodeTrace.log { "  backspace raw" }
+            return
+        }
         ime.autospace.cancel()
         if (undoAutocorrect()) return
+        // Before the gesture undo, and whatever its setting: a guess goes whole, not by its last stroke.
+        if (removesGuess(ime.wordState.literalGuess, ime.selectionLength())) {
+            dropGuess("backspace")
+            return
+        }
         if (undoesGesture(tap, ime.config.backspaceUndo, ime.wordState.tentativeLength, ime.selectionLength(), ime.gestureUndo.size) &&
             undoLastGesture()
         ) {

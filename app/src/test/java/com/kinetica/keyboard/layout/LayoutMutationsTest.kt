@@ -264,7 +264,7 @@ class LayoutMutationsTest {
         // LayoutLoader cannot be used here.
         for (name in listOf(
             "qwerty", "qwerty_it", "qwerty_es", "qwerty_pl", "qwerty_cs",
-            "qwerty_nl", "qwerty_de", "qwerty_fr", "qwerty_no", "qwerty_ro", "qwerty_pt", "azerty_fr",
+            "qwerty_nl", "qwerty_de", "qwerty_fr", "qwerty_no", "qwerty_ro", "qwerty_pt", "qwerty_pt_pt", "azerty_fr",
             "native_ru", "native_he", "native_ar",
         )) {
             val p = listOf(
@@ -413,6 +413,13 @@ class LayoutMutationsTest {
     fun portugueseLayoutExposesEveryNativeLetter() {
         val lines = assertExposes("qwerty_pt", PORTUGUESE_LETTERS)
         assertTrue(lines.any { it.contains("\"nativeAccents\": true") })
+    }
+
+    @Test
+    fun europeanPortugueseLayoutExposesEveryNativeLetter() {
+        val lines = assertExposes("qwerty_pt_pt", PORTUGUESE_LETTERS)
+        assertTrue(lines.any { it.contains("\"nativeAccents\": true") })
+        assertTrue(lines.any { it.contains("\"locale\": \"pt_PT\"") })
     }
 
     private val PORTUGUESE_LETTERS = mapOf(
@@ -606,6 +613,19 @@ class LayoutMutationsTest {
         val period = out.keys.first { it.id == "period" }
         assertEquals(LayoutMutations.ACTION_PASTE, period.output)
         assertEquals(listOf(".", "\u2026"), period.alternates)
+    }
+
+    @Test
+    fun anEmojiKeyIsThePickersCellWithItsCharacterBehind() {
+        // The picker's own cell as the output, which the IME opens the pane for; the emoji
+        // cell leaves the menu, the character leads it.
+        val comma = LayoutMutations.withCommaKey(LayoutMutations.withEmojiOnComma(bottomRowLayout()), "emoji", "")
+            .keys.first { it.id == "comma" }
+        assertEquals(LayoutMutations.EMOJI_ALTERNATE, comma.output)
+        assertEquals(listOf(","), comma.alternates)
+        val period = LayoutMutations.withPeriodKey(bottomRowLayout(), "emoji", "").keys.first { it.id == "period" }
+        assertEquals(LayoutMutations.EMOJI_ALTERNATE, period.output)
+        assertEquals(listOf(".", "…"), period.alternates)
     }
 
     @Test

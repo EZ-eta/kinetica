@@ -108,6 +108,9 @@ class SuggestionBarView @JvmOverloads constructor(
         /** A recent word's alternative was tapped: [back] commits before the newest, 0 the newest. */
         fun onRecentPicked(back: Int, word: String)
 
+        /** A lift that picked, swapped or was refused, for the DEV trace; sent only while it records. */
+        fun onBarLift(lift: BarLift) {}
+
         /**
          * A word chip's Retype: [back] commits before the newest, or [WordChips.CURRENT] for the
          * word in progress. The word goes and the next gesture writes it again.
@@ -318,6 +321,9 @@ class SuggestionBarView @JvmOverloads constructor(
     private var downZone = -1
     private var downX = 0f
     private var downY = 0f
+    private var downTime = 0L
+    // The down's zone by name, for the trace: downZone is cleared by the lifts that consume it.
+    private var downZoneName = "none"
     private var pageSwipeCandidate = false
     private var recentDownCell = -1
     private var zoneKey = Int.MIN_VALUE
@@ -551,6 +557,27 @@ class SuggestionBarView @JvmOverloads constructor(
 
     /** Whether [zone], page-relative, is one of the corrections beside the next words. */
     private fun isBesideZone(zone: Int): Boolean = zone >= 0 && pageStart() + zone < besideZones
+
+    private fun zoneName(zone: Int): String = when {
+        zone == ZONE_RECENT -> "recent"
+        zone == ZONE_RETYPE -> "retype"
+        zone == ZONE_SHORTCUTS -> "shortcuts"
+        zone <= ZONE_ACTION_BASE -> "action"
+        isBesideZone(zone) -> "beside"
+        zone >= 0 -> "word"
+        else -> "none"
+    }
+
+    /** One trace record per lift that picks, swaps or is refused; nothing is built unless the trace records. */
+    private fun lift(out: String, ev: MotionEvent, why: String = "-", back: Int = -1) {
+        if (!DecodeTrace.enabled) return
+        listener?.onBarLift(
+            BarLift(
+                out, why, downZoneName, recentDownCell, back, downX, downY, ev.x, ev.y, width, height,
+                downTime, ev.eventTime,
+            ),
+        )
+    }
 
     /**
      * Correction mode: the committed word at [selected] plus the alternatives it beat, all as
@@ -948,6 +975,8 @@ class SuggestionBarView @JvmOverloads constructor(
                 downWord = wordAt(downZone)?.word
                 downX = ev.x
                 downY = ev.y
+                downTime = ev.eventTime
+                downZoneName = zoneName(downZone)
                 lastTouchY = ev.y
                 resetAdjust()
                 // Anywhere on the words, in either direction, once there is a page to go to.
@@ -1020,7 +1049,10 @@ class SuggestionBarView @JvmOverloads constructor(
                         vt.computeCurrentVelocity(1000)
                         if (-vt.yVelocity > FLICK_VELOCITY_DP_S * density) {
                             longPressHandler.removeCallbacks(reinforceRunnable)
-                            wordAt(downZone)?.let { listener?.onSuggestionPicked(it.word) }
+                            wordAt(downZone)?.let {
+                                lift("flick", ev)
+                                listener?.onSuggestionPicked(it.word)
+                            }
                             downZone = -1
                             recycleTracker()
                         }
@@ -1070,8 +1102,11 @@ class SuggestionBarView @JvmOverloads constructor(
                     val word = if (BarAdjust.swapTakesAbove(dy, recentSwipeReversed)) col?.above else col?.below
                     if (col != null && word != null) {
                         DecodeTrace.log { "  bar swipe dx=${dx.toInt()} dy=${dy.toInt()} h=$height" }
+                        lift("swap", ev, back = col.back)
                         listener?.onRecentPicked(col.back, word)
                         performClick()
+                    } else {
+                        lift("refuse", ev, why = "empty")
                     }
                     downZone = -1
                     recycleTracker()
@@ -1080,7 +1115,10 @@ class SuggestionBarView @JvmOverloads constructor(
                 // Past the slide, the paging and the swap, which are the bar's own travel: any
                 // other lift off the bar is a stroke that started on its edge, and picks nothing.
                 if (!BarAdjust.liftInBar(ev.x, ev.y, width, height)) {
-                    if (downZone != -1) DecodeTrace.log { "  bar refused zone=$downZone dx=${dx.toInt()} dy=${dy.toInt()} h=$height" }
+                    if (downZone != -1) {
+                        DecodeTrace.log { "  bar refused zone=$downZone dx=${dx.toInt()} dy=${dy.toInt()} h=$height" }
+                        lift("refuse", ev, why = "off")
+                    }
                     downZone = -1
                     recycleTracker()
                     return true
@@ -1097,9 +1135,14 @@ class SuggestionBarView @JvmOverloads constructor(
                             else -> null
                         }
                         if (col != null && word != null) {
+                            lift("recent", ev, back = col.back)
                             listener?.onRecentPicked(col.back, word)
                             performClick()
+                        } else {
+                            lift("refuse", ev, why = "empty")
                         }
+                    } else {
+                        lift("refuse", ev, why = "cell")
                     }
                     downZone = -1
                     recycleTracker()
@@ -1107,6 +1150,7 @@ class SuggestionBarView @JvmOverloads constructor(
                 }
                 if (zone == ZONE_SHORTCUTS && downZone == ZONE_SHORTCUTS) {
                     shortcutsForced = !shortcutsForced
+                    lift("shortcuts", ev)
                     listener?.onShortcutsButton()
                     performClick()
                     downZone = -1
@@ -1114,6 +1158,7 @@ class SuggestionBarView @JvmOverloads constructor(
                     return true
                 }
                 if (zone == ZONE_RETYPE && downZone == ZONE_RETYPE) {
+                    lift("retype", ev)
                     listener?.onRetype()
                     performClick()
                     downZone = -1
@@ -1121,6 +1166,7 @@ class SuggestionBarView @JvmOverloads constructor(
                     return true
                 }
                 if (zone <= ZONE_ACTION_BASE && zone == downZone) {
+                    lift("action", ev)
                     listener?.onBarAction(ZONE_ACTION_BASE - zone)
                     performClick()
                     downZone = -1
@@ -1128,21 +1174,30 @@ class SuggestionBarView @JvmOverloads constructor(
                     return true
                 }
                 if (zone >= 0 && zone == downZone) {
-                    wordAt(zone)?.let { s ->
+                    val s = wordAt(zone)
+                    if (s == null) lift("refuse", ev, why = "empty")
+                    s?.let {
                         val fullIdx = pageStart() + zone
                         if (correctionMode) {
                             if (fullIdx != selectedIndex) {
                                 selectedIndex = fullIdx
                                 invalidate()
+                                lift("correction", ev)
                                 listener?.onCorrectionPicked(s.word)
+                            } else {
+                                lift("refuse", ev, why = "selected")
                             }
                         } else if (fullIdx < besideZones) {
+                            lift("correction", ev)
                             listener?.onCorrectionPicked(s.word)
                         } else {
+                            lift("pick", ev)
                             listener?.onSuggestionPicked(s.word)
                         }
                         performClick()
                     }
+                } else if (downZone != -1) {
+                    lift("refuse", ev, why = "zone")
                 }
                 downZone = -1
                 recycleTracker()

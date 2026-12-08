@@ -180,7 +180,8 @@ object LayoutTransforms {
 
     /**
      * Pixel rect for [key] in a landscape block. The spacebar bridges a split: its left edge
-     * stays with the left half and its right edge with the right one.
+     * stays with the left half and its right edge with the right one. A twinned pad's spacebars
+     * stay in their own half ([bridge] false).
      */
     fun applyLandscape(
         key: Key,
@@ -189,14 +190,26 @@ object LayoutTransforms {
         sidePadPx: Float,
         arrangement: LandscapeArrangement,
         blockPx: Float,
+        bridge: Boolean = true,
     ): RectF {
+        val span = landscapeSpan(key, viewW, sidePadPx, arrangement, blockPx, bridge)
+        return RectF(span[0], key.y * viewH, span[1], (key.y + key.h) * viewH)
+    }
+
+    /** [applyLandscape]'s left and right edge in pixels, without the Android rect. */
+    fun landscapeSpan(
+        key: Key,
+        viewW: Float,
+        sidePadPx: Float,
+        arrangement: LandscapeArrangement,
+        blockPx: Float,
+        bridge: Boolean = true,
+    ): FloatArray {
         val left = inLeftHalf(key)
-        val space = key.type == KeyType.SPACE
-        return RectF(
+        val space = bridge && key.type == KeyType.SPACE
+        return floatArrayOf(
             landscapeX(key.x, left || space, arrangement, viewW, blockPx, sidePadPx),
-            key.y * viewH,
             landscapeX(key.x + key.w, left && !space, arrangement, viewW, blockPx, sidePadPx),
-            (key.y + key.h) * viewH,
         )
     }
 
@@ -224,11 +237,37 @@ object LayoutTransforms {
 
     /**
      * The arrangement page [layoutName] is drawn in. Split mode leaves the numpad whole: its digit
-     * columns centre on the middle, where the split's gap falls. Landscape draws it whole too. The
-     * editing page's D-pad sits in the middle as well.
+     * columns centre on the middle, where the split's gap falls. The editing page's D-pad sits in the
+     * middle as well. The landscape split twins both instead ([twinsPad]).
      */
     fun modeFor(mode: LayoutMode, layoutName: String): LayoutMode =
         if (mode == LayoutMode.SPLIT && (layoutName == NUMPAD || layoutName == EDIT_PAGE)) LayoutMode.FULL else mode
+
+    /**
+     * Whether the numpad or the editing page is drawn twice, a whole page in each half, so each thumb
+     * reaches every key. Only under the landscape split arrangement: torn by column, the pad's middle
+     * column and the page's D-pad fell on one side. Portrait split mode keeps both whole ([modeFor]).
+     */
+    fun twinsPad(layoutName: String, mode: LayoutMode, arrangement: LandscapeArrangement?): Boolean =
+        (layoutName == NUMPAD || layoutName == EDIT_PAGE) && mode == LayoutMode.FULL &&
+            arrangement == LandscapeArrangement.SPLIT
+
+    /** [layout] with every key twice: a copy in the left half and one in the right, each half as wide. */
+    fun twinPad(layout: KeyboardLayout): KeyboardLayout = layout.copy(
+        keys = layout.keys.map { it.copy(x = it.x / 2f, w = it.w / 2f) } +
+            layout.keys.map { it.copy(x = 0.5f + it.x / 2f, w = it.w / 2f) },
+    )
+
+    /**
+     * The key the landscape block is sized from: a letter, else the page's first character key, so
+     * the symbol pages take the letters' block instead of the full width. None on the editing page
+     * or the numpad unless twinned: whole, both keep the full width.
+     */
+    fun blockReference(layout: KeyboardLayout, twinned: Boolean): Key? =
+        layout.keys.firstOrNull { it.isLetter } ?: when {
+            (layout.name == EDIT_PAGE || layout.name == NUMPAD) && !twinned -> null
+            else -> layout.keys.firstOrNull { it.type == KeyType.CHAR } ?: layout.keys.firstOrNull()
+        }
 
     fun apply(mode: LayoutMode, key: Key, viewW: Float, viewH: Float): RectF {
         val x0 = key.x

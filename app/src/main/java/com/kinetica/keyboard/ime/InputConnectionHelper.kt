@@ -25,20 +25,76 @@
 package com.kinetica.keyboard.ime
 
 import android.os.SystemClock
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
+import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.keys.KeyCombo
 
 /**
  * All editor mutations go through here. The InputConnection is re-fetched per
  * call and every operation no-ops on null: FLAG_SECURE windows, multi-window
  * focus loss, and rotation races must never crash the service.
+ *
+ * [raw] is true in an input class 0 field, which reads key events: text and deletes go out as
+ * keys there ([RawKeys]), every path the same, since a field that ignores commitText took no typing.
  */
-class InputConnectionHelper(private val connection: () -> InputConnection?) {
+class InputConnectionHelper(
+    private val connection: () -> InputConnection?,
+    private val raw: () -> Boolean = { false },
+) {
 
-    fun commitText(text: CharSequence): Boolean =
-        connection()?.commitText(text, 1) ?: false
+    /** The virtual keyboard's map, loaded on the first raw letter. */
+    private val virtualKeys: KeyCharacterMap by lazy { KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD) }
+
+    fun commitText(text: CharSequence): Boolean {
+        if (raw()) return typeRaw(text)
+        return connection()?.commitText(text, 1) ?: false
+    }
+
+    /**
+     * [text] as key events where a key types it, committed where none does. Counts only in the
+     * trace: a raw field may be a PIN.
+     */
+    private fun typeRaw(text: CharSequence): Boolean {
+        val ic = connection() ?: return false
+        var keys = 0
+        var mapped = 0
+        var committed = 0
+        for (piece in RawKeys.plan(text)) {
+            when (piece) {
+                is RawKeys.Press -> {
+                    sendKey(piece.keyCode, 0)
+                    keys++
+                }
+                is RawKeys.Mappable -> {
+                    val events = virtualKeys.getEvents(charArrayOf(piece.char))
+                    if (events != null) {
+                        events.forEach { ic.sendKeyEvent(it) }
+                        mapped++
+                    } else {
+                        ic.commitText(piece.char.toString(), 1)
+                        committed++
+                    }
+                }
+                is RawKeys.Text -> {
+                    ic.commitText(piece.run, 1)
+                    committed++
+                }
+            }
+        }
+        DecodeTrace.log { "  raw write keys=$keys mapped=$mapped text=$committed" }
+        return true
+    }
+
+    /** [count] presses of the delete key: a raw field holds no text the keyboard can delete. */
+    private fun deleteRaw(count: Int): Boolean {
+        if (connection() == null) return false
+        repeat(count) { sendKey(RawKeys.DELETE_KEY, 0) }
+        if (count > 0) DecodeTrace.log { "  raw delete n=$count" }
+        return true
+    }
 
     /** One key pressed and released with [metaState] held, as a hardware keyboard sends it. */
     fun sendKey(keyCode: Int, metaState: Int): Boolean {
@@ -51,8 +107,10 @@ class InputConnectionHelper(private val connection: () -> InputConnection?) {
         return true
     }
 
-    fun deleteBeforeCursor(count: Int): Boolean =
-        connection()?.deleteSurroundingText(count, 0) ?: false
+    fun deleteBeforeCursor(count: Int): Boolean {
+        if (raw()) return deleteRaw(count)
+        return connection()?.deleteSurroundingText(count, 0) ?: false
+    }
 
     fun textBeforeCursor(count: Int): CharSequence? =
         connection()?.getTextBeforeCursor(count, 0)
@@ -99,6 +157,8 @@ class InputConnectionHelper(private val connection: () -> InputConnection?) {
 
     /** Batch-edit replacement of the last [deleteCount] chars with [text]. */
     fun replaceBeforeCursor(deleteCount: Int, text: CharSequence): Boolean {
+        // No rewrite reaches a raw field past its guards; were one to, it goes as keys.
+        if (raw()) return deleteRaw(deleteCount) && typeRaw(text)
         val ic = connection() ?: return false
         ic.beginBatchEdit()
         if (deleteCount > 0) ic.deleteSurroundingText(deleteCount, 0)
@@ -123,7 +183,8 @@ class InputConnectionHelper(private val connection: () -> InputConnection?) {
         val ic = connection() ?: return false
         ic.beginBatchEdit()
         ic.deleteSurroundingText(beforeCount, afterCount)
-        ic.commitText(head, 1)
+        // A word after the cursor re-cased has no head: the tail alone, the cursor before it.
+        if (head.isNotEmpty() || tail.isEmpty()) ic.commitText(head, 1)
         // A pick mid-word writes no tail: the cursor ends after the word.
         if (tail.isNotEmpty()) ic.commitText(tail, 0)
         ic.endBatchEdit()

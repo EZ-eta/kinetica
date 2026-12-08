@@ -62,6 +62,29 @@ class ViewWiringSourceTest {
      * The board the engine, the predictors and the trace see holds the apostrophe key only with the
      * apostrophe in strokes on; the switch rebuilds it at once and follows the config.
      */
+    /**
+     * Every bar lift that picks, swaps or is refused leaves a `bar tap` line, so a letter aimed at the
+     * top row that lands on the bar can be told from a pick meant: each call that acts has its record
+     * right before it, and the IME writes the line.
+     */
+    @Test
+    fun everyBarPickSwapAndRefusalIsTraced() {
+        val touch = body(source("ui/SuggestionBarView.kt"), "override fun onTouchEvent(ev: MotionEvent): Boolean {")
+        val lines = touch.lines()
+        val acts = Regex("""listener\?\.on(SuggestionPicked|CorrectionPicked|RecentPicked|Retype|BarAction|ShortcutsButton)\(""")
+        var n = 0
+        for ((i, line) in lines.withIndex()) {
+            if (!acts.containsMatchIn(line)) continue
+            n++
+            assertTrue("no lift before: $line", lines.subList(maxOf(0, i - 2), i).any { it.contains("lift(\"") })
+        }
+        assertEquals(9, n)
+        assertEquals(7, Regex("""lift\("refuse", ev, why = "(off|empty|cell|selected|zone)"\)""").findAll(touch).count())
+        val ime = body(source("ime/KineticaIME.kt"), "override fun onBarLift(lift: BarLift)")
+        assertTrue(ime, ime.contains("BarLift.line(lift, currentGeometry?.keyWidthPx ?: 0f, since, lastKeyLabel, inHand)"))
+        assertTrue(source("ime/KineticaIME.kt").contains("lastKeyDown = keyDownAt[key.id] ?: 0L"))
+    }
+
     @Test
     fun theApostropheKeyReachesTheEngineOnlyWithStrokesOn() {
         val view = source("ui/KeyboardView.kt")
@@ -79,7 +102,8 @@ class ViewWiringSourceTest {
         assertTrue(source("ime/KineticaIME.kt").contains("config.apostropheStrokes != previous.apostropheStrokes ||"))
         val load = source("ime/ResidentDictionaries.kt")
         assertTrue(load.contains("val strokes = config().apostropheStrokes"))
-        assertTrue(Regex("strokeApostrophes\\(\\w+, strokes\\)").findAll(load).count() == 3)
+        // The three residents, and each one's tail with its list's flags.
+        assertTrue(Regex("strokeApostrophes\\(\\w+, strokes\\)").findAll(load).count() == 4)
         assertTrue(!load.contains(".possessive =") && !load.contains(".elisionHeads =") && !load.contains(".ridesApostrophes ="))
     }
 
@@ -109,7 +133,7 @@ class ViewWiringSourceTest {
      * A held shift swaps both slides' step (Prefs.SHIFT_SWAPS_SLIDES): the slot is taken on a shift
 
      * down with the switch on and freed at its lift or a cancel; a step under it spends the shift,
-     * so no case menu opens and its lift does nothing; backspace fixes its mode at the first unit.
+     * so no case menu opens and its lift does nothing; backspace reads its unit at every step.
      */
     @Test
     fun aSlideUnderAHeldShiftSpendsIt() {
@@ -120,12 +144,11 @@ class ViewWiringSourceTest {
         assertTrue(spend.contains("if (pid == popupPointer) dismissPopup()"))
         assertTrue(spend.contains("routeByPointer[pid] = ROUTE_NONE"))
         assertTrue(src.contains("        spendShift()\n        listener?.onCursorMove(dir, byWord)"))
-        assertTrue(src.contains("if (units > 0) spendShift()"))
+        assertTrue(src.contains("            spendShift()\n            listener?.onStageDelete(forward, unit)"))
         assertTrue(body(src, "private fun handleUp(").contains("if (pid == shiftPointer) {\n            shiftPointer = -1\n            applySlideFlip()"))
         assertTrue(body(src, "private fun cancelActivePointers(").contains("shiftPointer = -1\n        applySlideFlip()"))
-        val bs = body(source("keys/BackspaceController.kt"), "fun onMove(")
-        assertTrue(bs.contains("everStaged = true\n                unit.fix()"))
-        assertTrue(bs.contains("slideDpPerUnit(unit.chars"))
+        val slide = body(source("keys/BackspaceSlide.kt"), "fun move(")
+        assertTrue("the unit is not read per step", slide.contains("val next = granularity"))
         assertTrue(source("ime/KeyboardViews.kt").contains("kv.shiftSwapsSlides = ime.config.shiftSwapsSlides"))
     }
 
@@ -280,6 +303,27 @@ class ViewWiringSourceTest {
     }
 
     /**
+     * A held letter's menu gives way to the other thumb landing (gate capture 73, `z` wrote `'`):
+     * asked before the new touch is routed, the held stream given back at its own down time, and
+     * never dropped as a resting finger at its lift.
+     */
+    @Test
+    fun aHeldLetterYieldsToTheOtherThumb() {
+        val src = source("ui/KeyboardView.kt")
+        val down = body(src, "private fun handleDown(")
+        val ask = down.indexOf("yieldHoldToTap(")
+        assertTrue("the down does not ask", ask != -1)
+        assertTrue("asked after the extra-finger check", ask < down.indexOf("TouchRules.ignoresExtraFinger("))
+        assertTrue("asked after the new touch is routed", ask < down.indexOf("engine?.onPointerDown(pid"))
+        val yieldBody = body(src, "private fun yieldHoldToTap(")
+        assertTrue("not the pure rule", yieldBody.contains("TouchRules.holdYieldsToTap("))
+        assertTrue("not at its own down time", yieldBody.contains("downTimeByPointer[held], snapByPointer[held]"))
+        assertTrue("the armed lift menu stays", yieldBody.contains("liftMenu.clear()"))
+        val up = body(src, "private fun handleUp(")
+        assertTrue("a turned tap is dropped as resting", up.contains("!holdTurnedTap[pid] && TouchRules.isRestingFinger("))
+    }
+
+    /**
      * Every picked image failed with "could not be read": a bounds-only decode returns null by
      * design, and that null was taken for a stream that would not open.
      */
@@ -366,12 +410,20 @@ class ViewWiringSourceTest {
         assertTrue("and opens it", kv.contains("if (symbol != null) listener?.onEditSymbolAlternates(symbol)"))
     }
 
-    /** Every page's keys are placed in the arrangement its name allows: split mode leaves the numpad whole. */
+    /**
+     * Every page's keys are placed in the arrangement its name allows: split mode leaves the numpad
+     * whole, the landscape split twins it, and a page with no letter takes the block too.
+     */
     @Test
     fun keysArePlacedInTheirPagesOwnArrangement() {
         val rebuild = body(source("ui/KeyboardView.kt"), "private fun rebuild(")
-        assertTrue("the page's own mode", rebuild.contains("val mode = LayoutTransforms.modeFor(layoutMode, l.name)"))
+        assertTrue("the page's own mode", rebuild.contains("val mode = LayoutTransforms.modeFor(layoutMode, src.name)"))
         assertTrue("keys placed in it", rebuild.contains("LayoutTransforms.apply(mode, k, w, h, sidePad)"))
+        assertTrue("the twin asked", rebuild.contains("val twinned = LayoutTransforms.twinsPad(src.name, mode, arrangement)"))
+        assertTrue("and drawn", rebuild.contains("val l = if (twinned) LayoutTransforms.twinPad(src) else src"))
+        assertTrue("touch reads what is drawn", rebuild.contains("layout = l"))
+        assertTrue("the block's key", rebuild.contains("val letter = LayoutTransforms.blockReference(l, twinned)"))
+        assertTrue("twin spacebars stay home", rebuild.contains("bridge = !twinned"))
     }
 
     /** Both the bar's words and its recent columns are shortened by one rule, which follows the switch. */
@@ -585,5 +637,22 @@ class ViewWiringSourceTest {
         assertTrue(src.contains("spaceController.verticalSwipeBound =\n" +
             "                value.outputFor(\"space\", EdgeSwipeBinding.Direction.UP) != null ||"))
         assertTrue(src.contains("spaceController.onMove(x, y)"))
+    }
+
+    /**
+     * A plain spacebar tap logs where it landed before the space goes out, read from the down
+     * point and the key's rect; a slide, a double space or a bound swipe logs nothing.
+     */
+    @Test
+    fun aSpacebarTapLogsWhereItLanded() {
+        val src = source("ui/KeyboardView.kt")
+        val up = body(src, "private fun handleUp(")
+        assertTrue(up, up.contains("SpacebarCursorController.Lift.SPACE -> {\n" +
+            "                        traceSpaceTap(pid)\n                        dispatchTap(pid, t)"))
+        assertEquals(1, Regex("traceSpaceTap\\(pid\\)").findAll(src).count())
+        val trace = body(src, "private fun traceSpaceTap(")
+        assertTrue(trace, trace.contains("if (!DecodeTrace.enabled) return"))
+        assertTrue(trace, trace.contains("keyRects.getOrNull(downKeyByPointer[pid])"))
+        assertTrue(trace, trace.contains("engine?.traceSpaceTap(downXByPointer[pid], downYByPointer[pid], r.left, r.top, r.right, r.bottom)"))
     }
 }

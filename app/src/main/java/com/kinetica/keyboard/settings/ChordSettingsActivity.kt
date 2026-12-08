@@ -292,7 +292,8 @@ class ChordSettingsActivity : AppCompatActivity() {
         // What the chord does, from ShortcutKinds, which builds it from EditorAction.entries so a
         // new action cannot be missing.
         val kinds = ShortcutKinds.chords
-        val (wasKind, wasField) = ShortcutKinds.decode(existing?.expansion)
+        val (wasAt, wasField) = ShortcutKinds.decodeIn(kinds, existing?.expansion)
+        val wasKind = kinds[wasAt]
         val expansion = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             setText(wasField)
@@ -308,7 +309,7 @@ class ChordSettingsActivity : AppCompatActivity() {
                 android.R.layout.simple_spinner_dropdown_item,
                 kinds.map { getString(ShortcutKinds.labelRes(it)) },
             )
-            setSelection(kinds.indexOf(wasKind).coerceAtLeast(0))
+            setSelection(wasAt)
         }
         kindSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
@@ -356,7 +357,7 @@ class ChordSettingsActivity : AppCompatActivity() {
             val text = ShortcutKinds.encode(kind, expansion.text.toString())
             if (text == null) {
                 expansion.error = getString(
-                    if (kind == ShortcutKind.CtrlKey) R.string.combo_key_unsendable else R.string.chord_expansion_hint,
+                    if (kind == ShortcutKind.Combo) R.string.combo_key_unsendable else R.string.chord_expansion_hint,
                 )
                 return@setOnClickListener
             }

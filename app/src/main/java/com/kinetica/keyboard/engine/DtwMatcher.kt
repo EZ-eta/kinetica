@@ -235,7 +235,7 @@ class DtwMatcher {
 
     companion object {
         /** A path or segment no longer than this, in kw, counts as a point: nothing is divided by its length. */
-        private const val MIN_LEN_KW = 1.154e-6f
+        private const val MIN_LEN_KW = 1.011e-6f
 
         /**
          * The time at each of the N resample positions of [path], walked the same way [resample]

@@ -76,7 +76,9 @@ internal class BarContents(private val ime: KineticaIME) {
         val entries = recentWords.entries()
         // With a selection up, the text before the cursor is not what the columns name, and a
         // rewrite would replace the selection too (the reason the strip clears there).
-        if (!ime.config.recentColumns || ime.editorState.privateMode || entries.isEmpty() || ime.selectionLength() != 0) {
+        if (!ime.config.recentColumns || ime.editorState.privateMode || ime.editorState.raw || entries.isEmpty() ||
+            ime.selectionLength() != 0
+        ) {
             bar.recent = emptyList()
             return
         }
@@ -112,7 +114,9 @@ internal class BarContents(private val ime: KineticaIME) {
      */
     private fun pushWordChips(bar: SuggestionBarView) {
         val entries = recentWords.entries()
-        if (!ime.config.wordDropdowns || ime.editorState.privateMode || entries.isEmpty() || ime.selectionLength() != 0) {
+        if (!ime.config.wordDropdowns || ime.editorState.privateMode || ime.editorState.raw || entries.isEmpty() ||
+            ime.selectionLength() != 0
+        ) {
             bar.committedChips = emptyList()
             return
         }
@@ -131,7 +135,7 @@ internal class BarContents(private val ime: KineticaIME) {
 
     /** A recent word's alternative as its column shows it: cased like the word, then the pronoun rule. */
     private fun recentAlternate(written: CharSequence, alt: String, languages: Map<String, String>): String =
-        AutoCapitalization.forWord(matchCase(written, alt), ime.config.language, languages[alt.lowercase()] ?: ime.config.language, ime.config.capitalizeI)
+        AutoCapitalization.forWord(matchCase(written, alt), ime.pronounLanguage(), languages[alt.lowercase()] ?: ime.config.language, ime.config.capitalizeI)
 
     /**
      * Swaps a recent word for one it beat, where the editor still holds it: the text from the
@@ -313,7 +317,9 @@ internal class BarContents(private val ime: KineticaIME) {
         val bar = ime.suggestionBar ?: return
         val quiet = ime.wordState.lastCandidates.isEmpty() && ime.lastCommit.stripWord == null && ime.wordState.keptBar == null &&
             ime.expansions.choice == null
-        val idle = quiet && ime.config.nextWord && !ime.editorState.privateMode && ime.wordState.tentativeLength == 0 &&
+        // A raw field is offered nothing: a pick rewrites, and such a field takes no rewrite.
+        val idle = quiet && ime.config.nextWord && !ime.editorState.privateMode && !ime.editorState.raw &&
+            ime.wordState.tentativeLength == 0 &&
             ime.composer?.hasPendingWord != true
         if (!idle) {
             if (showBeside(bar)) return
@@ -326,7 +332,7 @@ internal class BarContents(private val ime: KineticaIME) {
         val prev = previousWordForPrediction(ime.ich.textBeforeCursor(PREDICT_TAIL_CHARS))
         val found = if (prev == null) emptyList() else predictNext(prev).filter { it.word.lowercase() !in ime.residents.blockedSpellings }
         // The pronoun's own capital, which a prediction never went through displayWord for.
-        val shown = found.map { AutoCapitalization.forWord(it.word, ime.config.language, it.language.ifEmpty { ime.config.language }, ime.config.capitalizeI) }
+        val shown = found.map { AutoCapitalization.forWord(it.word, ime.pronounLanguage(), it.language.ifEmpty { ime.config.language }, ime.config.capitalizeI) }
         // Against what the bar shows now: it can be cleared behind these predictions' back.
         if (found.isNotEmpty() && bar.showsWords(shown)) {
             barPredictions = found
@@ -351,7 +357,11 @@ internal class BarContents(private val ime: KineticaIME) {
     private fun showBeside(bar: SuggestionBarView): Boolean {
         val stripWord = ime.lastCommit.stripWord ?: return false
         if (ime.wordState.lastCandidates.isNotEmpty() || ime.wordState.keptBar != null || ime.expansions.choice != null) return false
-        if (ime.editorState.privateMode || ime.wordState.tentativeLength > 0 || ime.composer?.hasPendingWord == true) return false
+        if (ime.editorState.privateMode || ime.editorState.raw || ime.wordState.tentativeLength > 0 ||
+            ime.composer?.hasPendingWord == true
+        ) {
+            return false
+        }
         val zones = ime.lastCommit.besideWords(ime.config.nextWordBesideCount)
         val prev = previousWordForPrediction(ime.ich.textBeforeCursor(PREDICT_TAIL_CHARS))
         val found = if (prev == null || zones.isEmpty()) {
@@ -370,7 +380,7 @@ internal class BarContents(private val ime: KineticaIME) {
             }
             return false
         }
-        val shown = found.map { AutoCapitalization.forWord(it.word, ime.config.language, it.language.ifEmpty { ime.config.language }, ime.config.capitalizeI) }
+        val shown = found.map { AutoCapitalization.forWord(it.word, ime.pronounLanguage(), it.language.ifEmpty { ime.config.language }, ime.config.capitalizeI) }
         barPredictions = found
         besideShown = true
         ime.wordState.candidateLanguages = found.filter { it.language.isNotEmpty() }

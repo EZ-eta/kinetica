@@ -329,7 +329,7 @@ object ActionRow {
         EditorAction.CTRL_NEXT -> Notice.Toggle(action, !before.ctrlPending)
         EditorAction.SELECT_MODE -> Notice.Toggle(action, !before.selecting)
         EditorAction.NEXT_LANGUAGE ->
-            nextLanguage(before.languages, before.language)?.let { Notice.Language(it) }
+            languageSwitch(before.languages, before.language, before.shown)?.let { Notice.Language(it) }
         EditorAction.ONE_HANDED ->
             Notice.Layout(oneHandedToggle(before.layoutMode, before.rememberedOneHanded).mode)
         EditorAction.UNDO, EditorAction.REDO, EditorAction.PASTE, EditorAction.COPY,
@@ -358,6 +358,8 @@ object ActionRow {
         val peckMode: Boolean = false,
         val ctrlPending: Boolean = false,
         val selecting: Boolean = false,
+        /** The language the spacebar names under Follow when the typing leans off [language]. */
+        val shown: String? = null,
     )
 
     /** What a [notice] says; the service turns it into text. */
@@ -395,6 +397,14 @@ object ActionRow {
      */
     fun nextLanguage(languages: List<String>, current: String): String? =
         if (languages.size < 2) null else languages[(languages.indexOf(current) + 1).mod(languages.size)]
+
+    /**
+     * The language a switch picks: the next after the one the spacebar names. Under Follow that is
+     * the lean ([shown]), so with two languages one press reaches the language not shown, even
+     * when it is already the active one (the caller then only drops the lean).
+     */
+    fun languageSwitch(languages: List<String>, active: String, shown: String?): String? =
+        nextLanguage(languages, shown?.takeIf { it in languages } ?: active)
 
     /** [mode] after a one-handed toggle, and the mode to remember for next time. */
     data class OneHanded(val mode: String, val remember: String?)

@@ -133,6 +133,9 @@ object Prefs {
      * arrangement back, and an arrangement the user picked is never overwritten.
      */
     const val ARRANGEMENT_AUTO_APPLIED = "pref_arrangement_auto_applied"
+
+    /** The arrangement chosen stays for every language: French no longer brings AZERTY. */
+    const val KEEP_ARRANGEMENT = "pref_keep_arrangement"
     const val AUTOSPACE = "pref_autospace"
 
     /**
@@ -238,6 +241,10 @@ object Prefs {
     const val TRAIL_COLOR_CUSTOM_HUE = "pref_trail_color_custom_hue"
     /** The custom trail colour, `#RRGGBB`. */
     const val TRAIL_COLOR_HEX = "pref_trail_color_hex"
+    /** A fresh trail's width, dp ([com.kinetica.keyboard.ui.TrailLook]). */
+    const val TRAIL_WIDTH = "pref_trail_width"
+    /** The trail's opacity, percent ([com.kinetica.keyboard.ui.TrailLook]). */
+    const val TRAIL_ALPHA = "pref_trail_alpha"
     const val KEY_BORDERS = "pref_key_borders"
     /** trail | keys | both ([com.kinetica.keyboard.ui.SwipeLook]). */
     const val SWIPE_LOOK = "pref_swipe_look"
@@ -295,6 +302,9 @@ object Prefs {
     /** Set once [ChordDefaults] has turned the old reserved keys into chords. */
     const val CHORD_DEFAULTS_SEEDED = "pref_chord_defaults_seeded"
     const val RETYPE_AVOIDS_REJECTED = "pref_retype_avoids_rejected"
+
+    /** Retype again right after a retype deletes the word before, word after word. */
+    const val RETYPE_CHAIN = "pref_retype_chain"
 
     /** A held suggestion's weight slide learns in a field that asks for no learning (never a password field). */
     const val PRIVATE_WEIGHT_SLIDE = "pref_private_weight_slide"
@@ -367,7 +377,7 @@ object Prefs {
 
     private const val SYMBOL_ALTERNATES_PREFIX = "pref_alt_sym_"
 
-    /** Comma-key role: keep | remove | char | text | paste | select_all. */
+    /** Comma-key role: keep | remove | char | text | paste | select_all | emoji. */
     const val COMMA_MODE = "pref_comma_mode"
 
     /** Custom character/text backing the comma-key char and text modes. */
@@ -533,6 +543,18 @@ object Prefs {
 
     /** Each bar word carries a mark: `+` learned at commit, `?` unknown, `C` personal. */
     const val BAR_WORD_MARKS = "pref_bar_word_marks"
+
+    /** Rare words, past a language's main list, take bar places by score, the first page included. */
+    const val BAR_RARE_FIRST_PAGE = "pref_bar_rare_first_page"
+
+    /** A word typed with taps only reads each tap on the next row's nearest keys too. */
+    const val TAP_TOLERANCE = "pref_tap_tolerance"
+
+    /** A tap's letter is read where this user's thumb lands on each key, once a calibration run gained. */
+    const val TAP_CALIBRATION = "pref_tap_calibration"
+
+    /** The row that opens the calibration screen; its summary is each orientation's state. */
+    const val TAP_CALIBRATION_SCREEN = "pref_tap_calibration_screen"
 
     /** The suggestion bar shows the autospace wait as a shrinking band. */
     const val AUTOSPACE_TIMER = "pref_autospace_timer"
@@ -727,7 +749,7 @@ object Prefs {
     val NIGHT_TWINS: List<String> = listOf(
         THEME_MODE, THEME_BRIGHTNESS, THEME_COLOR_HEX,
         BACKDROP, BACKDROP_CROP, BACKDROP_CROP_LANDSCAPE, BACKDROP_ALPHA, KEY_ALPHA,
-        SWIPE_LOOK, TRAIL_COLOR, TRAIL_COLOR_HEX, KEY_BORDERS, KEY_BORDER_WIDTH,
+        SWIPE_LOOK, TRAIL_COLOR, TRAIL_COLOR_HEX, TRAIL_WIDTH, TRAIL_ALPHA, KEY_BORDERS, KEY_BORDER_WIDTH,
     )
     const val NIGHT_SUFFIX = "_night"
 
@@ -812,6 +834,7 @@ object Prefs {
     const val DEFAULT_LANGUAGE = "en"
     const val DEFAULT_KEY_ARRANGEMENT = "qwerty"
     const val DEFAULT_ARRANGEMENT_AUTO_APPLIED = false
+    const val DEFAULT_KEEP_ARRANGEMENT = false
     const val DEFAULT_LONG_PRESS_MS = 500
     const val DEFAULT_HOLD_MENU_ON_LIFT = false
     const val DEFAULT_CHORD_ARM_MS = 150
@@ -823,6 +846,7 @@ object Prefs {
      */
     const val DEFAULT_SPACE_CHORD_ARM_MS = 50
     const val DEFAULT_RETYPE_AVOIDS_REJECTED = false
+    const val DEFAULT_RETYPE_CHAIN = false
     const val DEFAULT_PRIVATE_WEIGHT_SLIDE = false
     const val DEFAULT_AUTOCORRECT_LEVEL = "normal"
     const val DEFAULT_REINFORCE_INCREMENT = "medium"
@@ -891,6 +915,15 @@ object Prefs {
 
     /** Off: the bar's words stay plain unless asked; the tier badge already marks the personal ones. */
     const val DEFAULT_BAR_WORD_MARKS = false
+
+    /** Off: by score, rare words pushed 35 of 3 600 kept words off the first page; behind the list's four, none. */
+    const val DEFAULT_BAR_RARE_FIRST_PAGE = false
+
+    /** Off: on the captured taps it wrote 2 words more and moved 5 bar leads off a word typed as meant. */
+    const val DEFAULT_TAP_TOLERANCE = false
+
+    /** Off until a run gains: S8's card fitted on one set lost 3 taps on a paragraph it never saw. */
+    const val DEFAULT_TAP_CALIBRATION = false
 
     /** On: a pause that ends a word is easier to time when the wait can be seen. */
     const val DEFAULT_AUTOSPACE_TIMER = true
@@ -974,12 +1007,12 @@ object Prefs {
     /**
      * Canonical order of all bundled languages; cycling follows this order.
      *
-     * Append new languages, never insert: auto-detect takes the first enabled non-active language
-     * as its secondary predictor, so inserting a code would change which language competes in
-     * every existing user's decode.
+     * A new language goes after every language enabled by default, before the experimental ones:
+     * auto-detect takes the first enabled non-active language as its secondary predictor, so a
+     * code inserted earlier would change which language competes in an existing user's decode.
      */
     val ALL_LANGUAGES =
-        listOf("en", "it", "es", "pl", "cs", "nl", "de", "fr", "no", "ro", "pt", "ru", "he", "ar", "uk")
+        listOf("en", "it", "es", "pl", "cs", "nl", "de", "fr", "no", "ro", "pt", "pt_pt", "ru", "he", "ar", "uk")
 
     /**
      * Languages in another script, experimental: no capture from a native typist has checked

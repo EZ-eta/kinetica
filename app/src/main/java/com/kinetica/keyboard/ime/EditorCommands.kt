@@ -38,6 +38,7 @@ import com.kinetica.keyboard.keys.SelectMode
 import com.kinetica.keyboard.keys.SpecialKeys
 import com.kinetica.keyboard.keys.WordCase
 import com.kinetica.keyboard.settings.ActionLabels
+import com.kinetica.keyboard.settings.LanguageMode
 import com.kinetica.keyboard.settings.NowFormat
 import com.kinetica.keyboard.settings.Prefs
 import com.kinetica.keyboard.settings.SettingsActivity
@@ -331,6 +332,7 @@ internal class EditorCommands(private val ime: KineticaIME) {
         ime.autospace.cancel()
         ime.commit.finalizePendingWord()
         if (ime.editorState.privateMode) return
+        if (ime.refusedRaw("cut line")) return
         val live = ime.ich.liveSelection() ?: return
         val before = ime.ich.textBeforeCursor(COPY_LINE_READ_CHARS) ?: return
         val after = ime.ich.textAfterCursor(COPY_LINE_READ_CHARS) ?: return
@@ -382,6 +384,7 @@ internal class EditorCommands(private val ime: KineticaIME) {
         ime.autospace.cancel()
         ime.commit.finalizePendingWord()
         if (ime.editorState.privateMode) return
+        if (ime.refusedRaw("clean links")) return
         if (ime.selectionLength() > 0) {
             val text = ime.ich.selectedText()?.toString() ?: return
             val cleaned = if (text.length > CLEAN_LINKS_READ_CHARS) text else LinkCleaner.clean(text)
@@ -524,8 +527,13 @@ internal class EditorCommands(private val ime: KineticaIME) {
             peckMode = ime.config.peckMode,
             ctrlPending = ctrlPending,
             selecting = selecting,
+            shown = followShown(),
         )
     }
+
+    /** The lean the spacebar names under Follow, null when it names the active language. */
+    private fun followShown(): String? =
+        if (ime.config.languageMode == LanguageMode.FOLLOW) ime.followCue.shown else null
 
     private fun noticeText(notice: ActionRow.Notice): String? = when (notice) {
         is ActionRow.Notice.Sent -> ActionLabels.noticeRes(notice.action)?.let { ime.getString(it) }
@@ -612,11 +620,18 @@ internal class EditorCommands(private val ime: KineticaIME) {
             .edit().putBoolean(Prefs.PECK_MODE, !ime.config.peckMode).apply()
     }
 
-    /** ?123-chord language switch: next enabled language in canonical order. */
+    /** ?123-chord language switch: the next enabled language after the one the spacebar names. */
     private fun cycleLanguage() {
         // Shared with the shortcut notice, so the name it shows is the language this picks.
-        val next = ActionRow.nextLanguage(ime.config.enabledLanguages, ime.config.language) ?: return
+        val next = ActionRow.languageSwitch(ime.config.enabledLanguages, ime.config.language, followShown()) ?: return
         ime.views.vibrateForKeyPress()
+        if (next == ime.config.language) {
+            // The spacebar named the lean: the active language is the one asked for. No write,
+            // which the listener would not see, so the lean is dropped here.
+            ime.followCue.reset()
+            ime.views.refreshSpacebarLabel()
+            return
+        }
         // The preference listener does the rest: layout swap now, predictions
         // when the new dictionary finishes parsing.
         PreferenceManager.getDefaultSharedPreferences(ime)

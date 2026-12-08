@@ -50,8 +50,9 @@ object AutoCapitalization {
 
     /**
      * [word]'s spelling after any language-mandated capitalization, or [word] unchanged. [lang]
-     * is the active language code: "i" is a real word in Italian (the plural masculine article)
-     * and in Spanish loanwords, so the rule must not fire there.
+     * is the language the pronoun asks, the active one or under Follow the one typed: "i" is a
+     * real word in Italian (the plural masculine article) and in Spanish loanwords, so the rule
+     * must not fire there.
      *
      * Applied to the word as a unit, so "in" is left alone but the "i" of "i.e." becomes "I",
      * the accepted cost of the rule and what other keyboards do too. [on] is Capitalize

@@ -28,14 +28,13 @@ import android.os.Handler
 
 /**
  * Backspace behaviors: a tap deletes one char; holding past the arm delay repeats char deletion
- * at 50 ms; sliding left stages one unit per threshold crossed without deleting anything. The
- * staged span is highlighted in a preview chip and deleted at lift. Sliding back right retracts it
- * unit by unit, and lifting with nothing staged is a no-op, so a slide too far is recoverable.
+ * at 50 ms; sliding left stages one unit per step without deleting anything. The staged span is
+ * highlighted in a preview chip and deleted at lift. Sliding back right returns it step by step,
+ * and lifting with nothing staged is a no-op, so a slide too far is recoverable.
  *
- * A unit is a whole word by default, or a single character when [charMode] is set. Only the
- * threshold and the meaning of the count change; staging, retraction and lift are shared, so the
- * mode is a flag and not a second gesture. A held shift may swap it until the first unit
- * ([BackspaceUnit]).
+ * A unit is a whole word by default, or a single character when [charMode] is set; a held shift
+ * swaps it for the next step ([BackspaceSlide]). The receiver keeps the staged steps, so a step
+ * back in letters can return part of a staged word.
  */
 class BackspaceController(
     private val density: Float,
@@ -43,43 +42,53 @@ class BackspaceController(
     /** One deletion: true for a tap, false for a tick of the hold's repeat. */
     private val onDeleteChar: (Boolean) -> Unit,
     /**
-     * Staged unit count changed; 0 clears the preview without deleting. The granularity is the
-     * one in force at the time of the event, so the receiver needs no second copy of the
-     * settings to know what the count means.
+     * One step staged (forward) or returned in [DeleteSpan.Granularity]; answers the unit the
+     * step covered, null when nothing was staged to return.
      */
-    private val onStageUnits: (Int, DeleteSpan.Granularity) -> Unit,
-    /** Pointer lifted with a staged span: delete that span. */
+    private val onStageStep: (Boolean, DeleteSpan.Granularity) -> DeleteSpan.Granularity?,
+    /** The touch was cancelled: drop whatever is staged, deleting nothing. */
+    private val onStageCleared: () -> Unit,
+    /** Pointer lifted after a slide: delete what is staged, if anything. */
     private val onCommitStaged: () -> Unit,
 ) {
-    private val unit = BackspaceUnit()
+    private val slide = BackspaceSlide()
 
     /**
      * Stage single characters instead of whole words. Pushed from
      * `KeyboardConfig` on every preference change, like the hold-arm delay.
      */
     var charMode: Boolean
-        get() = unit.charMode
-        set(value) { unit.charMode = value }
+        get() = slide.charMode
+        set(value) { slide.charMode = value }
 
     /** A staged word stops at punctuation, so a link goes a piece at a time. Ignored in [charMode]. */
     var stopsAtPunctuation: Boolean
-        get() = unit.stopsAtPunctuation
-        set(value) { unit.stopsAtPunctuation = value }
+        get() = slide.stopsAtPunctuation
+        set(value) { slide.stopsAtPunctuation = value }
 
-    /** A held shift swaps [charMode] until the first unit is staged. */
+    /** A held shift swaps [charMode] for the next step. */
     var flipped: Boolean
-        get() = unit.flipped
-        set(value) { unit.flipped = value }
-
-    private val granularity: DeleteSpan.Granularity get() = unit.granularity
+        get() = slide.flipped
+        set(value) { slide.flipped = value }
 
     /** Travel per staged word, in dp; a character's step follows it (DeleteSpan.slideDpPerUnit). */
     var wordStepDp = DeleteSpan.WORD_STEP_DP.toFloat()
 
-    private var startX = 0f
-    private var stagedUnits = 0
     private var everStaged = false
     private var repeating = false
+
+    private val travel: (DeleteSpan.Granularity) -> Float = { unit ->
+        DeleteSpan.slideDpPerUnit(unit == DeleteSpan.Granularity.CHARS, wordStepDp) * density
+    }
+
+    private val step: (Boolean, DeleteSpan.Granularity) -> DeleteSpan.Granularity? = { forward, unit ->
+        if (forward && !everStaged) {
+            // Sliding cancels the hold-repeat: the two must not stack.
+            handler.removeCallbacks(repeatRunnable)
+            everStaged = true
+        }
+        if (everStaged) onStageStep(forward, unit) else null
+    }
 
     private val repeatRunnable = object : Runnable {
         override fun run() {
@@ -90,51 +99,34 @@ class BackspaceController(
     }
 
     fun onDown(x: Float, holdArmMs: Long) {
-        startX = x
-        stagedUnits = 0
         everStaged = false
         repeating = false
-        unit.release()
+        slide.down(x)
         handler.postDelayed(repeatRunnable, holdArmMs)
     }
 
     fun onMove(x: Float) {
-        val threshold = DeleteSpan.slideDpPerUnit(unit.chars, wordStepDp) * density
-        val crossings = ((startX - x) / threshold).toInt().coerceAtLeast(0)
-        if (crossings != stagedUnits) {
-            if (crossings > 0) {
-                // Sliding cancels the hold-repeat: the two must not stack.
-                handler.removeCallbacks(repeatRunnable)
-                everStaged = true
-                unit.fix()
-            }
-            stagedUnits = crossings
-            onStageUnits(crossings, granularity)
-        }
+        slide.move(x, travel, step)
     }
 
     fun onUp() {
         handler.removeCallbacks(repeatRunnable)
         when {
-            stagedUnits > 0 -> onCommitStaged()
-            // Slid out and back to zero: an explicit cancel, not a tap. A
-            // finished hold-repeat run also must not add a tap delete.
-            everStaged || repeating -> Unit
+            // Slid out and back to nothing is an explicit cancel, not a tap: the receiver
+            // deletes only what is still staged.
+            everStaged -> onCommitStaged()
+            // A finished hold-repeat run also must not add a tap delete.
+            repeating -> Unit
             else -> onDeleteChar(true)
         }
-        stagedUnits = 0
         everStaged = false
-        unit.release()
     }
 
     fun cancel() {
         handler.removeCallbacks(repeatRunnable)
-        if (everStaged) onStageUnits(0, granularity)
-        stagedUnits = 0
+        if (everStaged) onStageCleared()
         everStaged = false
-        unit.release()
     }
-
 
     companion object {
         /** The hold's step; the editing page's held keys repeat at the same pace (HoldRepeat). */

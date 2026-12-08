@@ -110,6 +110,7 @@ internal class Expansions(private val ime: KineticaIME) {
      * again continues a chain, and a chain back to its start is a loop; neither needs code here.
      */
     fun expandifyAtCursor() {
+        if (ime.refusedRaw("expandify")) return
         ime.autospace.cancel()
         ime.commit.finalizePendingWord()
         val before = ime.ich.textBeforeCursor(MAX_TRIGGER_CHARS + 2) ?: ""

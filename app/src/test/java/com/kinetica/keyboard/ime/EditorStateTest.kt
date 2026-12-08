@@ -28,6 +28,7 @@ import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -251,5 +252,70 @@ class EditorStateTest {
         assertFalse(stateForField(null, own, own).ownTryField)
         assertFalse(stateForField(EditorState.ONE_TOKEN_OPTION, own, own).ownTryField)
         assertFalse(stateForField(EditorState.TRY_FIELD_OPTION, own, null).ownTryField)
+    }
+
+    @Test
+    fun theCalibrationFieldNamesItsWordFromTheKeyboardsOwnPackageOnly() {
+        val own = "com.kinetica.keyboard"
+        val option = EditorState.calibrationField("quick")
+        val field = stateForField(option, own, own)
+        assertEquals("quick", field.calibrationWord)
+        assertTrue(field.ownTryField)
+        assertEquals("jugs", stateForField("${EditorState.CALIBRATE_OPTION}jugs", "$own.dev", "$own.dev").calibrationWord)
+        // Another app cannot ask for one, and a word must be letters.
+        assertNull(stateForField(option, "org.other.app", own).calibrationWord)
+        assertNull(stateForField(option, own, null).calibrationWord)
+        assertNull(stateForField("${EditorState.CALIBRATE_OPTION}", own, own).calibrationWord)
+        assertNull(stateForField("${EditorState.CALIBRATE_OPTION}two words", own, own).calibrationWord)
+        assertNull(stateForField("${EditorState.CALIBRATE_OPTION}x1", own, own).calibrationWord)
+        assertNull(stateForField(EditorState.TRY_FIELD_OPTION, own, own).calibrationWord)
+    }
+
+    @Test
+    fun aClassZeroFieldIsRaw() {
+        // TYPE_NULL: the app reads key events. Reported from a bank app that took no typing.
+        val raw = stateFor(InputType.TYPE_NULL)
+        assertEquals(FieldKind.RAW, raw.fieldKind)
+        assertTrue(raw.raw)
+        assertTrue(raw.teachesNothing)
+        assertFalse(raw.offersCorrections)
+        // Nothing about class 0 says secret: the trail and the clipboard pane stay.
+        assertFalse(raw.privateMode)
+        assertFalse(raw.capSentences)
+        assertFalse(raw.multiline)
+        // An action on a raw field is still the field's action.
+        val done = stateForOptions(InputType.TYPE_NULL, EditorInfo.IME_ACTION_DONE)
+        assertEquals(FieldKind.RAW, done.fieldKind)
+        assertEquals(EditorInfo.IME_ACTION_DONE, done.actionId)
+    }
+
+    @Test
+    fun noOtherClassIsRaw() {
+        val text = InputType.TYPE_CLASS_TEXT
+        val number = InputType.TYPE_CLASS_NUMBER
+        val kinds = mapOf(
+            text to FieldKind.TEXT,
+            text or InputType.TYPE_TEXT_FLAG_MULTI_LINE to FieldKind.TEXT,
+            text or InputType.TYPE_TEXT_VARIATION_PASSWORD to FieldKind.TEXT,
+            text or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD to FieldKind.TEXT,
+            text or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD to FieldKind.TEXT,
+            text or InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT to FieldKind.TEXT,
+            text or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS to FieldKind.EMAIL,
+            text or InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS to FieldKind.EMAIL,
+            text or InputType.TYPE_TEXT_VARIATION_URI to FieldKind.URL,
+            number to FieldKind.NUMERIC,
+            number or InputType.TYPE_NUMBER_FLAG_DECIMAL to FieldKind.NUMERIC,
+            number or InputType.TYPE_NUMBER_VARIATION_PASSWORD to FieldKind.TEXT,
+            InputType.TYPE_CLASS_PHONE to FieldKind.NUMERIC,
+            InputType.TYPE_CLASS_DATETIME to FieldKind.NUMERIC,
+            InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME to FieldKind.NUMERIC,
+        )
+        for ((type, kind) in kinds) {
+            val state = stateFor(type)
+            assertEquals("inputType 0x${Integer.toHexString(type)}", kind, state.fieldKind)
+            assertFalse("inputType 0x${Integer.toHexString(type)}", state.raw)
+        }
+        // No EditorInfo at all is not a raw field: nothing asked for key events.
+        assertFalse(EditorState.from(null).raw)
     }
 }

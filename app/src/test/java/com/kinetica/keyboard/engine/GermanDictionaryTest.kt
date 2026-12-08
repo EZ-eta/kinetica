@@ -91,7 +91,7 @@ class GermanDictionaryTest {
 
     private fun assertCommonGermanSwipesDecodeTop1(g: KeyboardGeometry) {
         val dict = loadDict()
-        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("de", g))
         val words = mapOf(
             "danke" to "danke",
             "bitte" to "bitte",
@@ -124,7 +124,7 @@ class GermanDictionaryTest {
     fun accentRestoredThroughDecodeForms() {
         val dict = loadDict()
         val g = TestData.qwertyGeometry()
-        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("de", g))
         val result = predictor.decode(
             listOf(TestData.swipe("fur", g, 0, 300)), emptyList(),
         )
@@ -140,7 +140,7 @@ class GermanDictionaryTest {
         // spelling, so exact taps restore the umlaut.
         val dict = loadDict()
         val g = TestData.qwertyGeometry()
-        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("de", g))
         assertFalse(predictor.isWord("moglich"))
         val tokens = "moglich".mapIndexed { i, c -> TestData.tap(c, g, i * 100L) }
         val result = predictor.decode(tokens, emptyList())
@@ -158,7 +158,7 @@ class GermanDictionaryTest {
         // rides back as a display form on the lowercase trie key.
         val dict = loadDict()
         val g = TestData.qwertyGeometry()
-        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("de", g))
         // Every pair below leads at all four overshoot values. "mann" is left
         // out: it loses to "man", a real German word, on the doubled n, which is
         // the double-letter problem and not case.
@@ -224,7 +224,7 @@ class GermanDictionaryTest {
     fun germanDecodeLatencyIsBounded() {
         val dict = loadDict()
         val g = TestData.qwertyGeometry()
-        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("de", g))
         val tokens = listOf(TestData.swipe("glucklich", g, 0, 600))
         predictor.decode(tokens, emptyList()) // warmup
         val t0 = System.nanoTime()

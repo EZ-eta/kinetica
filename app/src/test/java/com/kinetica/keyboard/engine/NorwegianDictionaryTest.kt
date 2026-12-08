@@ -94,7 +94,7 @@ class NorwegianDictionaryTest {
 
     private fun assertCommonNorwegianSwipesDecodeTop1(g: KeyboardGeometry) {
         val dict = loadDict()
-        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("no", g))
         val words = mapOf(
             "takk" to "takk",
             "ikke" to "ikke",
@@ -129,7 +129,7 @@ class NorwegianDictionaryTest {
     fun accentRestoredThroughDecodeForms() {
         val dict = loadDict()
         val g = TestData.qwertyGeometry()
-        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("no", g))
         val result = predictor.decode(
             listOf(TestData.swipe("vare", g, 0, 400)), emptyList(),
         )
@@ -145,7 +145,7 @@ class NorwegianDictionaryTest {
         // spelling, so exact taps restore the æ.
         val dict = loadDict()
         val g = TestData.qwertyGeometry()
-        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("no", g))
         assertFalse(predictor.isWord("sarlig"))
         val tokens = "sarlig".mapIndexed { i, c -> TestData.tap(c, g, i * 100L) }
         val result = predictor.decode(tokens, emptyList())
@@ -192,7 +192,7 @@ class NorwegianDictionaryTest {
     fun norwegianDecodeLatencyIsBounded() {
         val dict = loadDict()
         val g = TestData.qwertyGeometry()
-        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("no", g))
         val tokens = listOf(TestData.swipe("hvordan", g, 0, 600))
         predictor.decode(tokens, emptyList()) // warmup
         val t0 = System.nanoTime()

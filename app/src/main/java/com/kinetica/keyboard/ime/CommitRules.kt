@@ -97,7 +97,8 @@ internal fun keptBarPickSpan(tailNow: CharSequence, tailAtClose: CharSequence, s
 }
 
 /**
- * How much text a retype deletes: the word in progress, else the word just committed with
+ * How much text a retype deletes: the word in progress, else the word before the last retype's
+ * ([wordBefore], -1 when the chain is off or broken), else the word just committed with
  * whatever the keyboard put after it, else the letters the cursor is parked at the end of.
  *
  * Autospace commits fast, so a wrong word is usually committed by the time it is noticed; its
@@ -110,11 +111,26 @@ internal fun retypeSpan(
     tentativeLength: Int,
     commitSpan: Int,
     wordUnderCursor: String,
+    wordBefore: Int = -1,
 ): Int = when {
     tentativeLength > 0 -> tentativeLength
+    // Before the commit: the committed word is the one the last retype already took.
+    wordBefore >= 0 -> wordBefore
     commitSpan >= 0 -> commitSpan
     else -> wordUnderCursor.length
 }
+
+/**
+ * Whether a retype goes on from the last one: the editor holds before the cursor exactly what
+ * that retype left. Anything typed, deleted or moved since changes it, so no key path has to
+ * end the chain. [tailAfterLast] is null when the last retype deleted nothing.
+ */
+internal fun retypeChains(tailNow: CharSequence?, tailAfterLast: String?): Boolean =
+    tailNow != null && tailAfterLast != null && tailNow.toString() == tailAfterLast
+
+/** What [retypeChains] compares against: [before] less the [span] a retype deletes, at the read's length. */
+internal fun retypeTailAfter(before: CharSequence, span: Int): String =
+    before.toString().dropLast(span).takeLast(CommitPath.KEPT_BAR_TAIL_CHARS)
 
 /**
  * Which of [retypeSpan]'s three cases answered, for the trace.
@@ -122,8 +138,9 @@ internal fun retypeSpan(
  * Takes [commitSpan], not the committed word: a word the editor no longer holds did not
  * answer, the run under the cursor did, and the trace has to say so.
  */
-internal fun retypeSource(tentativeLength: Int, commitSpan: Int): String = when {
+internal fun retypeSource(tentativeLength: Int, commitSpan: Int, wordBefore: Int = -1): String = when {
     tentativeLength > 0 -> "tentative"
+    wordBefore >= 0 -> "before"
     commitSpan >= 0 -> "commit"
     else -> "cursor"
 }
@@ -368,6 +385,15 @@ internal fun learnsOnCommit(word: String, reloadedFrom: String?): Boolean {
     if (reloadedFrom == null) return true
     return !word.equals(reloadedFrom, ignoreCase = true)
 }
+
+/**
+ * Whether a commit of [word] learns it, given the tapped [literal] and whether the bar [picked] it.
+ * A slip row (a list row at count 1, `jt`) written as typed does not: learned, it leaves the slip
+ * rows and takes the reach to the word meant with it. The vc140 gate learned six typed `jt`, and
+ * the next gate never reached `it`. A pick, a swap and a Learned words add still learn it.
+ */
+internal inline fun learnsTyped(word: String, literal: String, picked: Boolean, isSlipRow: (String) -> Boolean): Boolean =
+    picked || !word.equals(literal, ignoreCase = true) || !isSlipRow(word)
 
 /**
  * Whether committing [committed] takes back the commit [reopened] names: the word an automatic

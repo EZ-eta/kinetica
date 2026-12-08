@@ -25,9 +25,12 @@
 package com.kinetica.keyboard.ime
 
 import com.kinetica.keyboard.settings.Prefs
+import java.nio.file.Files
+import java.nio.file.Paths
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class LanguageSelectionTest {
@@ -105,15 +108,37 @@ class LanguageSelectionTest {
     fun everyDeclaredSubtypeFoldsOntoALanguageWeShip() {
         // The locales in method.xml, one per declared subtype. A code that is not in
         // ALL_LANGUAGES has no wordlist, so acceptSubtypeLanguage refuses it and the
-        // picker entry is dead, as nb_NO once was.
-        val declared = listOf(
-            "en_US", "it_IT", "es_ES", "pl_PL", "cs_CZ", "nl_NL", "de_DE", "fr_FR", "nb_NO",
-            "ro_RO", "ru_RU", "iw_IL", "ar",
-        )
-        for (locale in declared) {
-            val code = kineticaLanguageOf(locale.substringBefore('_'))
-            assertTrue("$locale -> $code", code in Prefs.ALL_LANGUAGES)
-        }
+        // picker entry is dead, as nb_NO once was. Each language has one subtype.
+        val declared = declaredLocales()
+        val codes = declared.map { kineticaLanguageOf(it) }
+        for ((locale, code) in declared.zip(codes)) assertTrue("$locale -> $code", code in Prefs.ALL_LANGUAGES)
+        assertEquals(Prefs.ALL_LANGUAGES.toSet(), codes.toSet())
+        assertEquals(codes.size, codes.toSet().size)
+    }
+
+    @Test
+    fun portugalHasItsOwnLanguageAndEveryOtherPortugueseIsBrazilian() {
+        // Android's pt_PT once read as `pt`, the Brazilian list.
+        for (locale in listOf("pt_PT", "pt-PT", "pt_pt", "pt_PT_#u-nu-latn")) assertEquals(locale, "pt_pt", kineticaLanguageOf(locale))
+        for (locale in listOf("pt_BR", "pt", "pt_AO", "pt_MZ")) assertEquals(locale, "pt", kineticaLanguageOf(locale))
+        val declared = listOf("pt_BR", "pt_PT")
+        assertEquals(listOf(1), subtypesFor(declared, listOf("pt_pt")))
+        assertEquals(listOf(0), subtypesFor(declared, listOf("pt")))
+        assertEquals(listOf(0, 1), subtypesFor(declared, listOf("pt", "pt_pt")))
+    }
+
+    @Test
+    fun theSpacebarNamesPortugalApart() {
+        assertEquals("PT-PT", spacebarCode("pt_pt"))
+        assertEquals("PT", spacebarCode("pt"))
+        assertEquals("EN", spacebarCode("en"))
+    }
+
+    private fun declaredLocales(): List<String> {
+        val p = listOf(Paths.get("src/main/res/xml/method.xml"), Paths.get("app/src/main/res/xml/method.xml"))
+            .firstOrNull { Files.exists(it) }
+        assumeTrue("method.xml not found", p != null)
+        return Regex("""imeSubtypeLocale="([^"]+)"""").findAll(String(Files.readAllBytes(p!!))).map { it.groupValues[1] }.toList()
     }
 
     @Test
@@ -161,14 +186,14 @@ class LanguageSelectionTest {
 
     @Test
     fun frenchTakesAzertyFromTheDefault() {
-        val c = arrangementOnLanguageChange("qwerty", autoApplied = false, language = "fr")
+        val c = arrangementOnLanguageChange("qwerty", autoApplied = false, language = "fr", keep = false)
         assertEquals("azerty", c.arrangement)
         assertTrue(c.autoApplied)
     }
 
     @Test
     fun leavingFrenchHandsTheArrangementBack() {
-        val c = arrangementOnLanguageChange("azerty", autoApplied = true, language = "de")
+        val c = arrangementOnLanguageChange("azerty", autoApplied = true, language = "de", keep = false)
         assertEquals("qwerty", c.arrangement)
         assertFalse(c.autoApplied)
     }
@@ -177,12 +202,12 @@ class LanguageSelectionTest {
     fun anArrangementTheUserChoseIsNeverTouched() {
         // A QWERTZ writer who types some French keeps QWERTZ, and gets a French board that
         // LayoutMutations then declines to permute because azerty_fr is fixedArrangement.
-        val toFrench = arrangementOnLanguageChange("qwertz", autoApplied = false, language = "fr")
+        val toFrench = arrangementOnLanguageChange("qwertz", autoApplied = false, language = "fr", keep = false)
         assertEquals(null, toFrench.arrangement)
         assertFalse(toFrench.autoApplied)
         // And a user who set AZERTY globally keeps it in every language. This is the case
         // a naive "reset on leaving French" gets wrong.
-        val away = arrangementOnLanguageChange("azerty", autoApplied = false, language = "de")
+        val away = arrangementOnLanguageChange("azerty", autoApplied = false, language = "de", keep = false)
         assertEquals(null, away.arrangement)
         assertFalse(away.autoApplied)
     }
@@ -191,19 +216,35 @@ class LanguageSelectionTest {
     fun stayingOnFrenchWritesNothingTwice() {
         // Already ours and already AZERTY: no write, and the marker stays set so leaving
         // still hands it back.
-        val c = arrangementOnLanguageChange("azerty", autoApplied = true, language = "fr")
+        val c = arrangementOnLanguageChange("azerty", autoApplied = true, language = "fr", keep = false)
         assertEquals(null, c.arrangement)
         assertTrue(c.autoApplied)
+    }
+
+    @Test
+    fun keptTheArrangementStaysInEveryLanguage() {
+        // #70: QWERTY is the default, so a user who chose it read as one who chose nothing, and French
+        // brought AZERTY. Kept, French leaves QWERTY and writes nothing.
+        val toFrench = arrangementOnLanguageChange("qwerty", autoApplied = false, language = "fr", keep = true)
+        assertEquals(null, toFrench.arrangement)
+        assertFalse(toFrench.autoApplied)
+        // AZERTY written for French before the switch went on: leaving keeps it, the marker goes.
+        val away = arrangementOnLanguageChange("azerty", autoApplied = true, language = "de", keep = true)
+        assertEquals(null, away.arrangement)
+        assertFalse(away.autoApplied)
+        val stays = arrangementOnLanguageChange("azerty", autoApplied = true, language = "fr", keep = true)
+        assertEquals(null, stays.arrangement)
+        assertFalse(stays.autoApplied)
     }
 
     @Test
     fun aMarkerIsDroppedOnceTheValueIsNoLongerOurs() {
         // The user set QWERTZ by hand while French was active. The marker is stale from
         // then on, and carrying it would hand QWERTZ back to QWERTY on the way out.
-        val c = arrangementOnLanguageChange("qwertz", autoApplied = true, language = "fr")
+        val c = arrangementOnLanguageChange("qwertz", autoApplied = true, language = "fr", keep = false)
         assertEquals(null, c.arrangement)
         assertFalse(c.autoApplied)
-        val away = arrangementOnLanguageChange("qwertz", autoApplied = true, language = "de")
+        val away = arrangementOnLanguageChange("qwertz", autoApplied = true, language = "de", keep = false)
         assertEquals(null, away.arrangement)
         assertFalse(away.autoApplied)
     }

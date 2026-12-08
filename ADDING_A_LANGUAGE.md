@@ -12,7 +12,7 @@ capitalized display form on a lowercase key (German nouns do). A Latin-script
 language is data plus registration, as below. Another script needs its own
 alphabet too; see "Another script" at the end.
 
-Fifteen languages ship: en, it, es, pl, cs, nl, de, fr, no, ro, pt, plus Russian,
+Sixteen languages ship: en, it, es, pl, cs, nl, de, fr, no, ro, pt, pt_pt, plus Russian,
 Ukrainian, Hebrew and Arabic as experimental. Spanish is the smallest complete
 example; German is the one with extra machinery.
 
@@ -46,6 +46,10 @@ Run `python3 tools/generate_assets.py --lang <lang>`. Output (into
 `app/src/main/assets/dictionaries/`): `<lang>_wordlist.txt` (word TAB count,
 30–50k words, MAX_WORD_LEN 20) and `<lang>_bigrams.txt` (w1 TAB w2 TAB count,
 ≤100k pairs, endpoints filtered to the vocabulary).
+
+A two- or three-letter row one key off a far commoner word (English `kr`
+beside `or`) keeps a tapped slip as typed. List such rows in `SHORT_JUNK_ROWS`
+and run `--short-junk`: it sets them to count 1 in place and checks each one.
 
 Emoji search words: add the code to `LANGS` in `tools/generate_emoji.py` and to
 `EmojiAssetFiles.LANGS` in the tests, then run `python3 tools/generate_emoji.py`.
@@ -115,6 +119,18 @@ per-language.
   back to English would space and capitalize a lone `a` or `i` mid-word.
 - `DictionarySettingsActivity` and `alphaLayoutName()` pick the language up
   automatically from `ALL_LANGUAGES` and the bundled layout list.
+
+A regional variant with its own list takes a code with the region, as European
+Portuguese `pt_pt` beside the Brazilian `pt`:
+- `ime/InputStartRules.kt`: `kineticaLanguageOf` reads Android's whole locale,
+  so map the region there (`pt_PT` to `pt_pt`); every other region still
+  falls to the bare code.
+- `FREQUENCYWORDS_DIR` in the generator maps the code to its FrequencyWords
+  folder; `TATOEBA_LANG_CODE` may share the corpus.
+- `generate_emoji.py`: `CLDR_LOCALES` reads the CLDR base locale, then the
+  regional one over it.
+- Name both entries with their region in `language_entries` and the enabled
+  languages summary. The spacebar shows the code with a hyphen (`PT-PT`).
 
 ## 5. Verify accent folding
 

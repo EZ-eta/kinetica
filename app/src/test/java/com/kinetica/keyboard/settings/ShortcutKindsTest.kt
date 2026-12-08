@@ -42,18 +42,22 @@ class ShortcutKindsTest {
     @Test
     fun anEditingPageKeyOffersNoEmojiAndNotThePageItself() {
         val kinds = ShortcutKinds.editPage
-        assertEquals(listOf(ShortcutKind.Text, ShortcutKind.CtrlKey), kinds.take(2))
+        assertEquals(listOf(ShortcutKind.Text, ShortcutKind.Combo), kinds.take(2))
         assertFalse(ShortcutKind.Emoji in kinds)
         assertFalse(ShortcutKind.Action(EditorAction.EDIT_PAGE) in kinds)
         assertTrue(ShortcutKind.Action(EditorAction.SELECT_MODE) in kinds)
         assertTrue(ShortcutKind.Action(EditorAction.ARROW_LEFT) in kinds)
     }
 
-    /** Shift+Tab, a key "Ctrl + key" cannot make, sits beside Tab on the editing page's list. */
+    /** Shift+Tab sits beside Tab in every editor's list, not on the editing page's only. */
     @Test
-    fun anEditingPageKeyMayBeShiftTab() {
-        val kinds = ShortcutKinds.editPage
-        assertEquals(kinds.indexOf(ShortcutKind.Action(EditorAction.TAB)) + 1, kinds.indexOf(ShortcutKind.ShiftTab))
+    fun everyEditorOffersShiftTabBesideTab() {
+        for (kinds in listOf(ShortcutKinds.chords, ShortcutKinds.edgeSwipes, ShortcutKinds.expansions, ShortcutKinds.editPage)) {
+            assertTrue(ShortcutKind.Action(EditorAction.TAB) in kinds)
+            assertEquals(kinds.indexOf(ShortcutKind.Action(EditorAction.TAB)) + 1, kinds.indexOf(ShortcutKind.ShiftTab))
+            assertEquals(1, kinds.count { it == ShortcutKind.ShiftTab })
+            assertTrue(ShortcutKind.Combo in kinds)
+        }
         assertEquals("combo:shift+tab", ShortcutKinds.encode(ShortcutKind.ShiftTab, ""))
         assertEquals(ShortcutKind.ShiftTab to "", ShortcutKinds.decode("combo:shift+tab"))
         assertFalse(ShortcutKinds.usesField(ShortcutKind.ShiftTab))
@@ -69,7 +73,7 @@ class ShortcutKindsTest {
             for (kind in kinds) {
                 val field = when (kind) {
                     ShortcutKind.Text -> "hello"
-                    ShortcutKind.CtrlKey -> "Del"
+                    ShortcutKind.Combo -> "Ctrl+Del"
                     else -> ""
                 }
                 val stored = ShortcutKinds.encode(kind, field)!!
@@ -79,17 +83,59 @@ class ShortcutKindsTest {
     }
 
     @Test
-    fun ctrlPlusKeyStoresTheCombinationTheFieldNames() {
-        assertEquals("combo:ctrl+c", ShortcutKinds.encode(ShortcutKind.CtrlKey, "c"))
-        assertEquals("combo:ctrl+delete", ShortcutKinds.encode(ShortcutKind.CtrlKey, "DEL"))
-        assertNull(ShortcutKinds.encode(ShortcutKind.CtrlKey, "ab"))
+    fun aKeyCombinationStoresWhatTheFieldNames() {
+        assertEquals("combo:ctrl+c", ShortcutKinds.encode(ShortcutKind.Combo, "ctrl+c"))
+        assertEquals("combo:ctrl+delete", ShortcutKinds.encode(ShortcutKind.Combo, "Ctrl+DEL"))
+        assertEquals("combo:alt+tab", ShortcutKinds.encode(ShortcutKind.Combo, "Alt+Tab"))
+        assertNull(ShortcutKinds.encode(ShortcutKind.Combo, "c"))
+        assertNull(ShortcutKinds.encode(ShortcutKind.Combo, "ab"))
         assertNull(ShortcutKinds.encode(ShortcutKind.Text, ""))
-        assertEquals(ShortcutKind.CtrlKey to "Shift+Left", ShortcutKinds.decode("combo:ctrl+shift+left"))
+        assertEquals(ShortcutKind.Combo to "Ctrl+Shift+Left", ShortcutKinds.decode("combo:ctrl+shift+left"))
+        assertEquals(ShortcutKind.Combo to "Alt+Tab", ShortcutKinds.decode("combo:alt+tab"))
+    }
+
+    /** A chord holding Shift+Tab opened on Text (index -1), and a save overwrote it. */
+    @Test
+    fun aStoredShiftTabChordOpensOnShiftTab() {
+        val kinds = ShortcutKinds.chords
+        val (at, field) = ShortcutKinds.decodeIn(kinds, "combo:shift+tab")
+        assertEquals(ShortcutKind.ShiftTab, kinds[at])
+        assertEquals("combo:shift+tab", ShortcutKinds.encode(kinds[at], field))
+    }
+
+    @Test
+    fun everyStoredBindingOpensOnAKindThatSavesItBack() {
+        val stored = listOf(null, "hello", "combo:ctrl+c", "combo:shift+tab", "combo:alt+tab", "combo:ctrl+alt+delete",
+            EdgeSwipeBindings.ACTION_EMOJI) + EditorAction.entries.map { it.output }
+        for (kinds in listOf(ShortcutKinds.chords, ShortcutKinds.edgeSwipes, ShortcutKinds.expansions, ShortcutKinds.editPage)) {
+            for (output in stored) {
+                val (at, field) = ShortcutKinds.decodeIn(kinds, output)
+                assertTrue("$output in $kinds", at in kinds.indices)
+                if (output != null) assertEquals(output, ShortcutKinds.encode(kinds[at], field))
+            }
+        }
+        // A preset a list lacks opens as its combination, never as empty text.
+        val noPreset = listOf(ShortcutKind.Text, ShortcutKind.Combo)
+        assertEquals(1 to "Shift+Tab", ShortcutKinds.decodeIn(noPreset, "combo:shift+tab"))
+    }
+
+    /** The editors open through decodeIn, so none can land on index -1 again. */
+    @Test
+    fun everyEditorOpensThroughDecodeIn() {
+        val dir = listOf(Paths.get("src/main/java/com/kinetica/keyboard/settings"), Paths.get("app/src/main/java/com/kinetica/keyboard/settings"))
+            .firstOrNull { Files.exists(it) }
+        assumeTrue("settings sources not found", dir != null)
+        for (name in listOf("ChordSettingsActivity", "EdgeSwipeSettingsActivity", "ExpansionSettingsActivity", "EditPageActivity")) {
+            val src = String(Files.readAllBytes(dir!!.resolve("$name.kt")))
+            assertTrue(name, src.contains("ShortcutKinds.decodeIn(kinds, "))
+            assertTrue(name, src.contains("setSelection(wasAt)"))
+            assertFalse(name, src.contains("kinds.indexOf(wasKind)"))
+        }
     }
 
     @Test
     fun eachEditorOffersWhatItCanRun() {
-        assertTrue(ShortcutKind.CtrlKey in ShortcutKinds.expansions)
+        assertTrue(ShortcutKind.Combo in ShortcutKinds.expansions)
         assertTrue(ShortcutKind.Emoji in ShortcutKinds.edgeSwipes)
         assertFalse(ShortcutKind.Emoji in ShortcutKinds.chords)
         for (a in EditorAction.NOT_EXPANSION_TARGETS) assertFalse(ShortcutKind.Action(a) in ShortcutKinds.expansions)
@@ -112,7 +158,7 @@ class ShortcutKindsTest {
         val byId = com.kinetica.keyboard.R.string::class.java.fields.associate { it.getInt(null) to it.name }
         val text = strings()
         val sentences = Regex("""^(Presses|Holds|Turns|Opens|Writes|Switches|Moves|Deletes|Copies|Cuts|Selects|Retypes|Expands|Pastes|Types|Inserts)\b""")
-        for (kind in ShortcutKinds.edgeSwipes + ShortcutKinds.chords) {
+        for (kind in ShortcutKinds.edgeSwipes + ShortcutKinds.chords + ShortcutKinds.expansions + ShortcutKinds.editPage) {
             val label = text.getValue(byId.getValue(ShortcutKinds.labelRes(kind)))
             assertFalse("$kind reads as a sentence: $label", sentences.containsMatchIn(label))
             assertTrue("$kind is long: $label", label.length <= 24)

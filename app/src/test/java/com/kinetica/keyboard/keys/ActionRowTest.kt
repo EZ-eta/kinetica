@@ -290,6 +290,27 @@ class ActionRowTest {
         assertEquals(null, ActionRow.notice(EditorAction.NEXT_LANGUAGE, state(languages = listOf("en"))))
     }
 
+    /** Under Follow the spacebar names the lean; three times at the alpha2 gate a switch fired twice. */
+    @Test
+    fun theSwitchStepsFromTheLanguageTheSpacebarNames() {
+        val two = listOf("en", "it")
+        // Italian active, the spacebar on EN: one press is Italian, the active one.
+        assertEquals("it", ActionRow.languageSwitch(two, active = "it", shown = "en"))
+        assertEquals("en", ActionRow.languageSwitch(two, active = "it", shown = null))
+        assertEquals("en", ActionRow.languageSwitch(two, active = "it", shown = "it"))
+        val three = listOf("en", "it", "de")
+        assertEquals("en", ActionRow.languageSwitch(three, active = "it", shown = "de"))
+        assertEquals("de", ActionRow.languageSwitch(three, active = "it", shown = null))
+        // A lean that left the list is not stepped from.
+        assertEquals("en", ActionRow.languageSwitch(two, active = "it", shown = "pl"))
+        assertEquals(null, ActionRow.languageSwitch(listOf("en"), active = "en", shown = "it"))
+        // The notice names what the switch picks.
+        assertEquals(
+            ActionRow.Notice.Language("it"),
+            ActionRow.notice(EditorAction.NEXT_LANGUAGE, state(languages = two, language = "it").copy(shown = "en")),
+        )
+    }
+
     @Test
     fun aShortcutSymbolInALetterListNamesItsAction() {
         // Every glyph is its own action's and no other's, and letters are no action.
