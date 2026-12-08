@@ -78,6 +78,44 @@ class DictationHandoffTest {
     }
 
     @Test
+    fun aChosenKeyboardIsUsedEvenWithoutAVoiceSubtype() {
+        // Gboard declares only `keyboard`; chosen, the voice key switches to it so its own voice
+        // button is one tap away.
+        val enabled = listOf(
+            ime("org.y20k.voxscribe", "voice"),
+            ime("com.google.android.inputmethod.latin", "keyboard", "keyboard"),
+        )
+        val gboard = "com.google.android.inputmethod.latin/.Ime"
+        assertEquals(DictationHandoff.Target(gboard, 0), DictationHandoff.pick(enabled, own, gboard))
+    }
+
+    @Test
+    fun aChosenKeyboardSwitchesWithItsVoiceSubtypeWhenItHasOne() {
+        val enabled = listOf(ime("com.example.both", "keyboard", "voice"))
+        assertEquals(
+            DictationHandoff.Target("com.example.both/.Ime", 1),
+            DictationHandoff.pick(enabled, own, "com.example.both/.Ime"),
+        )
+    }
+
+    @Test
+    fun aChosenKeyboardWithNoSubtypeIsSwitchedToWithoutOne() {
+        val enabled = listOf(ime("com.example.bare"))
+        assertEquals(DictationHandoff.Target("com.example.bare/.Ime", -1), DictationHandoff.pick(enabled, own, "com.example.bare/.Ime"))
+    }
+
+    @Test
+    fun aChosenKeyboardTurnedOffFallsBackToAutomatic() {
+        val enabled = listOf(ime("org.y20k.voxscribe", "voice"))
+        assertEquals(
+            DictationHandoff.Target("org.y20k.voxscribe/.Ime", 0),
+            DictationHandoff.pick(enabled, own, "com.google.android.inputmethod.latin/.Ime"),
+        )
+        // Never this app, even if chosen.
+        assertNull(DictationHandoff.pick(listOf(ime(own, "keyboard")), own, "$own/.Ime"))
+    }
+
+    @Test
     fun noneEnabledIsNoTarget() {
         assertNull(DictationHandoff.pick(emptyList(), own))
         assertNull(DictationHandoff.pick(listOf(ime("com.example.x")), own))

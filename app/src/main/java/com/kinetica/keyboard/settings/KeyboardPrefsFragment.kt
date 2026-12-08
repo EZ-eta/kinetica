@@ -902,6 +902,29 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
                 true
             }
         }
+        findPreference<Preference>(Prefs.DICTATION_KEYBOARD)?.setOnPreferenceClickListener {
+            pickDictationKeyboard()
+            true
+        }
+    }
+
+    /**
+     * The voice key's keyboard: automatic, or any keyboard turned on, for one whose own voice
+     * button the user prefers. One turned off is not listed; the Keyboard settings row turns it on.
+     */
+    private fun pickDictationKeyboard() {
+        val ctx = context ?: return
+        val keyboards = DictationHandoff.keyboards(ctx)
+        val rows = listOf(getString(R.string.pref_dictation_keyboard_auto)) +
+            keyboards.map { it.loadLabel(ctx.packageManager).toString() }
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.pref_dictation_keyboard_title)
+            .setItems(rows.toTypedArray()) { _, which ->
+                DictationHandoff.choose(ctx, if (which == 0) null else keyboards[which - 1].id)
+                refreshDictationStatus()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     /** Names the voice keyboard the voice key opens, read from the phone each time. */
@@ -928,8 +951,15 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
     }
 
     private fun refreshDictationStatus() {
-        val pref = findPreference<Preference>(DICTATION_STATUS_KEY) ?: return
         val ctx = context ?: return
+        val chosen = DictationHandoff.chosen(ctx)
+        val keyboard = chosen?.let { id -> DictationHandoff.keyboards(ctx).firstOrNull { it.id == id } }
+        findPreference<Preference>(Prefs.DICTATION_KEYBOARD)?.summary = when {
+            chosen == null -> getString(R.string.pref_dictation_keyboard_summary_auto)
+            keyboard == null -> getString(R.string.pref_dictation_keyboard_summary_off)
+            else -> getString(R.string.pref_dictation_keyboard_summary_set, keyboard.loadLabel(ctx.packageManager))
+        }
+        val pref = findPreference<Preference>(DICTATION_STATUS_KEY) ?: return
         val found = DictationHandoff.find(ctx)
         pref.summary = if (found == null) {
             getString(R.string.pref_dictation_status_none)
