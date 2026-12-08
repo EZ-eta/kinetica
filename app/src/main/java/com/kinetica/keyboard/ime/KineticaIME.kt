@@ -66,6 +66,7 @@ import com.kinetica.keyboard.keys.DeleteSpan
 import com.kinetica.keyboard.keys.EditPage
 import com.kinetica.keyboard.keys.EditorAction
 import com.kinetica.keyboard.keys.ShiftState
+import com.kinetica.keyboard.keys.WordCase
 import com.kinetica.keyboard.layout.Key
 import com.kinetica.keyboard.layout.KeyType
 import com.kinetica.keyboard.layout.LayoutMutations
@@ -1092,6 +1093,34 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             views.vibrateForKeyPress()
             barContents.onRecentPicked(back, word)
         }
+
+        override fun onChipRetype(back: Int) {
+            DecodeTrace.log { "  bar chip retype back=$back" }
+            views.vibrateForKeyPress()
+            // The word in hand and the newest commit are the retype action's own, which needs
+            // no cursor move; an older word is taken out where it stands.
+            if (back <= 0) {
+                commands.performIfAction(EditorAction.RETYPE.output)
+            } else {
+                barContents.retypeRecent(back)
+            }
+        }
+
+        override fun onChipCased(back: Int, word: String, case: WordCase) {
+            DecodeTrace.log { "  bar chip case back=$back word=$word to=$case" }
+            views.vibrateForKeyPress()
+            if (back >= 0) {
+                barContents.onRecentCased(back, word, case)
+                return
+            }
+            // The word in hand, or a prediction: written first when it is not the word in hand,
+            // then re-cased where it landed, as shift's popup would.
+            val inHand = wordState.tentativeLength > 0 && wordState.tentativeWord.equals(word, ignoreCase = true)
+            if (!inHand) commit.onSuggestionPicked(word)
+            edits.recaseWordInHand(case)
+        }
+
+        override fun onWordUnlearned(word: String) = barContents.onWordUnlearned(word)
     }
 
     private fun finalizeThenCommitText(text: String) {

@@ -30,9 +30,11 @@ import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.KineticaConstants
 import com.kinetica.keyboard.engine.WordPredictor
 import com.kinetica.keyboard.keys.AutoCapitalization
+import com.kinetica.keyboard.keys.WordCase
 import com.kinetica.keyboard.ui.BarAdjust
 import com.kinetica.keyboard.ui.BarMark
 import com.kinetica.keyboard.ui.SuggestionBarView
+import com.kinetica.keyboard.ui.WordChips
 
 /**
  * What the suggestion bar shows when it is not the decode's own list: next words, the recent words'
@@ -70,10 +72,11 @@ internal class BarContents(private val ime: KineticaIME) {
      */
     fun pushRecent() {
         val bar = ime.suggestionBar ?: return
+        pushWordChips(bar)
         val entries = recentWords.entries()
         // With a selection up, the text before the cursor is not what the columns name, and a
         // rewrite would replace the selection too (the reason the strip clears there).
-        if (!ime.config.recentWords || ime.editorState.privateMode || entries.isEmpty() || ime.selectionLength() != 0) {
+        if (!ime.config.recentColumns || ime.editorState.privateMode || entries.isEmpty() || ime.selectionLength() != 0) {
             bar.recent = emptyList()
             return
         }
@@ -100,6 +103,30 @@ internal class BarContents(private val ime: KineticaIME) {
             )
         }
         bar.recent = cols
+    }
+
+    /**
+     * The committed words the editor still holds, oldest first, as chips for the word dropdowns,
+     * each listing every word it beat, its own language's first. Taken down on the same terms as
+     * the columns: a selection, private mode, or nothing committed yet.
+     */
+    private fun pushWordChips(bar: SuggestionBarView) {
+        val entries = recentWords.entries()
+        if (!ime.config.wordDropdowns || ime.editorState.privateMode || entries.isEmpty() || ime.selectionLength() != 0) {
+            bar.committedChips = emptyList()
+            return
+        }
+        val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
+        val aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+        val chips = ArrayList<WordChips.Slot>(aligned.size)
+        for (back in 0 until minOf(aligned.size, WordChips.MAX)) {
+            val e = entries[entries.size - 1 - back]
+            val start = before.length - aligned[back]
+            val shown = before.subSequence(start, start + e.word.length)
+            val alts = notBlocked(ownLanguageFirst(e.alternatives, e.languages, e.word, ime.config.language), ime.residents.blockedSpellings)
+            chips.add(0, WordChips.committed(shown.toString(), alts.map { recentAlternate(shown, it, e.languages) }, back))
+        }
+        bar.committedChips = chips
     }
 
     /** A recent word's alternative as its column shows it: cased like the word, then the pronoun rule. */
@@ -164,6 +191,114 @@ internal class BarContents(private val ime: KineticaIME) {
             ime.learner.adjustPair(m.prev, m.word, pairMoveLanguage(m, oldLang, lang), m.delta)
         }
         pushRecent()
+    }
+
+    /**
+     * A chip menu's case row: [word], one of the chip's list, written in [want] in place of the
+     * word [back] commits before the newest. Another word is swapped in first, as a pick from the
+     * list would be, and then re-cased.
+     */
+    fun onRecentCased(back: Int, word: String, want: WordCase) {
+        val entries = recentWords.entries()
+        val entry = entries.getOrNull(entries.size - 1 - back) ?: return pushRecent()
+        if (!entry.word.equals(word, ignoreCase = true)) onRecentPicked(back, word)
+        if (ime.selectionLength() != 0) return pushRecent()
+        val now = recentWords.entries()
+        val e = now.getOrNull(now.size - 1 - back) ?: return pushRecent()
+        val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
+        val aligned = alignRecent(before, ime.wordState.tentativeLength, now.map { it.word })
+        if (back !in aligned.indices) return pushRecent()
+        val span = aligned[back]
+        // The word as the editor holds it, which a capital at a sentence start can differ from.
+        val start = before.length - span
+        val written = before.subSequence(start, start + e.word.length).toString()
+        recaseRecent(back, e, span, written, want.applyTo(written), before)
+    }
+
+    /**
+     * The same word in another case: a cosmetic edit, so nothing is learned, as with shift's
+     * re-case. Lowercase says a learned capital is wrong and forgets it.
+     */
+    private fun recaseRecent(back: Int, entry: RecentWords.Entry, span: Int, written: String, recased: String, before: CharSequence) {
+        if (recased != written) {
+            val rewritten = recentRewrite(before, span, written.length, recased)
+            ime.commitHistory.replaced(ime.cursorExpected() - span, written, recased)
+            ime.forgetCommitMarks()
+            ime.ich.replaceBeforeCursor(span, rewritten)
+            ime.expectAfter(span, rewritten.length, rewritesWord = true)
+            recentWords.onReplaced(back, recased, entry.filed)
+            if (back == 0) ime.lastCommit.onReplaced(recased)
+        }
+        if (recased == recased.lowercase()) ime.learner.forgetCase(recased)
+        DecodeTrace.log { "  recent recase back=$back old=$written new=$recased" }
+        pushRecent()
+    }
+
+    /**
+     * Takes the word [back] commits before the newest out of the text and parks the cursor where
+     * it was, so the next gesture writes it again in its place. The spaces either side stay, so
+     * the new word lands between them. The newest word and the word in progress go through the
+     * retype action instead, which needs no cursor move.
+     */
+    fun retypeRecent(back: Int) {
+        if (ime.selectionLength() != 0) {
+            pushRecent()
+            return
+        }
+        // A word in progress is part of the text after the one taken out: settled first, so
+        // its letters stay where they are when the cursor leaves them.
+        ime.commit.finalizePendingWord()
+        val entries = recentWords.entries()
+        val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
+        val aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+        if (back !in aligned.indices) {
+            DecodeTrace.log { "  recent retype refused back=$back" }
+            pushRecent()
+            return
+        }
+        val entry = entries[entries.size - 1 - back]
+        val span = aligned[back]
+        val tail = before.subSequence(before.length - span + entry.word.length, before.length).toString()
+        DecodeTrace.log { "  recent retype back=$back word=${entry.word}" }
+        // Taken back as the retype button takes back the word it removes.
+        ime.learner.unlearnWord(entry.word, filed = entry.filed)
+        ime.forgetCommitMarks()
+        ime.ich.replaceBeforeCursor(span, tail)
+        ime.expectAfter(span, tail.length)
+        val at = (ime.cursorExpected() - tail.length).coerceAtLeast(0)
+        // The words before the cursor are no longer the ones recorded.
+        recentWords.clear()
+        ime.autospace.forget()
+        // Not announced to the ledger: the editor reports it as a move, as a tap in the text
+        // would be, and the usual handling of a user's move settles the bar and the shift.
+        ime.ich.setSelection(at, at)
+        pushRecent()
+    }
+
+    /**
+     * Forgets what the user taught the keyboard about [word], in every language on, without
+     * blocking it: a dictionary word stays, at its dictionary weight.
+     */
+    fun onWordUnlearned(word: String) {
+        if (ime.editorState.teachesNothing || word.isEmpty()) return
+        val lower = word.lowercase()
+        val langs = (ime.config.enabledLanguages + ime.config.language).distinct()
+        for (lang in langs) ime.countsFor(lang).remove(lower)
+        ime.learner.forgetCase(word)
+        DecodeTrace.log { "  unlearn word=$lower langs=${langs.joinToString(",")}" }
+        ime.views.vibrateForKeyPress()
+        ime.dbExecutor.execute {
+            try {
+                val db = KineticaDb.get(ime)
+                for (lang in langs) db.userWords().delete(lower, lang)
+            } catch (e: RuntimeException) {
+                Log.w(KineticaIME.TAG, "could not unlearn $lower", e)
+                return@execute
+            }
+            // Behind the write on the same executor, as for a block.
+            ime.mainHandler.post { ime.loadDictionaryAsync() }
+        }
+        pushSuggestions()
     }
 
     /**

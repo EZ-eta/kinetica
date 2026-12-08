@@ -465,6 +465,11 @@
     <string name="pref_space_chord_wiggle_summary">Quando la barra spaziatrice mostra gli accordi, un piccolo movimento li mantiene; il cursore si sposta solo dopo uno scorrimento più lungo</string>
     <string name="pref_recent_text_pct_title">Dimensione del testo delle parole recenti (%)</string>
     <string name="pref_recent_text_pct_summary">Le colonne delle parole recenti, regolate a parte rispetto ai suggerimenti</string>
+    <string name="pref_word_dropdowns_title">Elenchi a discesa per le parole</string>
+    <string name="pref_word_dropdowns_summary">La barra mostra le tue ultime tre parole. Toccane una per l\'elenco delle parole che potrebbero sostituirla, poi tocca una parola per scambiarla, o Riscrivi per scriverla di nuovo. Scorri verso destra su una parola dell\'elenco per bloccarla, dimenticarla o cambiarne le maiuscole. Sostituisce le parole recenti finché è attivo</string>
+    <string name="word_dropdown_block">Blocca %1$s</string>
+    <string name="word_dropdown_unlearn">Dimentica %1$s</string>
+    <string name="word_dropdown_back">Indietro</string>
     <string name="pref_recent_swipe_reversed_title">Inverti lo swipe delle parole recenti</string>
     <string name="pref_recent_swipe_reversed_summary">Swipe in su su una parola recente per quella sopra, in giù per quella sotto. Se disattivato, in giù porta la parola sopra, come scorre un elenco</string>
     <string name="pref_bar_text_pct_title">Dimensione del testo dei suggerimenti (%)</string>

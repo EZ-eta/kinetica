@@ -157,7 +157,7 @@ class BackdropCropActivity : AppCompatActivity() {
         val h = if (landscape) short else long
         val pct = if (landscape) config.heightPctLandscape else config.heightPct
         val board = KeyboardHeights.boardPx(KeyboardHeights.targetPx(h, dm.density, pct), config.numberRow)
-        val chrome = (KeyboardHeights.barDp(config.suggestionBarDp, config.recentWords) +
+        val chrome = (KeyboardHeights.barDp(config.suggestionBarDp, config.recentColumns) +
             config.dragHandleDp + config.bottomPadDp) * dm.density
         return w / (board + chrome).coerceAtLeast(1f)
     }

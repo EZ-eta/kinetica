@@ -33,12 +33,18 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
+import android.widget.PopupWindow
+import com.kinetica.keyboard.R
 import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.KineticaConstants
 import com.kinetica.keyboard.keys.ActionRow
+import com.kinetica.keyboard.keys.WordCase
+import kotlin.math.abs
 
 /**
  * Suggestion strip: one row of equal-width zones, each a tappable candidate word. How many share
@@ -101,6 +107,21 @@ class SuggestionBarView @JvmOverloads constructor(
 
         /** A recent word's alternative was tapped: [back] commits before the newest, 0 the newest. */
         fun onRecentPicked(back: Int, word: String)
+
+        /**
+         * A word chip's Retype: [back] commits before the newest, or [WordChips.CURRENT] for the
+         * word in progress. The word goes and the next gesture writes it again.
+         */
+        fun onChipRetype(back: Int)
+
+        /**
+         * A word chip's case action: [word], one of the chip's list, written in [case] in place
+         * of the chip's word. [back] as in [onChipRetype].
+         */
+        fun onChipCased(back: Int, word: String, case: WordCase)
+
+        /** A word chip's Unlearn: forget what was learned of [word], without blocking it. */
+        fun onWordUnlearned(word: String)
     }
 
     /**
@@ -189,6 +210,7 @@ class SuggestionBarView @JvmOverloads constructor(
         set(value) {
             if (field == value) return
             field = value
+            syncDropdown()
             invalidate()
         }
 
@@ -257,6 +279,30 @@ class SuggestionBarView @JvmOverloads constructor(
             }
         }
 
+    /**
+     * Word dropdowns: the bar shows the last few words as chips ([WordChips]), and a tap on one
+     * opens the words that could replace it in a list below the bar. Off by default.
+     */
+    var wordDropdowns = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) dismissDropdown()
+            invalidate()
+        }
+
+    /**
+     * The committed words the editor still holds, oldest first, each with what it beat, for the
+     * word-dropdown chips. The live chip comes from the bar's own words.
+     */
+    var committedChips: List<WordChips.Slot> = emptyList()
+        set(value) {
+            if (field == value) return
+            field = value
+            syncDropdown()
+            invalidate()
+        }
+
     // The measured zone widths behind pageSizes, cached under the same key.
     private var zoneWidthsCache: List<Float> = emptyList()
 
@@ -300,7 +346,8 @@ class SuggestionBarView @JvmOverloads constructor(
                 field = value
                 // A word begun ends a forced row, whichever path began it (a reopened word too).
                 if (value) shortcutsForced = false
-                if (words.isEmpty() && actions.isNotEmpty()) invalidate()
+                syncDropdown()
+                if ((words.isEmpty() && actions.isNotEmpty()) || wordDropdowns) invalidate()
             }
         }
     private var pageSizes: List<Int> = emptyList()
@@ -433,6 +480,14 @@ class SuggestionBarView @JvmOverloads constructor(
             invalidate()
         }
 
+    // Word dropdowns: the chip a touch went down on, or -1; the chip whose list is open, or -1.
+    private var chipDown = -1
+    private var openChip = -1
+    private var openSlot: WordChips.Slot? = null
+    private var dropdownWindow: PopupWindow? = null
+    private val chipOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val caretPath = android.graphics.Path()
+
     init {
         applyThemePaints()
     }
@@ -459,6 +514,7 @@ class SuggestionBarView @JvmOverloads constructor(
         selectedIndex = -1
         besideZones = 0
         page = 0
+        syncDropdown()
         invalidate()
     }
 
@@ -472,6 +528,7 @@ class SuggestionBarView @JvmOverloads constructor(
             words = emptyList()
             besideZones = 0
             page = 0
+            syncDropdown()
             invalidate()
         }
     }
@@ -488,6 +545,7 @@ class SuggestionBarView @JvmOverloads constructor(
         selectedIndex = -1
         besideZones = corrections.size
         page = 0
+        syncDropdown()
         invalidate()
     }
 
@@ -504,6 +562,7 @@ class SuggestionBarView @JvmOverloads constructor(
         besideZones = 0
         selectedIndex = selected.coerceIn(0, (words.size - 1).coerceAtLeast(0))
         page = 0
+        syncDropdown()
         invalidate()
     }
 
@@ -514,6 +573,7 @@ class SuggestionBarView @JvmOverloads constructor(
             selectedIndex = -1
             besideZones = 0
             page = 0
+            syncDropdown()
             invalidate()
         }
     }
@@ -663,7 +723,8 @@ class SuggestionBarView @JvmOverloads constructor(
         // Everything from here is laid out from the left edge of the live words.
         canvas.save()
         canvas.translate(wordsLeft(), 0f)
-        drawWords(canvas, h, vis, orn, baseY)
+        val chips = chipSlots()
+        if (chips.isEmpty()) drawWords(canvas, h, vis, orn, baseY) else drawChips(canvas, h, chips, orn, baseY)
         canvas.restore()
     }
 
@@ -880,6 +941,7 @@ class SuggestionBarView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (chipTouch(ev)) return true
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downZone = zoneAt(ev.x)
@@ -1097,6 +1159,444 @@ class SuggestionBarView @JvmOverloads constructor(
         return true
     }
 
+    // ------------------------------------------------------------ word dropdowns
+
+    /**
+     * The chips on the bar now, oldest first, or none, which leaves the bar to its usual words.
+     * The correction strip and a forced shortcut row are left alone: each is an offer of its own.
+     */
+    private fun chipSlots(): List<WordChips.Slot> {
+        if (!wordDropdowns || correctionMode || besideZones > 0 || shortcutsForced) return emptyList()
+        val current = WordChips.current(words.map { it.word }, boldAt, wordPending)
+        return WordChips.shown(committedChips, current)
+    }
+
+    private fun chipWidth(): Float = wordsWidth() / WordChips.MAX
+
+    private fun drawChips(canvas: Canvas, h: Float, chips: List<WordChips.Slot>, orn: Float, baseY: Float) {
+        val chipW = chipWidth()
+        val pad = 4f * density * orn
+        val corner = 6f * density * orn
+        val caret = CARET_DP * density * orn
+        chipOutlinePaint.color = theme.accent
+        chipOutlinePaint.strokeWidth = 1.5f * density * orn
+        for ((i, slot) in chips.withIndex()) {
+            val left = i * chipW
+            zoneRect.set(left + pad, pad, left + chipW - pad, h - pad)
+            canvas.drawRoundRect(zoneRect, corner, corner, chipPaint)
+            if (i == openChip) canvas.drawRoundRect(zoneRect, corner, corner, chipOutlinePaint)
+            val paint = if (slot.kind == WordChips.Kind.TYPING) primaryPaint else textPaint
+            // A prediction is an offer, not a word written yet: drawn fainter.
+            val alpha = paint.alpha
+            if (slot.kind == WordChips.Kind.NEXT) paint.alpha = NEXT_CHIP_ALPHA
+            // The word centred in what the caret leaves of the chip.
+            val textLeft = left + pad
+            val textRight = left + chipW - pad - caret * 2.2f
+            val cx = (textLeft + textRight) / 2f
+            val shown = fit(slot.label, paint, textRight - textLeft)
+            canvas.drawText(shown, cx, baseY, paint)
+            paint.alpha = alpha
+            // The caret says the chip opens a list.
+            if (slot.options.size > 1 || slot.kind != WordChips.Kind.COMMITTED) {
+                val x = left + chipW - pad - caret * 1.6f
+                val y = h / 2f
+                caretPath.reset()
+                caretPath.moveTo(x - caret / 2f, y - caret / 4f)
+                caretPath.lineTo(x + caret / 2f, y - caret / 4f)
+                caretPath.lineTo(x, y + caret / 3f)
+                caretPath.close()
+                canvas.drawPath(caretPath, badgePaint)
+            }
+        }
+    }
+
+    /**
+     * A touch on the chips: a tap opens its chip's list, or closes it when that one is open.
+     * False when the bar shows no chips or the touch went down off them, on an edge button, so
+     * the bar's own handling takes it.
+     */
+    private fun chipTouch(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val chips = chipSlots()
+                chipDown = WordChips.chipAt(ev.x, wordsLeft(), wordsWidth(), chips.size)
+                return chipDown >= 0
+            }
+            MotionEvent.ACTION_MOVE -> return chipDown >= 0
+            MotionEvent.ACTION_UP -> {
+                val down = chipDown
+                chipDown = -1
+                if (down < 0) return false
+                val chips = chipSlots()
+                val at = WordChips.chipAt(ev.x, wordsLeft(), wordsWidth(), chips.size)
+                if (at == down && BarAdjust.liftInBar(ev.x, ev.y, width, height)) {
+                    if (openChip == at) dismissDropdown() else showDropdown(at, chips[at])
+                    performClick()
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                val was = chipDown >= 0
+                chipDown = -1
+                return was
+            }
+        }
+        return chipDown >= 0
+    }
+
+    /**
+     * Opens [slot]'s list in a window over the keys below the bar. The window covers all of
+     * them, so a touch off the list closes it and types nothing.
+     */
+    private fun showDropdown(index: Int, slot: WordChips.Slot) {
+        dismissDropdown()
+        if (slot.options.isEmpty() || windowToken == null) return
+        val container = parent as? View ?: return
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        val cLoc = IntArray(2)
+        container.getLocationInWindow(cLoc)
+        val room = cLoc[1] + container.height - (loc[1] + height)
+        if (room <= 0) return
+        val list = DropdownView(slot, wordsLeft() + index * chipWidth())
+        try {
+            val win = PopupWindow(list, width, room).apply {
+                isTouchable = true
+                isFocusable = false
+                isOutsideTouchable = false
+                isClippingEnabled = false
+                inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+                setOnDismissListener {
+                    if (dropdownWindow === this) {
+                        dropdownWindow = null
+                        openChip = -1
+                        openSlot = null
+                        invalidate()
+                    }
+                }
+            }
+            win.showAtLocation(this, Gravity.NO_GRAVITY, loc[0], loc[1] + height)
+            dropdownWindow = win
+            openChip = index
+            openSlot = slot
+            invalidate()
+        } catch (e: RuntimeException) {
+            // A detached view or a dead token, as in the key popups' teardown races: no list.
+            dropdownWindow = null
+            openChip = -1
+            openSlot = null
+        }
+    }
+
+    /** Closes the open list, if any. */
+    fun dismissDropdown() {
+        val win = dropdownWindow ?: return
+        dropdownWindow = null
+        openChip = -1
+        openSlot = null
+        try {
+            win.dismiss()
+        } catch (e: RuntimeException) {
+            // Already gone with its window.
+        }
+        invalidate()
+    }
+
+    /** The open list closes once its chip no longer shows what it was opened on. */
+    private fun syncDropdown() {
+        if (dropdownWindow == null) return
+        if (chipSlots().getOrNull(openChip) != openSlot) dismissDropdown()
+    }
+
+    /** A pick from a chip's list: a committed word is rewritten, a live one committed. */
+    private fun pickFromDropdown(slot: WordChips.Slot, index: Int) {
+        dismissDropdown()
+        val word = slot.options.getOrNull(index) ?: return
+        if (slot.kind == WordChips.Kind.COMMITTED) {
+            if (index != slot.selected) listener?.onRecentPicked(slot.back, word)
+        } else {
+            listener?.onSuggestionPicked(word)
+        }
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (!isVisible) dismissDropdown()
+    }
+
+    override fun onDetachedFromWindow() {
+        dismissDropdown()
+        super.onDetachedFromWindow()
+    }
+
+    /**
+     * The list under a chip: one row per option, as tall as a bar row, in smaller type, the word
+     * written now marked. A footer row holds Retype and, when the list is longer than the room
+     * below the bar, arrows to page it; a drag up or down scrolls it too. A rightward swipe on a
+     * word turns the list into that word's menu: block, unlearn and its three cases, with Back in
+     * the footer, and a leftward swipe back to the list. Drawn with the bar's paints, so it themes with it.
+     */
+    private inner class DropdownView(private val slot: WordChips.Slot, private val chipLeft: Float) : View(context) {
+        private val rowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val wordPaint = Paint(textPaint)
+        private val boldPaint = Paint(primaryPaint)
+        private val listRect = RectF()
+        private val itemsRect = RectF()
+        private val arrowPath = android.graphics.Path()
+        private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+
+        /** The word whose menu shows, or null while the list does. */
+        private var menuWord: String? = null
+        private var scroll = 0f
+        private var downX = 0f
+        private var downY = 0f
+        private var lastY = 0f
+        private var downItem = -1
+        private var downFooter: WordChips.FooterPart? = null
+        private var dragging = false
+        private var swiped = false
+        private var shape = WordChips.Shape(0, false, 0f)
+
+        private fun rowH(): Float = rowHeight()
+
+        private fun items(): List<String> {
+            val w = menuWord ?: return slot.options
+            return WordChips.Action.entries.map { action ->
+                when (action) {
+                    WordChips.Action.BLOCK -> context.getString(R.string.word_dropdown_block, w)
+                    WordChips.Action.UNLEARN -> context.getString(R.string.word_dropdown_unlearn, w)
+                    else -> action.case!!.applyTo(w)
+                }
+            }
+        }
+
+        /** The footer's button: Back in a menu, Retype under a written word, else none. */
+        private fun button(): String? = when {
+            menuWord != null -> context.getString(R.string.word_dropdown_back)
+            WordChips.hasRetype(slot.kind) -> context.getString(R.string.notice_retype)
+            else -> null
+        }
+
+        private fun arrowWidth(): Float = rowH()
+
+        private fun layoutList() {
+            val rh = rowH()
+            val orn = BarMetrics.scale(rh, density)
+            wordPaint.set(textPaint)
+            boldPaint.set(primaryPaint)
+            wordPaint.textSize = BarMetrics.textSize(rh, textScale) * LIST_TEXT_SCALE
+            boldPaint.textSize = wordPaint.textSize
+            val items = items()
+            val label = button()
+            shape = WordChips.shape(items.size, height.toFloat(), rh, label != null)
+            scroll = scroll.coerceIn(0f, shape.maxScroll)
+            val pad = TEXT_INSET_DP * density * orn * 2f
+            val widest = items.maxOfOrNull { boldPaint.measureText(it) } ?: 0f
+            val footerW = if (shape.footer) (label?.let { boldPaint.measureText(it) } ?: 0f) + pad + 2f * arrowWidth() else 0f
+            val barW = this@SuggestionBarView.width.toFloat()
+            val listW = maxOf(chipWidth(), widest + pad, footerW).coerceAtMost(barW)
+            val left = WordChips.listLeft(chipLeft, listW, barW)
+            itemsRect.set(left, 0f, left + listW, shape.rows * rh)
+            listRect.set(left, 0f, left + listW, itemsRect.bottom + if (shape.footer) rh else 0f)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            layoutList()
+            val rh = rowH()
+            val orn = BarMetrics.scale(rh, density)
+            val corner = 6f * density * orn
+            // Opaque whatever the theme's bar, which a background image may show through.
+            rowPaint.color = theme.suggestionBg
+            rowPaint.alpha = 255
+            canvas.drawRoundRect(listRect, corner, corner, rowPaint)
+            val baseOff = rh / 2f - (wordPaint.descent() + wordPaint.ascent()) / 2f
+            val pad = 4f * density * orn
+            val items = items()
+            canvas.save()
+            canvas.clipRect(itemsRect)
+            val first = (scroll / rh).toInt()
+            for (i in first..minOf(items.size - 1, first + shape.rows)) {
+                val top = itemsRect.top + i * rh - scroll
+                val selected = menuWord == null && i == slot.selected
+                if (selected || i == downItem) {
+                    zoneRect.set(itemsRect.left + pad, top + pad, itemsRect.right - pad, top + rh - pad)
+                    canvas.drawRoundRect(zoneRect, corner, corner, chipPaint)
+                }
+                val paint = if (selected) boldPaint else wordPaint
+                canvas.drawText(fit(items[i], paint, itemsRect.width()), itemsRect.centerX(), top + baseOff, paint)
+                if (i > first) canvas.drawRect(itemsRect.left + pad, top - 0.5f, itemsRect.right - pad, top + 0.5f, dividerPaint)
+            }
+            canvas.restore()
+            if (shape.footer) drawFooter(canvas, rh, pad, baseOff, corner)
+            borderPaint.color = theme.accent
+            borderPaint.strokeWidth = 1.5f * density * orn
+            canvas.drawRoundRect(listRect, corner, corner, borderPaint)
+        }
+
+        private fun drawFooter(canvas: Canvas, rh: Float, pad: Float, baseOff: Float, corner: Float) {
+            val top = itemsRect.bottom
+            canvas.drawRect(listRect.left, top - 0.5f, listRect.right, top + 0.5f, dividerPaint)
+            val scrolls = shape.maxScroll > 0f
+            val aw = if (scrolls) arrowWidth() else 0f
+            if (downFooter == WordChips.FooterPart.BUTTON) {
+                zoneRect.set(listRect.left + aw + pad, top + pad, listRect.right - aw - pad, top + rh - pad)
+                canvas.drawRoundRect(zoneRect, corner, corner, chipPaint)
+            }
+            button()?.let {
+                canvas.drawText(fit(it, boldPaint, listRect.width() - 2f * aw), listRect.centerX(), top + baseOff, boldPaint)
+            }
+            if (!scrolls) return
+            val size = CARET_DP * density * BarMetrics.scale(rh, density)
+            val cy = top + rh / 2f
+            drawArrow(canvas, listRect.left + aw / 2f, cy, size, up = true, live = scroll > 0f)
+            drawArrow(canvas, listRect.right - aw / 2f, cy, size, up = false, live = scroll < shape.maxScroll)
+        }
+
+        /** A paging arrow, faint at the end it can go no further toward. */
+        private fun drawArrow(canvas: Canvas, cx: Float, cy: Float, size: Float, up: Boolean, live: Boolean) {
+            val tip = if (up) -size / 2f else size / 2f
+            arrowPath.reset()
+            arrowPath.moveTo(cx - size / 2f, cy - tip / 2f)
+            arrowPath.lineTo(cx + size / 2f, cy - tip / 2f)
+            arrowPath.lineTo(cx, cy + tip / 2f)
+            arrowPath.close()
+            val alpha = badgePaint.alpha
+            if (!live) badgePaint.alpha = DEAD_ARROW_ALPHA
+            canvas.drawPath(arrowPath, badgePaint)
+            badgePaint.alpha = alpha
+        }
+
+        private fun footerAt(x: Float, y: Float): WordChips.FooterPart? {
+            if (!shape.footer || y < itemsRect.bottom || y > listRect.bottom) return null
+            if (x < listRect.left || x > listRect.right) return null
+            return WordChips.footerPartAt(x, listRect.left, listRect.width(), arrowWidth(), shape.maxScroll > 0f)
+        }
+
+        private fun itemAt(x: Float, y: Float): Int {
+            if (x < itemsRect.left || x > itemsRect.right) return -1
+            return WordChips.itemAt(y, itemsRect.top, rowH(), shape, scroll, items().size)
+        }
+
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            layoutList()
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    // Off the list: the list closes and the touch ends there.
+                    if (!listRect.contains(ev.x, ev.y)) {
+                        dismissDropdown()
+                        return true
+                    }
+                    downX = ev.x
+                    downY = ev.y
+                    lastY = ev.y
+                    dragging = false
+                    swiped = false
+                    downFooter = footerAt(ev.x, ev.y)
+                    downItem = if (downFooter == null) itemAt(ev.x, ev.y) else -1
+                    invalidate()
+                }
+                MotionEvent.ACTION_MOVE -> onMove(ev)
+                MotionEvent.ACTION_UP -> {
+                    if (!dragging && !swiped) onLift(ev)
+                    endTouch()
+                }
+                MotionEvent.ACTION_CANCEL -> endTouch()
+            }
+            return true
+        }
+
+        private fun onMove(ev: MotionEvent) {
+            if (swiped) return
+            val dx = ev.x - downX
+            val dy = ev.y - downY
+            if (!dragging && downFooter == null && shape.maxScroll > 0f && abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                dragging = true
+                downItem = -1
+            }
+            if (dragging) {
+                scroll = (scroll - (ev.y - lastY)).coerceIn(0f, shape.maxScroll)
+                lastY = ev.y
+                invalidate()
+                return
+            }
+            // A leftward swipe in a menu goes back to the list, as Back does.
+            if (menuWord != null && WordChips.isMenuSwipe(-dx, dy, MENU_SWIPE_DP * density)) {
+                swiped = true
+                menuWord = null
+                scroll = 0f
+                downItem = -1
+                invalidate()
+                return
+            }
+            val word = slot.options.getOrNull(downItem)
+            if (menuWord == null && word != null && WordChips.isMenuSwipe(dx, dy, MENU_SWIPE_DP * density)) {
+                swiped = true
+                menuWord = word
+                scroll = 0f
+                downItem = -1
+                invalidate()
+            }
+        }
+
+        private fun onLift(ev: MotionEvent) {
+            val part = downFooter
+            if (part != null) {
+                if (footerAt(ev.x, ev.y) != part) return
+                performClick()
+                when (part) {
+                    WordChips.FooterPart.UP -> scroll = WordChips.pageScroll(scroll, shape, rowH(), down = false)
+                    WordChips.FooterPart.DOWN -> scroll = WordChips.pageScroll(scroll, shape, rowH(), down = true)
+                    WordChips.FooterPart.BUTTON -> onButton()
+                }
+                return
+            }
+            val item = downItem
+            if (item < 0 || itemAt(ev.x, ev.y) != item) return
+            performClick()
+            val word = menuWord
+            if (word == null) {
+                pickFromDropdown(slot, item)
+            } else {
+                runAction(word, WordChips.Action.entries[item])
+            }
+        }
+
+        private fun onButton() {
+            if (menuWord != null) {
+                menuWord = null
+                scroll = 0f
+                return
+            }
+            if (!WordChips.hasRetype(slot.kind)) return
+            dismissDropdown()
+            listener?.onChipRetype(slot.back)
+        }
+
+        private fun runAction(word: String, action: WordChips.Action) {
+            dismissDropdown()
+            val l = listener ?: return
+            when (action) {
+                WordChips.Action.BLOCK -> l.onSuggestionBlocked(word, WordChips.blockSource(slot, slot.options.indexOf(word)))
+                WordChips.Action.UNLEARN -> l.onWordUnlearned(word)
+                else -> l.onChipCased(slot.back, word, action.case!!)
+            }
+        }
+
+        private fun endTouch() {
+            downItem = -1
+            downFooter = null
+            dragging = false
+            swiped = false
+            invalidate()
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
+        }
+    }
+
     private fun resetAdjust() {
         adjustArmed = false
         adjustZone = -1
@@ -1224,6 +1724,16 @@ class SuggestionBarView @JvmOverloads constructor(
          * and the upward flick stay off a row with no words behind it.
          */
         const val ZONE_ACTION_BASE = -10
+        // A chip's caret, the sign it opens a list; and how faint a predicted next word is drawn.
+        const val CARET_DP = 7f
+        const val NEXT_CHIP_ALPHA = 150
+
+        // A chip's list: its words a size down from the bar's, so more of a long word fits; how
+        // far a rightward swipe on a word goes before its menu opens; how faint a spent arrow is.
+        const val LIST_TEXT_SCALE = 0.8f
+        const val MENU_SWIPE_DP = 32f
+        const val DEAD_ARROW_ALPHA = 60
+
         // U+21BB. A symbol, not an icon: it themes with the text, scales with the bar and needs
         // no drawable.
         const val RETYPE_GLYPH = "\u21bb"

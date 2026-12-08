@@ -253,6 +253,7 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         ime.suggestionBar?.compactWords = ime.config.barCompact
         ime.suggestionBar?.middleCut = ime.config.barMiddleCut
         ime.suggestionBar?.recentSwipeReversed = ime.config.recentSwipeReversed
+        ime.suggestionBar?.wordDropdowns = ime.config.wordDropdowns
         ime.suggestionBar?.retypeButton = ime.config.retypeButton
         ime.suggestionBar?.retypeButtonDp = ime.config.retypeButtonDp
         ime.suggestionBar?.shortcutsButton = ime.config.shortcutsButton
@@ -271,7 +272,7 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         ime.containerView?.setBottomGap(dpToPx(ime.config.bottomPadDp.toFloat()))
         ime.containerView?.setBarHeight(dpToPx(barHeightDp()))
         ime.containerView?.setHeightBounds(minKeyboardPx(), maxKeyboardPx())
-        ime.suggestionBar?.tallFactor = if (ime.config.recentWords) KeyboardHeights.RECENT_BAR_TALL else 1f
+        ime.suggestionBar?.tallFactor = if (ime.config.recentColumns) KeyboardHeights.RECENT_BAR_TALL else 1f
         ime.containerView?.setHandleHeight(dpToPx(ime.config.dragHandleDp.toFloat()))
         val targetH = keyboardHeightPx()
         val lp = kv.layoutParams
@@ -361,7 +362,7 @@ internal class KeyboardViews(private val ime: KineticaIME) {
     ).toInt()
 
     /** The bar's height: one row, or taller while recent words share it. */
-    fun barHeightDp(): Float = KeyboardHeights.barDp(ime.config.suggestionBarDp, ime.config.recentWords)
+    fun barHeightDp(): Float = KeyboardHeights.barDp(ime.config.suggestionBarDp, ime.config.recentColumns)
 
     private fun enterLabelText(label: EnterBehavior.Label): String = when (label) {
         is EnterBehavior.Label.Custom -> label.text

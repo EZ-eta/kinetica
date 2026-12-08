@@ -102,6 +102,13 @@ object Prefs {
      */
     const val RECENT_WORDS = "pref_recent_words"
 
+    /**
+     * The last few words as chips on the bar, each opening a list of what could replace it, so a
+     * word two back is fixed as easily as the one in progress. Off by default; while on it takes
+     * the bar instead of the recent-word columns.
+     */
+    const val WORD_DROPDOWNS = "pref_word_dropdowns"
+
     /** A row of digits above the letters, taps only; the board grows a row for it. */
     const val NUMBER_ROW = "pref_number_row"
 
@@ -930,6 +937,7 @@ object Prefs {
     const val DEFAULT_NEXT_WORD_BESIDE = true
     const val DEFAULT_NEXT_WORD_BESIDE_COUNT = "2"
     const val DEFAULT_RECENT_WORDS = false
+    const val DEFAULT_WORD_DROPDOWNS = false
     const val DEFAULT_NUMBER_ROW = false
     const val DEFAULT_ENTER_ALTERNATES = "? ! ,"
     const val DEFAULT_APOSTROPHE_KEY = false

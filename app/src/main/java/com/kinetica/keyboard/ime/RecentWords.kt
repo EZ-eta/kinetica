@@ -147,6 +147,23 @@ internal fun sameLanguage(
     return kept.ifEmpty { alternatives }
 }
 
+/**
+ * [alternatives] with those in [word]'s own language first, by [languages] as in [sameLanguage],
+ * each group in its own order. A list has room for both, but the other language's readings are
+ * rarely the one wanted.
+ */
+internal fun ownLanguageFirst(
+    alternatives: List<String>,
+    languages: Map<String, String>,
+    word: String,
+    default: String,
+): List<String> {
+    fun lang(w: String) = languages[w.lowercase()] ?: default
+    val own = lang(word)
+    val (same, other) = alternatives.partition { lang(it) == own }
+    return same + other
+}
+
 /** One learned pair moved by a swap: (previous, word, change). */
 internal data class PairMove(val prev: String, val word: String, val delta: Int)
 

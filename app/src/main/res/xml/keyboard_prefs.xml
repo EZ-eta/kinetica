@@ -274,6 +274,12 @@
                 android:defaultValue="2"
                 app:useSimpleSummaryProvider="true" />
             <SwitchPreferenceCompat
+                android:key="pref_word_dropdowns"
+                android:title="@string/pref_word_dropdowns_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_word_dropdowns_summary"
+                android:defaultValue="false" />
+            <SwitchPreferenceCompat
                 android:key="pref_field_keys"
                 android:title="@string/pref_field_keys_title"
                 app:singleLineTitle="false"

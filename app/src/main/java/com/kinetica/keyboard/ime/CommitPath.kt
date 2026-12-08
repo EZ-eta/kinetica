@@ -224,9 +224,11 @@ internal class CommitPath(private val ime: KineticaIME) {
         }
         if (word.isNotEmpty()) ime.commitMarks.record(start, word, lesson)
         // Not under the learning guard above, and not the same condition: see
-        // showsCorrectionStrip. With recent words on, the alternatives are already in the
-        // word's column, so the strip gives the bar back to next-word predictions.
-        val strip = showsCorrectionStrip(word, ime.editorState.offersCorrections, options.size) && !ime.config.recentWords
+        // showsCorrectionStrip. With recent words or the word dropdowns on, the alternatives are
+        // already in the word's column or list, so the strip gives the bar back to next-word
+        // predictions.
+        val strip = showsCorrectionStrip(word, ime.editorState.offersCorrections, options.size) &&
+            !ime.config.recentWords && !ime.config.wordDropdowns
         if (word.isNotEmpty()) ime.lastCommit.onCommit(word, strip, options.drop(1), ime.wordState.correctionLanguages, typed)
         // The letters as typed lead a corrected word's column: the strip's way back from a wrong
         // autocorrect, which the recent column replaces when it is on.
