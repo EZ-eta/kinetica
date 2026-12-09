@@ -134,6 +134,13 @@ object WordChips {
     fun hasRetype(kind: Kind): Boolean = kind != Kind.NEXT
 
     /**
+     * Whether Retype on the chip [back] commits before the newest is the retype action's: the
+     * word in progress, or the newest commit when no word is in progress. With a word in
+     * progress, the action takes that word, never the commit before it.
+     */
+    fun retypesAsAction(back: Int, wordInProgress: Boolean): Boolean = back < 0 || (back == 0 && !wordInProgress)
+
+    /**
      * A list's shape below the bar: [rows] item rows showing at once, whether a [footer] row
      * follows them, and how far the items scroll, [maxScroll], 0 when they all show.
      */

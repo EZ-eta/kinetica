@@ -85,6 +85,7 @@ import com.kinetica.keyboard.ui.BarLift
 import com.kinetica.keyboard.ui.InputContainerView
 import com.kinetica.keyboard.ui.KeyboardView
 import com.kinetica.keyboard.ui.SuggestionBarView
+import com.kinetica.keyboard.ui.WordChips
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -1173,9 +1174,10 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         override fun onChipRetype(back: Int) {
             DecodeTrace.log { "  bar chip retype back=$back" }
             views.vibrateForKeyPress()
-            // The word in hand and the newest commit are the retype action's own, which needs
-            // no cursor move; an older word is taken out where it stands.
-            if (back <= 0) {
+            // The word in hand, or the newest commit with nothing in hand, is the retype
+            // action's own, which needs no cursor move; any other word is taken out where it
+            // stands, since the action would take the word in hand.
+            if (WordChips.retypesAsAction(back, wordState.tentativeLength > 0)) {
                 commands.performIfAction(EditorAction.RETYPE.output)
             } else {
                 barContents.retypeRecent(back)

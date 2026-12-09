@@ -104,6 +104,22 @@ class RecentWordsTest {
     }
 
     @Test
+    fun aCommitMovesAnEarlierWordOneFurtherBack() {
+        // The word picked on its chip before the word in progress was committed: an index read
+        // before the commit would now name the newer word.
+        val r = RecentWords(3)
+        r.onCommit("the", emptyList(), emptyMap(), filed = null)
+        r.onCommit("quick", emptyList(), emptyMap(), filed = null)
+        val quick = r.entries().last()
+        assertEquals(0, r.backOf(quick))
+        r.onCommit("brown", emptyList(), emptyMap(), filed = null)
+        assertEquals(1, r.backOf(quick))
+        r.onCommit("fox", emptyList(), emptyMap(), filed = null)
+        r.onCommit("jumps", emptyList(), emptyMap(), filed = null)
+        assertEquals(-1, r.backOf(quick))
+    }
+
+    @Test
     fun aSwapMovesTheLearnedPairsAroundTheWord() {
         assertEquals(
             listOf(PairMove("hello", "word", -1), PairMove("hello", "world", 1), PairMove("word", "peace", -1), PairMove("world", "peace", 1)),

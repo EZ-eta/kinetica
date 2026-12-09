@@ -241,29 +241,32 @@ internal class BarContents(private val ime: KineticaIME) {
     /**
      * Takes the word [back] commits before the newest out of the text and parks the cursor where
      * it was, so the next gesture writes it again in its place. The spaces either side stay, so
-     * the new word lands between them. The newest word and the word in progress go through the
-     * retype action instead, which needs no cursor move.
+     * the new word lands between them. The word in progress, and the newest word when none is,
+     * go through the retype action instead, which needs no cursor move.
      */
     fun retypeRecent(back: Int) {
         if (ime.selectionLength() != 0) {
             pushRecent()
             return
         }
+        val chosen = recentWords.entries().let { it.getOrNull(it.size - 1 - back) }
         // A word in progress is part of the text after the one taken out: settled first, so
-        // its letters stay where they are when the cursor leaves them.
+        // its letters stay where they are when the cursor leaves them. Settling it commits it,
+        // which moves the chosen word one further back.
         ime.commit.finalizePendingWord()
+        val now = if (chosen == null) -1 else recentWords.backOf(chosen)
         val entries = recentWords.entries()
         val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
         val aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
-        if (back !in aligned.indices) {
-            DecodeTrace.log { "  recent retype refused back=$back" }
+        if (now !in aligned.indices) {
+            DecodeTrace.log { "  recent retype refused back=$back now=$now" }
             pushRecent()
             return
         }
-        val entry = entries[entries.size - 1 - back]
-        val span = aligned[back]
+        val entry = entries[entries.size - 1 - now]
+        val span = aligned[now]
         val tail = before.subSequence(before.length - span + entry.word.length, before.length).toString()
-        DecodeTrace.log { "  recent retype back=$back word=${entry.word}" }
+        DecodeTrace.log { "  recent retype back=$back now=$now word=${entry.word}" }
         // Taken back as the retype button takes back the word it removes.
         ime.learner.unlearnWord(entry.word, filed = entry.filed)
         ime.forgetCommitMarks()

@@ -74,6 +74,15 @@ class RecentWords(private val max: Int) {
         return null
     }
 
+    /**
+     * How many commits before the newest [entry] now is, or -1 once it has been dropped: a commit
+     * after it was read moves it back one, so an index taken before that would name another word.
+     */
+    fun backOf(entry: Entry): Int {
+        val i = entries.indexOfFirst { it === entry }
+        return if (i < 0) -1 else entries.size - 1 - i
+    }
+
     /** The newest commit was taken back out of the editor, by a retype. */
     fun dropNewest() {
         if (entries.isNotEmpty()) entries.removeLast()
