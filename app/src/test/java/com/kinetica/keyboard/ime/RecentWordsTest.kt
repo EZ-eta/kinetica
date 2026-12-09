@@ -143,7 +143,7 @@ class RecentWordsTest {
         // Seeded words carry no alternatives and replace what was kept.
         val r = RecentWords(3)
         r.onCommit("old", listOf("odd"), emptyMap(), filed = "en")
-        r.seed(listOf("a", "b", "c", "d"))
+        r.seedFromText(listOf("a", "b", "c", "d"))
         assertEquals(listOf("b", "c", "d"), r.entries().map { it.word })
         assertTrue(r.entries().all { it.alternatives.isEmpty() && it.filed == null })
     }

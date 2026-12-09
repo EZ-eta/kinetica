@@ -87,7 +87,7 @@ class RecentWords(private val max: Int) {
      * Starts over from [words] (oldest first), words already in the field that this keyboard did
      * not write here: none has alternatives or a language it was filed in.
      */
-    fun seed(words: List<String>) {
+    fun seedFromText(words: List<String>) {
         entries.clear()
         for (w in words.takeLast(max)) entries.addLast(Entry(w, emptyList(), emptyMap(), null))
     }
