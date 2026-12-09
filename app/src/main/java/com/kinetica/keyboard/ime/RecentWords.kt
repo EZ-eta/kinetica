@@ -74,6 +74,35 @@ class RecentWords(private val max: Int) {
         return null
     }
 
+    /**
+     * How many commits before the newest [entry] now is, or -1 once it has been dropped: a commit
+     * after it was read moves it back one, so an index taken before that would name another word.
+     */
+    fun backOf(entry: Entry): Int {
+        val i = entries.indexOfFirst { it === entry }
+        return if (i < 0) -1 else entries.size - 1 - i
+    }
+
+    /**
+     * Starts over from [words] (oldest first), words already in the field that this keyboard did
+     * not write here: none has alternatives or a language it was filed in.
+     */
+    fun seedFromText(words: List<String>) {
+        entries.clear()
+        for (w in words.takeLast(max)) entries.addLast(Entry(w, emptyList(), emptyMap(), null))
+    }
+
+    /**
+     * Gives [entry] the [alternatives] a decode of its spelling found, while it is still kept.
+     * False once it has been dropped or replaced, since a later commit or swap knows better.
+     */
+    fun fillAlternatives(entry: Entry, alternatives: List<String>): Boolean {
+        val i = entries.indexOfFirst { it === entry }
+        if (i < 0) return false
+        entries[i] = Entry(entry.word, distinctOthers(entry.word, alternatives), entry.languages, entry.filed)
+        return true
+    }
+
     /** The newest commit was taken back out of the editor, by a retype. */
     fun dropNewest() {
         if (entries.isNotEmpty()) entries.removeLast()
@@ -116,6 +145,48 @@ internal fun alignRecent(before: CharSequence, pending: Int, words: List<String>
         if (!before.subSequence(start, i).toString().equals(w, ignoreCase = true)) break
         if (start > 0 && isRecentWordChar(before[start - 1])) break
         out.add(before.length - start)
+        i = start
+    }
+    return out
+}
+
+/**
+ * The last [max] words of [before], oldest first, as [alignRecent] finds them again: the words a
+ * field already holds when the keyboard opens on it, or the cursor moves somewhere it wrote
+ * nothing. The last [pending] characters are the word being typed and are skipped. With
+ * [letterAfter], a word the cursor sits against is cut by it and left out. With [cut], [before]
+ * may start mid-word, so a word reaching its start is left out.
+ */
+internal fun wordsBefore(
+    before: CharSequence,
+    pending: Int,
+    max: Int,
+    letterAfter: Boolean = false,
+    cut: Boolean = false,
+    maxGap: Int = RECENT_MAX_GAP,
+): List<String> {
+    val out = ArrayList<String>(max)
+    var i = before.length - pending
+    if (i < 0) return out
+    if (pending == 0 && letterAfter) {
+        while (i > 0 && isRecentWordChar(before[i - 1])) i--
+    }
+    while (out.size < max) {
+        var gap = 0
+        while (i > 0 && gap < maxGap && !isRecentWordChar(before[i - 1])) {
+            // A number between two words is not a separator: the words before it are another run.
+            if (before[i - 1].isDigit()) return out
+            i--
+            gap++
+        }
+        // As in alignRecent: a word flush against what follows it is part of a longer run.
+        if (gap == 0 && i < before.length) break
+        var start = i
+        while (start > 0 && isRecentWordChar(before[start - 1])) start--
+        if (start == i || (start == 0 && cut)) break
+        val word = before.subSequence(start, i).toString()
+        if (word.none { it.isLetter() }) break
+        out.add(0, word)
         i = start
     }
     return out

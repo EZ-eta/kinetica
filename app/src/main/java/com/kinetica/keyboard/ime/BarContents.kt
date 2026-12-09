@@ -24,6 +24,7 @@
 
 package com.kinetica.keyboard.ime
 
+import android.os.SystemClock
 import android.util.Log
 import com.kinetica.keyboard.data.KineticaDb
 import com.kinetica.keyboard.engine.DecodeTrace
@@ -113,15 +114,38 @@ internal class BarContents(private val ime: KineticaIME) {
      * the columns: a selection, private mode, or nothing committed yet.
      */
     private fun pushWordChips(bar: SuggestionBarView) {
-        val entries = recentWords.entries()
-        if (!ime.config.wordDropdowns || ime.editorState.privateMode || ime.editorState.raw || entries.isEmpty() ||
+        if (!ime.config.wordDropdowns || ime.editorState.privateMode || ime.editorState.raw ||
             ime.selectionLength() != 0
         ) {
             bar.committedChips = emptyList()
             return
         }
         val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
-        val aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+        var entries = recentWords.entries()
+        var aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+        // None of the words kept is where the cursor is: a field opened on text already written,
+        // or a cursor moved elsewhere. The words before it are the ones to offer.
+        if (aligned.isEmpty()) {
+            val after = ime.ich.textAfterCursor(1)
+            val found = wordsBefore(
+                before,
+                ime.wordState.tentativeLength,
+                RECENT_WORDS_KEPT,
+                letterAfter = after != null && after.isNotEmpty() && after[0].isLetter(),
+                cut = before.length >= RECENT_TAIL_CHARS,
+            )
+            if (found.isNotEmpty()) {
+                DecodeTrace.log { "  recent seeded n=${found.size}" }
+                recentWords.seedFromText(found)
+                entries = recentWords.entries()
+                fillSeededAlternatives(entries)
+                aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+            }
+        }
+        if (entries.isEmpty()) {
+            bar.committedChips = emptyList()
+            return
+        }
         val chips = ArrayList<WordChips.Slot>(aligned.size)
         for (back in 0 until minOf(aligned.size, WordChips.MAX)) {
             val e = entries[entries.size - 1 - back]
@@ -131,6 +155,32 @@ internal class BarContents(private val ime: KineticaIME) {
             chips.add(0, WordChips.committed(shown.toString(), alts.map { recentAlternate(shown, it, e.languages) }, back))
         }
         bar.committedChips = chips
+    }
+
+    /**
+     * Words found already in the field carry no record of what else they could have been, so
+     * each is decoded as taps on its own keys, as a word tapped inside is, and the words that
+     * spelling also reads as become its alternatives. The chips come back up once they are in,
+     * for the entries still kept.
+     */
+    private fun fillSeededAlternatives(seeded: List<RecentWords.Entry>) {
+        if (ime.config.peckMode) return
+        val p = ime.residents.predictor ?: return
+        val g = ime.currentGeometry ?: return
+        val now = SystemClock.uptimeMillis()
+        val jobs = seeded.mapIndexedNotNull { i, e ->
+            val taps = tapAnchors(e.word, g, now) ?: return@mapIndexedNotNull null
+            Triple(e, taps, seeded.subList(maxOf(0, i - 2), i).map { it.word })
+        }
+        if (jobs.isEmpty()) return
+        ime.onDecodeThread({
+            jobs.map { (e, taps, context) -> e to p.decode(taps, context).map { it.word } }
+        }) { results ->
+            var filled = false
+            for ((e, words) in results) if (recentWords.fillAlternatives(e, words)) filled = true
+            DecodeTrace.log { "  recent seeded alternatives filled=$filled" }
+            if (filled) pushRecent()
+        }
     }
 
     /** A recent word's alternative as its column shows it: cased like the word, then the pronoun rule. */
@@ -241,29 +291,32 @@ internal class BarContents(private val ime: KineticaIME) {
     /**
      * Takes the word [back] commits before the newest out of the text and parks the cursor where
      * it was, so the next gesture writes it again in its place. The spaces either side stay, so
-     * the new word lands between them. The newest word and the word in progress go through the
-     * retype action instead, which needs no cursor move.
+     * the new word lands between them. The word in progress, and the newest word when none is,
+     * go through the retype action instead, which needs no cursor move.
      */
     fun retypeRecent(back: Int) {
         if (ime.selectionLength() != 0) {
             pushRecent()
             return
         }
+        val chosen = recentWords.entries().let { it.getOrNull(it.size - 1 - back) }
         // A word in progress is part of the text after the one taken out: settled first, so
-        // its letters stay where they are when the cursor leaves them.
+        // its letters stay where they are when the cursor leaves them. Settling it commits it,
+        // which moves the chosen word one further back.
         ime.commit.finalizePendingWord()
+        val now = if (chosen == null) -1 else recentWords.backOf(chosen)
         val entries = recentWords.entries()
         val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
         val aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
-        if (back !in aligned.indices) {
-            DecodeTrace.log { "  recent retype refused back=$back" }
+        if (now !in aligned.indices) {
+            DecodeTrace.log { "  recent retype refused back=$back now=$now" }
             pushRecent()
             return
         }
-        val entry = entries[entries.size - 1 - back]
-        val span = aligned[back]
+        val entry = entries[entries.size - 1 - now]
+        val span = aligned[now]
         val tail = before.subSequence(before.length - span + entry.word.length, before.length).toString()
-        DecodeTrace.log { "  recent retype back=$back word=${entry.word}" }
+        DecodeTrace.log { "  recent retype back=$back now=$now word=${entry.word}" }
         // Taken back as the retype button takes back the word it removes.
         ime.learner.unlearnWord(entry.word, filed = entry.filed)
         ime.forgetCommitMarks()
