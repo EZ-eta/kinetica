@@ -548,6 +548,8 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
                 keyboardView?.setKeyboardLayout(views.alphaLayout())
         }
         views.applyViewConfig()
+        // A field opened on text already written offers its last words as chips at once.
+        barContents.pushRecent()
     }
 
     override fun onFinishInput() {

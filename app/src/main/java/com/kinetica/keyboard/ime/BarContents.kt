@@ -113,15 +113,37 @@ internal class BarContents(private val ime: KineticaIME) {
      * the columns: a selection, private mode, or nothing committed yet.
      */
     private fun pushWordChips(bar: SuggestionBarView) {
-        val entries = recentWords.entries()
-        if (!ime.config.wordDropdowns || ime.editorState.privateMode || ime.editorState.raw || entries.isEmpty() ||
+        if (!ime.config.wordDropdowns || ime.editorState.privateMode || ime.editorState.raw ||
             ime.selectionLength() != 0
         ) {
             bar.committedChips = emptyList()
             return
         }
         val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
-        val aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+        var entries = recentWords.entries()
+        var aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+        // None of the words kept is where the cursor is: a field opened on text already written,
+        // or a cursor moved elsewhere. The words before it are the ones to offer.
+        if (aligned.isEmpty()) {
+            val after = ime.ich.textAfterCursor(1)
+            val found = wordsBefore(
+                before,
+                ime.wordState.tentativeLength,
+                RECENT_WORDS_KEPT,
+                letterAfter = after != null && after.isNotEmpty() && after[0].isLetter(),
+                cut = before.length >= RECENT_TAIL_CHARS,
+            )
+            if (found.isNotEmpty()) {
+                DecodeTrace.log { "  recent seeded n=${found.size}" }
+                recentWords.seed(found)
+                entries = recentWords.entries()
+                aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+            }
+        }
+        if (entries.isEmpty()) {
+            bar.committedChips = emptyList()
+            return
+        }
         val chips = ArrayList<WordChips.Slot>(aligned.size)
         for (back in 0 until minOf(aligned.size, WordChips.MAX)) {
             val e = entries[entries.size - 1 - back]

@@ -120,6 +120,35 @@ class RecentWordsTest {
     }
 
     @Test
+    fun aFieldOpenedOnTextOffersItsLastWords() {
+        // Written before the keyboard opened: the words are read back from the text.
+        val before = "Well, hi this is "
+        val words = wordsBefore(before, pending = 0, max = 3)
+        assertEquals(listOf("hi", "this", "is"), words)
+        // The chips act on them as on any commit: each is found again where it stands.
+        assertEquals(listOf(3, 8, 11), alignRecent(before, 0, words))
+        assertEquals(listOf("is"), wordsBefore("is", pending = 0, max = 3))
+        assertEquals(emptyList<String>(), wordsBefore("", pending = 0, max = 3))
+    }
+
+    @Test
+    fun aSeededWordStopsAtWhatIsNotAWord() {
+        // A word being typed is skipped; a word the cursor cuts, or one the read may have cut, is left out.
+        assertEquals(listOf("hi", "this"), wordsBefore("hi this is", pending = 2, max = 3))
+        assertEquals(listOf("hi", "this"), wordsBefore("hi this i", pending = 0, max = 3, letterAfter = true))
+        assertEquals(listOf("this", "is"), wordsBefore("hi this is ", pending = 0, max = 3, cut = true))
+        // A run of separators too long, or digits, ends the words.
+        assertEquals(listOf("is"), wordsBefore("hi this ----- is ", pending = 0, max = 3))
+        assertEquals(listOf("is"), wordsBefore("call 42 is ", pending = 0, max = 3))
+        // Seeded words carry no alternatives and replace what was kept.
+        val r = RecentWords(3)
+        r.onCommit("old", listOf("odd"), emptyMap(), filed = "en")
+        r.seed(listOf("a", "b", "c", "d"))
+        assertEquals(listOf("b", "c", "d"), r.entries().map { it.word })
+        assertTrue(r.entries().all { it.alternatives.isEmpty() && it.filed == null })
+    }
+
+    @Test
     fun aSwapMovesTheLearnedPairsAroundTheWord() {
         assertEquals(
             listOf(PairMove("hello", "word", -1), PairMove("hello", "world", 1), PairMove("word", "peace", -1), PairMove("world", "peace", 1)),
