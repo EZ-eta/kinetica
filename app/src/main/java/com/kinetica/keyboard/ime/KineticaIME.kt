@@ -89,6 +89,7 @@ import com.kinetica.keyboard.ui.WordChips
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Kinetica input method service.
@@ -110,6 +111,20 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
     private val mainExecutor = Executor { mainHandler.post(it) }
     private val decodeExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "kinetica-decode").apply { priority = Thread.NORM_PRIORITY + 1 }
+    }
+
+    /**
+     * Runs [work] on the decode thread, the one the predictor is confined to, and hands its
+     * result to [done] on the main thread. Dropped once the service has shut the thread down.
+     */
+    internal fun <T> onDecodeThread(work: () -> T, done: (T) -> Unit) {
+        try {
+            decodeExecutor.execute {
+                val result = try { work() } catch (e: RuntimeException) { return@execute }
+                mainHandler.post { done(result) }
+            }
+        } catch (_: RejectedExecutionException) {
+        }
     }
 
     // The second language's decode runs here, beside the first.

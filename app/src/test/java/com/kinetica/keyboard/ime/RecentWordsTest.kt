@@ -149,6 +149,22 @@ class RecentWordsTest {
     }
 
     @Test
+    fun aSeededWordTakesItsDecodedAlternativesWhileKept() {
+        val r = RecentWords(3)
+        r.seedFromText(listOf("an", "idea"))
+        val idea = r.entries().last()
+        // The word itself and repeats are left out, as for a commit.
+        assertTrue(r.fillAlternatives(idea, listOf("idea", "ideal", "Ideal", "ideas")))
+        assertEquals(listOf("ideal", "ideas"), r.entries().last().alternatives)
+        assertEquals("idea", r.entries().last().word)
+        // An entry no longer kept is left alone.
+        r.onCommit("now", emptyList(), emptyMap(), filed = null)
+        r.onCommit("then", emptyList(), emptyMap(), filed = null)
+        r.onCommit("more", emptyList(), emptyMap(), filed = null)
+        assertFalse(r.fillAlternatives(idea, listOf("ideal")))
+    }
+
+    @Test
     fun aSwapMovesTheLearnedPairsAroundTheWord() {
         assertEquals(
             listOf(PairMove("hello", "word", -1), PairMove("hello", "world", 1), PairMove("word", "peace", -1), PairMove("world", "peace", 1)),

@@ -92,6 +92,17 @@ class RecentWords(private val max: Int) {
         for (w in words.takeLast(max)) entries.addLast(Entry(w, emptyList(), emptyMap(), null))
     }
 
+    /**
+     * Gives [entry] the [alternatives] a decode of its spelling found, while it is still kept.
+     * False once it has been dropped or replaced, since a later commit or swap knows better.
+     */
+    fun fillAlternatives(entry: Entry, alternatives: List<String>): Boolean {
+        val i = entries.indexOfFirst { it === entry }
+        if (i < 0) return false
+        entries[i] = Entry(entry.word, distinctOthers(entry.word, alternatives), entry.languages, entry.filed)
+        return true
+    }
+
     /** The newest commit was taken back out of the editor, by a retype. */
     fun dropNewest() {
         if (entries.isNotEmpty()) entries.removeLast()

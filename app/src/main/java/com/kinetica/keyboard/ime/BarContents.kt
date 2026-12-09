@@ -24,6 +24,7 @@
 
 package com.kinetica.keyboard.ime
 
+import android.os.SystemClock
 import android.util.Log
 import com.kinetica.keyboard.data.KineticaDb
 import com.kinetica.keyboard.engine.DecodeTrace
@@ -137,6 +138,7 @@ internal class BarContents(private val ime: KineticaIME) {
                 DecodeTrace.log { "  recent seeded n=${found.size}" }
                 recentWords.seedFromText(found)
                 entries = recentWords.entries()
+                fillSeededAlternatives(entries)
                 aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
             }
         }
@@ -153,6 +155,32 @@ internal class BarContents(private val ime: KineticaIME) {
             chips.add(0, WordChips.committed(shown.toString(), alts.map { recentAlternate(shown, it, e.languages) }, back))
         }
         bar.committedChips = chips
+    }
+
+    /**
+     * Words found already in the field carry no record of what else they could have been, so
+     * each is decoded as taps on its own keys, as a word tapped inside is, and the words that
+     * spelling also reads as become its alternatives. The chips come back up once they are in,
+     * for the entries still kept.
+     */
+    private fun fillSeededAlternatives(seeded: List<RecentWords.Entry>) {
+        if (ime.config.peckMode) return
+        val p = ime.residents.predictor ?: return
+        val g = ime.currentGeometry ?: return
+        val now = SystemClock.uptimeMillis()
+        val jobs = seeded.mapIndexedNotNull { i, e ->
+            val taps = tapAnchors(e.word, g, now) ?: return@mapIndexedNotNull null
+            Triple(e, taps, seeded.subList(maxOf(0, i - 2), i).map { it.word })
+        }
+        if (jobs.isEmpty()) return
+        ime.onDecodeThread({
+            jobs.map { (e, taps, context) -> e to p.decode(taps, context).map { it.word } }
+        }) { results ->
+            var filled = false
+            for ((e, words) in results) if (recentWords.fillAlternatives(e, words)) filled = true
+            DecodeTrace.log { "  recent seeded alternatives filled=$filled" }
+            if (filled) pushRecent()
+        }
     }
 
     /** A recent word's alternative as its column shows it: cased like the word, then the pronoun rule. */
