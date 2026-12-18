@@ -311,10 +311,15 @@
     <string name="pref_group_gestures_title">Shortcuts and gestures</string>
     <string name="pref_group_gestures_summary">Chords, edge swipes, text expansions, slides</string>
     <string name="pref_group_dictation_title">Voice input</string>
-    <string name="pref_group_dictation_summary">The voice key opens a voice keyboard you install. Kinetica never records.</string>
+    <string name="pref_group_dictation_summary">The voice key opens a voice keyboard, or any keyboard you choose. Kinetica never records.</string>
     <string name="pref_dictation_status_title">Voice keyboard</string>
     <string name="pref_dictation_status_found">%1$s. The voice key opens it.</string>
     <string name="pref_dictation_status_none">None turned on. Get one below, then turn it on in the keyboard settings.</string>
+    <string name="pref_dictation_keyboard_title">Keyboard for the voice key</string>
+    <string name="pref_dictation_keyboard_summary_auto">Automatic: the first voice keyboard turned on. Choose any keyboard to use its own voice button.</string>
+    <string name="pref_dictation_keyboard_summary_set">%1$s. The voice key switches to it.</string>
+    <string name="pref_dictation_keyboard_summary_off">The keyboard you chose is not turned on. The voice key uses the first voice keyboard until you turn it on in Keyboard settings.</string>
+    <string name="pref_dictation_keyboard_auto">Automatic: the first voice keyboard</string>
     <string name="pref_dictation_get_title">Get Voxscribe</string>
     <string name="pref_dictation_get_summary">Offline, open source (MIT). Opens its F-Droid page.</string>
     <string name="pref_dictation_get_futo_title">Get FUTO Voice Input</string>

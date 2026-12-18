@@ -1015,7 +1015,7 @@
             </PreferenceCategory>
         </PreferenceScreen>
         <!-- Rows wired in KeyboardPrefsFragment.wireDictation: the status reads the phone, the link
-             needs a browser. -->
+             needs a browser, the keyboard row opens its picker. -->
         <PreferenceScreen
             android:key="pref_group_dictation"
             android:icon="@drawable/ic_settings_voice"
@@ -1027,6 +1027,12 @@
                 android:title="@string/pref_dictation_status_title"
                 app:singleLineTitle="false"
                 android:selectable="false"
+                android:persistent="false" />
+            <Preference
+                android:key="pref_dictation_keyboard"
+                android:title="@string/pref_dictation_keyboard_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_dictation_keyboard_summary_auto"
                 android:persistent="false" />
             <Preference
                 android:key="pref_dictation_get"

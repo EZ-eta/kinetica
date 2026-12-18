@@ -28,13 +28,17 @@ import android.content.Context
 import android.view.inputmethod.InputMethodInfo
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
+import androidx.preference.PreferenceManager
+import com.kinetica.keyboard.settings.Prefs
 
 /**
- * Which installed voice keyboard the voice key hands the field to.
+ * Which installed keyboard the voice key hands the field to.
  *
- * The platform marks one by a subtype whose mode is `voice`, the same test the system's own
- * shortcut lookup makes. A keyboard that types and also dictates declares only `keyboard`, so it is
- * never picked: switching to it would not start listening.
+ * Left automatic, a voice keyboard: the platform marks one by a subtype whose mode is `voice`, the
+ * same test the system's own shortcut lookup makes. A keyboard that types and also dictates
+ * declares only `keyboard`, so it is never picked automatically: switching to it would not start
+ * listening. The user can still choose any keyboard turned on, one whose own voice button they
+ * want; it is switched to with its voice subtype when it has one, else its first.
  */
 object DictationHandoff {
 
@@ -56,14 +60,22 @@ object DictationHandoff {
     /** An enabled input method as [pick] reads it: its enabled subtypes' modes, in order. */
     data class Enabled(val id: String, val packageName: String, val modes: List<String>)
 
-    /** The input method to switch to, and the index of its voice subtype among [Enabled.modes]. */
+    /**
+     * The input method to switch to, and the index of the subtype to switch with among
+     * [Enabled.modes], or -1 for none: an input method may declare no subtype at all.
+     */
     data class Target(val id: String, val subtype: Int)
 
     /**
-     * The first enabled input method, in the system's order, with an enabled voice subtype, or
-     * null. This app is skipped by package, so the DEV build never hands off to the release one.
+     * The keyboard the user [chose], when it is still turned on and is not this app; else the
+     * first enabled input method, in the system's order, with an enabled voice subtype, or null.
+     * This app is skipped by package, so the DEV build never hands off to the release one.
      */
-    fun pick(enabled: List<Enabled>, ownPackage: String): Target? {
+    fun pick(enabled: List<Enabled>, ownPackage: String, chose: String? = null): Target? {
+        enabled.firstOrNull { it.id == chose && it.packageName != ownPackage }?.let { ime ->
+            val voice = ime.modes.indexOf(SUBTYPE_MODE)
+            return Target(ime.id, if (voice >= 0) voice else if (ime.modes.isEmpty()) -1 else 0)
+        }
         for (ime in enabled) {
             if (ime.packageName == ownPackage) continue
             val i = ime.modes.indexOf(SUBTYPE_MODE)
@@ -72,20 +84,38 @@ object DictationHandoff {
         return null
     }
 
-    /** What [find] returns: the platform objects the switch takes. */
-    class Found(val info: InputMethodInfo, val subtype: InputMethodSubtype)
+    /** What [find] returns: the platform objects the switch takes. No subtype: switch without one. */
+    class Found(val info: InputMethodInfo, val subtype: InputMethodSubtype?)
+
+    /** The keyboard the user chose for the voice key, by input method id, or null for automatic. */
+    fun chosen(context: Context): String? =
+        PreferenceManager.getDefaultSharedPreferences(context).getString(Prefs.DICTATION_KEYBOARD, null)
+            ?.takeIf { it.isNotBlank() }
+
+    /** Stores the keyboard for the voice key, or with null goes back to automatic. */
+    fun choose(context: Context, id: String?) {
+        val edit = PreferenceManager.getDefaultSharedPreferences(context).edit()
+        if (id == null) edit.remove(Prefs.DICTATION_KEYBOARD) else edit.putString(Prefs.DICTATION_KEYBOARD, id)
+        edit.apply()
+    }
+
+    /** The keyboards turned on that the voice key may switch to: every one but this app. */
+    fun keyboards(context: Context): List<InputMethodInfo> {
+        val imm = context.getSystemService(InputMethodManager::class.java) ?: return emptyList()
+        return imm.enabledInputMethodList.filter { it.packageName != context.packageName }
+    }
 
     /**
-     * The voice keyboard on this phone, or null. Implicit subtypes count: a voice keyboard may
-     * declare no locale, and only the implicit list holds it then.
+     * The keyboard the voice key switches to on this phone, or null. Implicit subtypes count: a
+     * voice keyboard may declare no locale, and only the implicit list holds it then.
      */
     fun find(context: Context): Found? {
         val imm = context.getSystemService(InputMethodManager::class.java) ?: return null
         val infos = imm.enabledInputMethodList
         val subtypes = infos.map { imm.getEnabledInputMethodSubtypeList(it, true) }
         val enabled = infos.mapIndexed { i, info -> Enabled(info.id, info.packageName, subtypes[i].map { it.mode }) }
-        val target = pick(enabled, context.packageName) ?: return null
+        val target = pick(enabled, context.packageName, chosen(context)) ?: return null
         val i = infos.indexOfFirst { it.id == target.id }
-        return Found(infos[i], subtypes[i][target.subtype])
+        return Found(infos[i], subtypes[i].getOrNull(target.subtype))
     }
 }

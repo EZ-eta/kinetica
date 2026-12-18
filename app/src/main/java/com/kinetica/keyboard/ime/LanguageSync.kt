@@ -170,15 +170,26 @@ internal class LanguageSync(private val service: InputMethodService, private val
         }
     }
 
-    /** Switch to [id] with [subtype]: this IME's own language, or a voice keyboard. */
-    fun switchTo(id: String, subtype: InputMethodSubtype) {
+    /**
+     * Switch to [id] with [subtype]: this IME's own language, or the voice key's keyboard. A null
+     * subtype is for an input method that declares none.
+     */
+    fun switchTo(id: String, subtype: InputMethodSubtype?) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            service.switchInputMethod(id, subtype)
+            if (subtype == null) service.switchInputMethod(id) else service.switchInputMethod(id, subtype)
         } else {
             // The service overload was added in API 28; the IME token supplies
             // the same authority through InputMethodManager on Android 8.
             val token = service.window.window?.attributes?.token ?: return
-            @Suppress("DEPRECATION")
+            switchByToken(token, id, subtype)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun switchByToken(token: android.os.IBinder, id: String, subtype: InputMethodSubtype?) {
+        if (subtype == null) {
+            inputMethodManager.setInputMethod(token, id)
+        } else {
             inputMethodManager.setInputMethodAndSubtype(token, id, subtype)
         }
     }
