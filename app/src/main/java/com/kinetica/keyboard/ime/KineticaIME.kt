@@ -85,9 +85,11 @@ import com.kinetica.keyboard.ui.BarLift
 import com.kinetica.keyboard.ui.InputContainerView
 import com.kinetica.keyboard.ui.KeyboardView
 import com.kinetica.keyboard.ui.SuggestionBarView
+import com.kinetica.keyboard.ui.WordChips
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Kinetica input method service.
@@ -109,6 +111,20 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
     private val mainExecutor = Executor { mainHandler.post(it) }
     private val decodeExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "kinetica-decode").apply { priority = Thread.NORM_PRIORITY + 1 }
+    }
+
+    /**
+     * Runs [work] on the decode thread, the one the predictor is confined to, and hands its
+     * result to [done] on the main thread. Dropped once the service has shut the thread down.
+     */
+    internal fun <T> onDecodeThread(work: () -> T, done: (T) -> Unit) {
+        try {
+            decodeExecutor.execute {
+                val result = try { work() } catch (e: RuntimeException) { return@execute }
+                mainHandler.post { done(result) }
+            }
+        } catch (_: RejectedExecutionException) {
+        }
     }
 
     // The second language's decode runs here, beside the first.
@@ -547,6 +563,8 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
                 keyboardView?.setKeyboardLayout(views.alphaLayout())
         }
         views.applyViewConfig()
+        // A field opened on text already written offers its last words as chips at once.
+        barContents.pushRecent()
     }
 
     override fun onFinishInput() {
@@ -1173,9 +1191,10 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         override fun onChipRetype(back: Int) {
             DecodeTrace.log { "  bar chip retype back=$back" }
             views.vibrateForKeyPress()
-            // The word in hand and the newest commit are the retype action's own, which needs
-            // no cursor move; an older word is taken out where it stands.
-            if (back <= 0) {
+            // The word in hand, or the newest commit with nothing in hand, is the retype
+            // action's own, which needs no cursor move; any other word is taken out where it
+            // stands, since the action would take the word in hand.
+            if (WordChips.retypesAsAction(back, wordState.tentativeLength > 0)) {
                 commands.performIfAction(EditorAction.RETYPE.output)
             } else {
                 barContents.retypeRecent(back)

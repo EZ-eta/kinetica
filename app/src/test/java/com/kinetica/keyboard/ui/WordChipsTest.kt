@@ -156,6 +156,18 @@ class WordChipsTest {
     }
 
     @Test
+    fun retypeTakesTheChosenWordNotTheWordInProgress() {
+        // The word in progress, and the newest commit with nothing in progress, are the action's.
+        assertEquals(true, WordChips.retypesAsAction(WordChips.CURRENT, wordInProgress = true))
+        assertEquals(true, WordChips.retypesAsAction(0, wordInProgress = false))
+        // The action would take the word in progress, so the newest commit is taken where it
+        // stands while one is: the bug where Retype on it retyped the word in progress.
+        assertEquals(false, WordChips.retypesAsAction(0, wordInProgress = true))
+        assertEquals(false, WordChips.retypesAsAction(1, wordInProgress = false))
+        assertEquals(false, WordChips.retypesAsAction(1, wordInProgress = true))
+    }
+
+    @Test
     fun theListStaysOnTheBar() {
         assertEquals(100f, WordChips.listLeft(100f, 200f, 1000f))
         assertEquals(800f, WordChips.listLeft(900f, 200f, 1000f))
