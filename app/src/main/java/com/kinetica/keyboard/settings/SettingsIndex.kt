@@ -41,7 +41,8 @@ object SettingsIndex {
 
     /**
      * One searchable row. [screenKey] is null for a row on the top level, and [screenTitle] is
-     * shown under the title so a hit says where it lives as well as what it is.
+     * the screen it sits on. [path] is every screen from home down to it, shown under the title
+     * so a hit two screens deep says how to get there, not only where it ends.
      */
     data class Entry(
         val key: String,
@@ -50,7 +51,21 @@ object SettingsIndex {
         val screenKey: String?,
         val screenTitle: String,
         val terms: List<String> = emptyList(),
+        val path: List<String> = emptyList(),
     )
+
+    /** Where [entry] lives, home's screens first: `Theme and look › Motion`, or [home] on the top level. */
+    fun pathLabel(entry: Entry, home: String): String =
+        if (entry.path.isEmpty()) home else entry.path.joinToString(PATH_SEPARATOR)
+
+    /**
+     * The path of a screen opened by the row [openerKey] of [entries]: that row's own path and title.
+     * [fallback] alone when the row is not in the tree.
+     */
+    fun pathUnder(entries: List<Entry>, openerKey: String, fallback: String): List<String> =
+        entries.firstOrNull { it.key == openerKey }?.let { it.path + it.title } ?: listOf(fallback)
+
+    const val PATH_SEPARATOR = " › "
 
     /**
      * Rows of [entries] matching [query], best match first.

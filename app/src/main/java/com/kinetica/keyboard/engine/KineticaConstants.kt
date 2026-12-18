@@ -128,6 +128,18 @@ object KineticaConstants {
      */
     const val TAIL_BAR_LIST_SLOTS = 4
 
+    /**
+     * Under a stroke lead fitting worse than this, a held place keeps only a list word that fits within it. The lead
+     * bound of RESCUE_MIN_LEAD_D. Without the lead condition, 1.0 took 7 kept Italian words off the first page.
+     */
+    const val TAIL_HOLD_FIT_KW = 1.0f
+
+    /**
+     * A place a list word gave up goes only to a tail word fitting within this, RESCUE_COMMIT_D's confident fit:
+     * captured German compounds fit 0.42-0.57; at 1.0, tail words at 0.84-1.00 pushed a kept list word off the page.
+     */
+    const val TAIL_PASS_FIT_KW = 0.65f
+
     // Ideal-path length band relative to the observed arc length L:
     // accepted words satisfy 0.5*L - 1 <= idealLen <= 1.5*L + 1 (kw).
     const val LEN_BAND_LO = 0.5f
@@ -303,7 +315,7 @@ object KineticaConstants {
      * poorly were not drawn (`m'ad` at 1.01). On 304 real strokes through the key 1.0 to 0.85 lose none and
      * 0.95 takes one more wrong join off the lead, as 0.9452 does; 0.8 loses `sull'erba`.
      */
-    const val ELISION_JOIN_MAX_D_KW = 0.9499f
+    const val ELISION_JOIN_MAX_D_KW = 0.9497f
 
     /**
      * Score kept by `'s` after a list word the list holds no possessive of (`mexico's`), so a list word
@@ -439,7 +451,7 @@ object KineticaConstants {
      * corpus target from the list, 0.5 loses a corpus row. A reading pays at most
      * HANDOVER_CHARGE_CAP_KW in all.
      */
-    const val HANDOVER_CHARGE_KW = 0.9002f
+    const val HANDOVER_CHARGE_KW = 0.9001f
 
     /**
      * Score factor per 100 ms a hand-over steps back past the allowance. Without it `who` reads
@@ -677,6 +689,13 @@ object KineticaConstants {
     const val STREAM_SEARCH_STEP_BUDGET = 100_000
 
     /**
+     * Trie steps between two reads of whether the decode was superseded. The stream pass ran
+     * 100 000 steps in up to 111 ms on the phone, so 1 024 frees the thread within about a
+     * millisecond of a newer lift; a read is one atomic load.
+     */
+    const val SUPERSEDED_POLL_STEPS = 1_024
+
+    /**
      * Skip a trie subtree whose longest word is shorter than the letters the unconsumed input
      * must still spell. Exact: the candidates are byte-identical either way.
      */
@@ -867,7 +886,7 @@ object KineticaConstants {
      * foreign rows with none lost; 0.25 changes 26 of 8 692 captured leads, 0.30 changes 33. 0.245 and
      * 0.255 move no captured lead today.
      */
-    const val NO_NATIVE_LEAD_KW = 0.2461f
+    const val NO_NATIVE_LEAD_KW = 0.2476f
 
     /**
      * With no primary language (the opt-in), how many languages decode at once: the active one
@@ -1001,6 +1020,27 @@ object KineticaConstants {
     const val PERSONAL_PAIR_MIN_COUNT = 2
 
     /**
+     * The idle bar's weight on a learned pair: `bundled + PERSONAL_NEXT_WEIGHT * ln(1 + pairCount)`,
+     * added, not multiplied. A pair typed twice scores 1 + 2 ln 3 = 3.2, above any bundled pair (at most
+     * 1 + BIGRAM_BOOST_MAX), so a user's own phrase leads (`mała` kept offering `dziewczynka`).
+     * Replayed over 2 948 offers in the traces: top-1 208 to 296, top-3 354 to 514; weight 1 280, 505.
+     * The decode keeps PERSONAL_BIGRAM_BOOST.
+     */
+    const val PERSONAL_NEXT_WEIGHT = 2.0f
+
+    /**
+     * Each time the idle bar's first next word was passed over (another word typed after the same
+     * one), that offer keeps this share of its weight above 1: `1 + (score - 1) * NEXT_PASS_FADE^passes`,
+     * bundled or learned alike; typing the pair clears its passes. A bundled pair the user never types
+     * stops leading, and a learned pair stops winning once the user moved on. Replay over 2 993 offers:
+     * top-1 309 to 344, top-3 531 to 541; 0.9 gives top-1 353 but top-3 530, 0.97 top-1 337.
+     */
+    const val NEXT_PASS_FADE = 0.95f
+
+    /** Passes kept per pair: at 0.95^60 an offer holds 5% of its weight, as good as gone. */
+    const val NEXT_PASS_MAX = 60
+
+    /**
      * Bundled pairs read per previous word for next-word predictions. The table normalises
      * each context to its own maximum, so the strongest few already carry the ranking.
      */
@@ -1024,11 +1064,32 @@ object KineticaConstants {
     const val LEARNED_CAPITAL_MIN_VOTES = 2
 
     /**
+     * Votes before a learned capital leads a word the bundled list holds lowercase; from
+     * [LEARNED_CAPITAL_MIN_VOTES] up to here it is offered second. On traces 40-82, 3 is the
+     * smallest bar that takes the lead from every stray capital (`done`, `company`, `land`); 4 and
+     * 5 drop no more (`case_price_list.py`).
+     */
+    const val LEARNED_CAPITAL_LIST_MIN_VOTES = 3
+
+    /**
+     * The spelling behind a learned case, as a share of the leading one's count: a second capital
+     * behind its lowercase, or the lowercase behind a capital that leads. Half is about 10
+     * frequency bytes behind, so the two never tie and stay side by side on the bar.
+     */
+    const val LEARNED_CAPITAL_SECOND_SHARE = 0.5
+
+    /**
      * The votes' range. A settled capital stays at most four lowercase commits from losing the
      * lead, and a word written lowercase four from gaining one, whatever came before.
      */
     const val CASE_VOTES_LOW = -2
     const val CASE_VOTES_HIGH = 5
+
+    /**
+     * The votes of a case set by hand (Learned words, the word sheet, the add row): outside the
+     * range, so no vote reaches it or moves it. An older build clamps it to the top, still settled.
+     */
+    const val CASE_VOTES_LOCKED = 9
 
     // Suggestion-bar badge tiers: 1..7 dots (1 center + up to 6 hexagon corners). Thresholds
     // double per tier, counts 1,2,4,8,16,32,64, so a couple of uses already advance the badge
@@ -1106,7 +1167,7 @@ class Alphabet private constructor(
     }
 
     init {
-        require(size <= MAX_SIZE) { "$script has $size codes; the trie fits $MAX_SIZE" }
+        require(size <= MAX_SIZE) { "the $script alphabet needs $size codes, over the trie's $MAX_SIZE" }
     }
 
     fun codeOf(c: Char): Int {

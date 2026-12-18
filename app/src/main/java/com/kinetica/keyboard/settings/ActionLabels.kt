@@ -80,6 +80,8 @@ object ActionLabels {
         EditorAction.DICTATE -> R.string.action_dictate
         EditorAction.EMOJI_SEARCH -> R.string.action_emoji_search
         EditorAction.CLIPS -> R.string.action_clips
+        EditorAction.WORD_SHEET -> R.string.action_word_sheet
+        EditorAction.KAOMOJI -> R.string.action_kaomoji
         EditorAction.EDIT_PAGE -> R.string.action_edit_page
         EditorAction.SELECT_MODE -> R.string.action_select_mode
     }
@@ -136,7 +138,7 @@ object ActionLabels {
         EditorAction.TOGGLE_TYPING_SPEED, EditorAction.TOGGLE_PECK_MODE, EditorAction.CTRL_NEXT,
         EditorAction.CASE_LOWER, EditorAction.CASE_TITLE, EditorAction.CASE_UPPER,
         EditorAction.DICTATE, EditorAction.EMOJI_SEARCH, EditorAction.EDIT_PAGE, EditorAction.SELECT_MODE,
-        EditorAction.CLIPS,
+        EditorAction.CLIPS, EditorAction.WORD_SHEET, EditorAction.KAOMOJI,
         -> null
     }
 }

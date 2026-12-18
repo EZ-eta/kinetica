@@ -54,9 +54,10 @@ internal class CommitPath(private val ime: KineticaIME) {
     /**
      * Called before any delimiter. Applies tap autocorrect when the literal
      * word is unknown and the best candidate is geometrically confident.
+     * [enter] names the Enter that ends the word, if any, for the setting ([enterMayCorrect]).
      * Returns true when a pending word was committed.
      */
-    fun finalizePendingWord(): Boolean {
+    fun finalizePendingWord(enter: EnterKind = EnterKind.NONE): Boolean {
         // The offer's seeded word is not a word in progress and must never be committed.
         if (ime.wordState.midWordOffer != null) {
             abandonWord()
@@ -80,10 +81,14 @@ internal class CommitPath(private val ime: KineticaIME) {
         val selection = ime.selectionLength()
         val rewrites = commitMayRewrite(ime.editorState.addressField, selection)
         if (!rewrites) DecodeTrace.log { "  commit as written address=${ime.editorState.addressField} sel=$selection" }
+        val enterAllows = enterMayCorrect(ime.config.enterCorrects, enter)
+        if (!enterAllows && !comp.hasSwipeToken()) {
+            DecodeTrace.log { "  commit as written reason=enter-${enter.name.lowercase()} choice=${ime.config.enterCorrects.value}" }
+        }
         if (p != null && !asWritten &&
             tapCommitMayCorrect(
                 comp.hasSwipeToken(), ime.wordState.lastLiteral, ime.editorState.privateMode,
-                ime.editorState.addressField, selection,
+                ime.editorState.addressField, selection, enterAllows,
             )
         ) {
             val target = if (threshold != null) {
@@ -102,10 +107,12 @@ internal class CommitPath(private val ime: KineticaIME) {
             } else if (threshold != null && !ime.editorState.addressField) {
                 // A learned capital, as autocorrect gives a German noun its own: the letters
                 // spell a word, so autocorrect leaves them, and the capital is the user's.
+                val capitalLang = ime.languageOf(finalWord)
                 learnedCapital(
                     finalWord,
-                    ime.casesFor(ime.languageOf(finalWord))[finalWord.lowercase()],
+                    ime.casesFor(capitalLang)[finalWord.lowercase()],
                     chosen = ime.wordState.caseChosen,
+                    listWord = ime.predictorFor(capitalLang)?.listHoldsLowercase(finalWord.lowercase()) == true,
                 )?.let { capital ->
                     val typed = ime.wordState.tentativeWord
                     ime.replaceTentative(capital)
@@ -136,6 +143,8 @@ internal class CommitPath(private val ime: KineticaIME) {
 
     /** [picked]: the bar gave the word, so it learns even where letters typed as a slip row would not. */
     private fun commitWordInternal(word: String, picked: Boolean = false) {
+        // The buffer's end, for the latency line written once the commit is done.
+        val committedNs = if (ime.latency != null) System.nanoTime() else 0L
         // The letters as tapped, read before the commit clears them.
         val literal = ime.wordState.lastLiteral
         recordTypingSpeed(word)
@@ -257,6 +266,7 @@ internal class CommitPath(private val ime: KineticaIME) {
         if (strip) {
             ime.barContents.stripOptions = options.take(KineticaConstants.TOP_K)
             ime.suggestionBar?.showCorrection(ime.barContents.stripOptions.map { ime.barContents.barSuggestion(it) }, selected = 0)
+            ime.barContents.offerStripEmoji()
         }
         ime.wordState.swipeDecodeEmpty = false
         ime.wordState.literalGuess = null
@@ -266,6 +276,7 @@ internal class CommitPath(private val ime: KineticaIME) {
         ime.gestureUndo.clear()
         ime.barContents.updateBarWordPending()
         ime.wordEnded()
+        ime.latency?.committed(picked, committedNs)
     }
 
     /**
@@ -282,8 +293,8 @@ internal class CommitPath(private val ime: KineticaIME) {
     ): CommitLesson {
         val filed = ime.filedLanguage(word, lang, seeded)
         val counted = ime.learner.learnWord(word, lang = filed)
-        val held = ime.predictorFor(filed)?.holdsExactSpelling(word) == true
         val caseBefore = ime.casesFor(filed)[word.lowercase()]
+        val held = heldAsWritten(word, ime.predictorFor(filed)?.holdsExactSpelling(word) == true, caseBefore?.display)
         val vote = caseVote(word, proposal, held, textBefore, caseBefore?.display, filed)
         if (vote.vote == 0 && word.any { it.isUpperCase() }) {
             DecodeTrace.log { "  learn capital none word=$word why=${vote.why} lang=$filed" }
@@ -293,8 +304,15 @@ internal class CommitPath(private val ime: KineticaIME) {
         ime.learner.lastLearnedWordLang = filed
         ime.notePronounAnchor(word, filed)
         // The pair is learned from the same evidence as the word, under the same guards; lastCommit
-        // is emptied on every field change.
-        val pair = ime.learner.learnPair(context, word, filed)
+        // is emptied on every field change. The context runs on through a line break or a full stop,
+        // the text does not: a pair (and a pass) only where the text joins the two words.
+        val prev = context?.getOrNull(context.size - 2)
+        val joined = prev == null || pairJoins(textBefore, prev)
+        if (!joined) DecodeTrace.log { "  learn pair refused prev=$prev word=${word.lowercase()} why=gap" }
+        val phrase = if (joined) context else null
+        val pair = ime.learner.learnPair(phrase, word, filed)
+        // The bar's offer before this word: taken, or passed over for it.
+        ime.learner.notePass(phrase, word, ime.barContents.takeOffer())
         return CommitLesson(word.lowercase(), filed, counted, voted, caseBefore, pair)
     }
 
@@ -322,7 +340,8 @@ internal class CommitPath(private val ime: KineticaIME) {
         ime.suggestionBar?.clearSuggestions()
         ime.barContents.clearCorrection()
         ime.barContents.updateBarWordPending()
-        ime.wordEnded()
+        ime.wordEnded(beat = false)
+        ime.latency?.dropped(System.nanoTime())
     }
 
     /**
@@ -357,6 +376,7 @@ internal class CommitPath(private val ime: KineticaIME) {
         ime.barContents.updateBarWordPending()
         ime.wordEnded()
         DecodeTrace.log { "  stale keep n=${ime.wordState.lastCandidates.size} staleLen=${ime.wordState.keptBar?.staleWord?.length}" }
+        ime.latency?.ended(BufferLatency.VIA_STALE, System.nanoTime())
     }
 
     fun onSuggestionPicked(word: String) {
@@ -408,6 +428,9 @@ internal class CommitPath(private val ime: KineticaIME) {
             // A picked word's space is the keyboard's own, like the autospace, so punctuation
             // takes it back. commitTracked clears the flag, so this comes after it.
             ime.autospace.inserted = true
+        } else if (spacesAfterPick(ime.editorState.addressField)) {
+            // Held against a closing quote: the next word may still want it.
+            ime.autospace.noteHeld(after, fromTaps = false)
         }
         ime.updateAutoShift()
         // After the space, so the next word's predictions have a word to follow.
@@ -455,7 +478,11 @@ internal class CommitPath(private val ime: KineticaIME) {
         } else if (current != replacement) {
             // A case-only pick is a choice of case: down for the lowercase, up for a capital the
             // dictionary does not hold as written.
-            val held = ime.predictorFor(replacementLang)?.holdsExactSpelling(replacement) == true
+            val held = heldAsWritten(
+                replacement,
+                ime.predictorFor(replacementLang)?.holdsExactSpelling(replacement) == true,
+                ime.casesFor(replacementLang)[replacement.lowercase()]?.display,
+            )
             val vote = when {
                 replacement == replacement.lowercase() -> CaseVote(-1, null)
                 held || replacement.none { it.isLowerCase() } -> CaseVote.NONE
@@ -469,6 +496,54 @@ internal class CommitPath(private val ime: KineticaIME) {
         // Beside the next words, the first zone now holds the word replaced and the next words
         // follow the new one; the full strip is left as it is.
         if (ime.config.nextWordBeside) ime.barContents.refreshPredictions()
+        // The emoji follow the word the strip now names.
+        ime.barContents.offerStripEmoji()
+    }
+
+    /**
+     * An emoji cell on the bar: [emoji] takes the place of the word in hand, which learns nothing,
+     * or of the last commit (the strip's, or the kept cells' word), which gives back what it
+     * learned, as a correction does. No space is
+     * written after it, as the emoji pane writes none; a replaced commit keeps its own.
+     */
+    fun onEmojiForWord(emoji: String) {
+        ime.autospace.cancel()
+        val inHand = ime.wordState.tentativeLength > 0 || ime.composer?.hasPendingWord == true
+        if (inHand) {
+            DecodeTrace.log { "  bar pick kind=emoji target=hand" }
+            ime.replaceTentative(emoji)
+            abandonWord()
+        } else {
+            val current = emojiCommitTarget(ime.lastCommit.stripWord, ime.lastCommit.retypeWord, ime.config.barEmojiKeep) ?: return
+            // The strip can outlive its commit, as in onCorrectionPicked: the span is re-proved.
+            val before = ime.ich.textBeforeCursor(current.length + KineticaIME.COMMIT_TAIL_CHARS) ?: ""
+            val span = commitSpan(before, current, KineticaIME.COMMIT_TAIL_CHARS)
+            // Kept cells outlive text written with no bar refresh (`notes` then an edge-swiped
+            // `8`): the kept rule is asked again, or the digits after the word would be taken.
+            val kept = ime.lastCommit.stripWord == null
+            if (span < 0 || (kept && keptEmojiWord(true, current, false, before) == null)) {
+                DecodeTrace.log { "  emoji refused word=$current" }
+                // The idle bar's refresh asks the kept rule and takes the stale cells down.
+                if (kept) ime.barContents.refreshPredictions()
+                return
+            }
+            DecodeTrace.log { "  bar pick kind=emoji target=commit" }
+            val tail = before.subSequence(before.length - span + current.length, before.length)
+            ime.commitHistory.replaced(ime.cursorExpected() - span, current, emoji)
+            ime.ich.replaceBeforeCursor(span, emoji + tail)
+            ime.expectAfter(span, emoji.length + tail.length, rewritesWord = true)
+            // The word was not meant: its pair and its count go back, and the next word follows
+            // nothing it wrote.
+            ime.learner.unlearnLastPair()
+            ime.forgetCommitMarks()
+            ime.composer?.reopenLastCommit(current)
+            ime.learner.unlearnWord(current)
+            ime.barContents.clearCorrection()
+            ime.suggestionBar?.clearSuggestions()
+        }
+        ime.learner.recordEmojiUse(emoji)
+        ime.updateAutoShift()
+        ime.barContents.refreshPredictions()
     }
 
     /** A new field starts the spacebar's speed afresh, its label gone. */

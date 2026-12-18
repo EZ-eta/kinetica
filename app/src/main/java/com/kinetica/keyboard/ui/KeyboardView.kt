@@ -69,6 +69,7 @@ import com.kinetica.keyboard.keys.EditPage
 import com.kinetica.keyboard.keys.EditorAction
 import com.kinetica.keyboard.keys.HoldRepeat
 import com.kinetica.keyboard.keys.SpacebarCursorController
+import com.kinetica.keyboard.settings.ShiftSlide
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -99,7 +100,7 @@ class KeyboardView @JvmOverloads constructor(
         fun onGeometryChanged(geometry: KeyboardGeometry)
 
         /** Spacebar slide: one cursor step left (-1) or right (+1), a whole word when [byWord]. */
-        fun onCursorMove(direction: Int, byWord: Boolean)
+        fun onCursorMove(direction: Int, byWord: Boolean, select: Boolean = false)
 
         /** One backspace: [tap] true for a tap, false for a tick of the hold's repeat. */
         fun onDeleteChar(tap: Boolean)
@@ -117,6 +118,9 @@ class KeyboardView @JvmOverloads constructor(
 
         /** Backspace slide lifted after staging: commit what is still staged. */
         fun onCommitStagedDelete()
+
+        /** Backspace slide lifted after a step under a selecting shift: what is staged stays selected. */
+        fun onKeepStagedSelected()
 
         /** Edge-swipe shortcut output; "emoji" is a reserved value. */
         fun onEdgeSwipe(output: String)
@@ -163,6 +167,9 @@ class KeyboardView @JvmOverloads constructor(
         /** Any key-down, [key] the one pressed; the service decides whether to vibrate. */
         fun onKeyPressFeedback(key: Key)
 
+        /** A swipe crossed into a new key: the service decides whether to tick. */
+        fun onSwipeKeyCrossed() = Unit
+
         /**
          * Spacebar tapped inside its spaceless zone: end the word, write no space. Its own
          * callback, not a flag on [onKeyTap]: only the service knows what ending a word means.
@@ -184,6 +191,8 @@ class KeyboardView @JvmOverloads constructor(
 
     /** The apostrophe key's index in the layout, or -1 when the board has none. */
     private var apostropheKeyIdx = -1
+    // The spacebar's index in this layout, for the meter: found once, not per frame.
+    private var spaceKeyIdx = -1
 
     /** The apostrophe in strokes: the engine's board holds the key. A change rebuilds the board at once. */
     var apostropheStrokes = false
@@ -254,11 +263,46 @@ class KeyboardView @JvmOverloads constructor(
         trailRenderer.value = value
     }
 
+    /** How the trail turns into [trailGradientColor] along it ([TrailGradient]); a look, not motion. */
+    var trailGradient: TrailGradient
+        get() = trailRenderer.gradient
+        set(value) {
+            trailRenderer.gradient = value
+        }
+
+    /** The gradient's second colour, opaque ARGB. */
+    var trailGradientColor: Int
+        get() = trailRenderer.gradientColor
+        set(value) {
+            trailRenderer.gradientColor = value
+        }
+
+    /** How the trail is drawn ([TrailStyle]); a look, not motion. */
+    var trailStyle: TrailStyle
+        get() = trailRenderer.style
+        set(value) {
+            trailRenderer.style = value
+        }
+
+    /** The trail parts into red and blue copies with speed ([ChannelSplit]); with any style. */
+    var trailSplit: Boolean
+        get() = trailRenderer.split
+        set(value) {
+            trailRenderer.split = value
+        }
+
     /** Rainbow trails only: the hue steps per key. */
     var trailCycles: Boolean
         get() = trailRenderer.cycles
         set(value) {
             trailRenderer.cycles = value
+        }
+
+    /** Shared rainbow: one hue by distance across both thumbs. */
+    var trailShared: Boolean
+        get() = trailRenderer.shared
+        set(value) {
+            trailRenderer.shared = value
         }
 
     /** Arm delay for backspace hold-repeat. */
@@ -269,10 +313,10 @@ class KeyboardView @JvmOverloads constructor(
         get() = backspaceController.charMode
         set(value) { backspaceController.charMode = value }
 
-    /** Backspace word slide stops at punctuation. */
-    var backspacePunctuationStops: Boolean
-        get() = backspaceController.stopsAtPunctuation
-        set(value) { backspaceController.stopsAtPunctuation = value }
+    /** The backspace slide's word unit: words, pieces or marks. */
+    var wordSlideUnit: DeleteSpan.Granularity
+        get() = backspaceController.wordUnit
+        set(value) { backspaceController.wordUnit = value }
 
     /** Travel per staged word of the backspace slide; lower is faster. */
     var backspaceStepDp: Float
@@ -290,10 +334,11 @@ class KeyboardView @JvmOverloads constructor(
         set(value) { spaceController.wordMode = value }
 
     /**
-     * A held shift swaps the space and backspace slide steps (Prefs.SHIFT_SWAPS_SLIDES). Once a
-     * step ran under it, the shift is spent: no case menu, and its lift changes no case.
+     * What a held shift does to the space and backspace slides (Prefs.SHIFT_SLIDE): swap their
+     * step, or select. Once a step ran under it, the shift is spent: no case menu, and its lift
+     * changes no case.
      */
-    var shiftSwapsSlides = false
+    var shiftSlide = ShiftSlide.OFF
         set(value) {
             field = value
             applySlideFlip()
@@ -304,7 +349,10 @@ class KeyboardView @JvmOverloads constructor(
         get() = spaceController.doubleSpacePeriod
         set(value) { spaceController.doubleSpacePeriod = value }
 
-    /** Left 30% of the spacebar ends the word without writing a space. */
+    /**
+     * The spacebar's spaceless zone, [spacelessWidthPct] of its layout width from the left, ends the
+     * word without writing a space.
+     */
     var spacelessSpace: Boolean
         get() = spaceController.spacelessZone
         set(value) {
@@ -401,6 +449,17 @@ class KeyboardView @JvmOverloads constructor(
      * [STRIP_MAX_CELLS] and wraps into a second row past that.
      */
     var popupColumns: Int = 0
+
+    /** The spaceless zone's share of the spacebar's layout width, in percent; set by the service. */
+    var spacelessWidthPct: Int = LayoutTransforms.SPACELESS_DEFAULT_PCT
+        set(value) {
+            if (field == value) return
+            field = value
+            if (width > 0 && height > 0) rebuild()
+        }
+
+    /** Where each key's spaceless zone ends, in pixels ([LayoutTransforms.Projection.spaceless]). */
+    private var spacelessEdges = FloatArray(0)
 
     /** Landscape split gap, percent of the view width between the halves; set by the service. */
     var landscapeSplitGapPct: Int = 0
@@ -501,7 +560,8 @@ class KeyboardView @JvmOverloads constructor(
     private var engineActive = false
 
     private val density = resources.displayMetrics.density
-    private val keyGapPx = 2.5f * density
+    /** Set from each page's key width as it is laid out ([KeyGlyphs.gapPx]). */
+    private var keyGapPx = KeyGlyphs.GAP_DP * density
     private val cornerPx = 7f * density
 
     private val trailRenderer = TrailRenderer(density)
@@ -513,18 +573,184 @@ class KeyboardView @JvmOverloads constructor(
     private val wakePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val wakeRect = RectF()
     private var animating = false
+
+    // The view's one clock: every effect is asked whether it still moves, and the callback is
+    // posted again only while one does. Timed only while the DEV trace is on.
+    private val frameBurst = FrameBurst()
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             val now = SystemClock.uptimeMillis()
-            val alive = trailRenderer.prune(now) or burstRenderer.prune(now) or keyWake.anyLit(now)
+            val traced = DecodeTrace.enabled
+            if (traced) frameBurst.frame(frameTimeNanos)
+            val moving = movingEffects(now)
+            if (traced) frameBurst.ran(moving)
             invalidate()
-            if (alive) {
+            // One more host frame after landing, to take the last one away.
+            if (moving and FrameBurst.FX_FLIGHT != 0 || flightDrawn) flightHost?.invalidate()
+            if (moving != 0) {
                 Choreographer.getInstance().postFrameCallback(this)
             } else {
                 animating = false
+                endFrameBurst()
             }
         }
     }
+
+    /** The `FrameBurst.FX_` bits of every effect still moving at [now]; each prunes what has ended. */
+    private fun movingEffects(now: Long): Int {
+        var m = 0
+        if (trailRenderer.prune(now)) m = m or FrameBurst.FX_TRAIL
+        if (burstRenderer.prune(now)) m = m or FrameBurst.FX_BURST
+        if (keyWake.anyLit(now)) m = m or FrameBurst.FX_WAKE
+        if (tapRings.anyAlive(now)) m = m or FrameBurst.FX_RING
+        if (keySprings.anyMoving(now)) m = m or FrameBurst.FX_SPRING
+        if (touchPills.anyMoving(now)) m = m or FrameBurst.FX_PILL
+        if (trailRenderer.windAlive(now)) m = m or FrameBurst.FX_WIND
+        if (wordFlight.alive(now)) m = m or FrameBurst.FX_FLIGHT
+        if (rhythm.alive(now)) m = m or FrameBurst.FX_METER
+        return m
+    }
+
+    private fun endFrameBurst() {
+        if (DecodeTrace.enabled) frameBurst.line()?.let { line -> DecodeTrace.log { line } }
+        frameBurst.reset()
+    }
+
+    /** The phone's animator duration scale, read per field and watched: 0 turns every Look > Motion effect off. */
+    var animatorScale = 1f
+        set(value) {
+            field = value
+            tapRings.lifeMs = MotionGate.scaled(TapRings.LIFE_MS, value)
+            keySprings.timeScale = value
+            touchPills.timeScale = value
+            trailRenderer.windTimeScale = value
+            // The wave's travel is motion: still at scale 0, its shape kept.
+            trailRenderer.waveTimeScale = value
+            wordFlight.lifeMs = MotionGate.scaled(WordFlight.LIFE_MS, value)
+            rhythm.timeScale = value
+        }
+
+    /** The Look > Motion switches and their settings. */
+    var motion = Motion()
+        set(value) {
+            field = value
+            trailRenderer.windGain = Wind.gain(value.windStrength)
+        }
+
+    private fun motionRuns(switchOn: Boolean): Boolean = MotionGate.runs(switchOn, animatorScale, zenMode, trailsEnabled)
+
+    private val tapRings = TapRings()
+    private val keySprings = KeySprings()
+    private val touchPills = TouchPills()
+    private val pillBox = FloatArray(4)
+    private val pillRect = RectF()
+    private val pillEdgePx = PILL_EDGE_DP * density
+    private val pillEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.BLACK
+    }
+    private val wordFlight = WordFlight()
+    private val flightAt = FloatArray(2)
+    private val flightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val flightGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+    }
+    private var flightColor = 0
+    private var flightTextPx = 0f
+    private var flightDrawn = false
+
+    // Where the last engine touch lifted, the flight's start; NaN before any.
+    private var lastLiftX = Float.NaN
+    private var lastLiftY = Float.NaN
+
+    /** The parent that draws the flight over the bar and the keys ([drawFlight]); the clock redraws it. */
+    var flightHost: View? = null
+
+    /**
+     * [written] is in the text and its bar: it flies from the last lift to ([toX], [toY]) in the
+     * host's coordinates, landing at [textPx]. Once per word in hand, and only with no thumb down.
+     */
+    fun flyWord(written: String, toX: Float, toY: Float, textPx: Float) {
+        if (!motionRuns(motion.flight) || lastLiftX.isNaN() || flightHost == null) return
+        var thumbsDown = false
+        for (r in routeByPointer) if (r == ROUTE_ENGINE) thumbsDown = true
+        if (!wordFlight.shouldFly(written, thumbsDown)) return
+        flightTextPx = textPx
+        flightColor = trailRenderer.effectColor(lastLiftStream)
+        wordFlight.start(written, left + lastLiftX, top + lastLiftY, toX, toY, SystemClock.uptimeMillis())
+        ensureAnimating()
+    }
+
+    /** The word in hand ended: the next word flies even when spelled the same. */
+    fun flightWordEnded() = wordFlight.wordEnded()
+
+    private val rhythm = RhythmMeter()
+    private val meterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    // The thumb whose lift came last, and the colour its word ended in: the meter beats in it.
+    private var lastLiftStream = StreamId.LEFT
+    private var meterColor = 0
+    private val meterRect = RectF()
+
+    /** A word ended: the rhythm meter takes its beat. */
+    fun meterBeat() {
+        if (!motionRuns(motion.meter)) return
+        meterColor = trailRenderer.effectColor(lastLiftStream)
+        rhythm.beat(SystemClock.uptimeMillis())
+        ensureAnimating()
+    }
+
+    /**
+     * The meter's band along the spacebar's top edge, centred, as wide as the level, with a peak mark
+     * either side; in the trail's colour. Not while the spacebar is held.
+     */
+    private fun drawMeter(canvas: Canvas, l: KeyboardLayout?, now: Long) {
+        if (l == null || !motionRuns(motion.meter) || !rhythm.alive(now)) return
+        val idx = spaceKeyIdx
+        if (idx < 0 || idx !in keyInsets.indices || idx in pressedKeys) return
+        val inset = keyInsets[idx]
+        val full = inset.width() * METER_WIDTH_SHARE
+        val cx = inset.centerX()
+        val top = inset.top + METER_GAP_DP * density
+        val bottom = top + METER_HEIGHT_DP * density
+        val radius = METER_HEIGHT_DP * density / 2f
+        meterPaint.color = meterColor
+        meterPaint.alpha = METER_ALPHA
+        val half = full * rhythm.shown(now) / 2f
+        meterRect.set(cx - half, top, cx + half, bottom)
+        canvas.drawRoundRect(meterRect, radius, radius, meterPaint)
+        val peak = full * rhythm.peak(now) / 2f
+        if (peak <= half) return
+        // The peak marks round like the band, so the two read as one meter.
+        val mark = METER_HEIGHT_DP * density
+        meterRect.set(cx - peak, top, cx - peak + mark, bottom)
+        canvas.drawRoundRect(meterRect, radius, radius, meterPaint)
+        meterRect.set(cx + peak - mark, top, cx + peak, bottom)
+        canvas.drawRoundRect(meterRect, radius, radius, meterPaint)
+    }
+
+    /** The flight on the host's canvas, after its children: over the bar and the keys alike. */
+    fun drawFlight(canvas: Canvas) {
+        val p = wordFlight.progress(SystemClock.uptimeMillis())
+        flightDrawn = p >= 0f
+        if (p < 0f) return
+        wordFlight.positionInto(flightAt, p)
+        flightPaint.color = labelPaint.color
+        flightPaint.alpha = (255 * WordFlight.alpha(p)).toInt()
+        flightPaint.textSize = flightTextPx * WordFlight.scale(p)
+        val baseline = flightAt[1] - (flightPaint.descent() + flightPaint.ascent()) / 2f
+        // A faint glow in the thumb's colour under the word, so it reads as the stroke's word in flight.
+        flightGlowPaint.color = flightColor
+        flightGlowPaint.alpha = (255 * WordFlight.alpha(p) * WordFlight.GLOW_ALPHA).toInt()
+        flightGlowPaint.textSize = flightPaint.textSize
+        flightGlowPaint.strokeWidth = flightPaint.textSize * WordFlight.GLOW_STROKE
+        canvas.drawText(wordFlight.word, flightAt[0], baseline, flightGlowPaint)
+        canvas.drawText(wordFlight.word, flightAt[0], baseline, flightPaint)
+    }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val ringFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val ringWidthPx = RING_WIDTH_DP * density
 
     // Sized for the widest alphabet, indexed by the board's own letter codes.
     private val letterCenterX = FloatArray(Alphabet.MAX_SIZE)
@@ -532,24 +758,35 @@ class KeyboardView @JvmOverloads constructor(
     private val keyOfCode = IntArray(Alphabet.MAX_SIZE) { -1 }
 
     private val spaceController = SpacebarCursorController(density) { dir, byWord ->
+        val select = shiftSelects()
         spendShift()
-        listener?.onCursorMove(dir, byWord)
+        listener?.onCursorMove(dir, byWord, select)
     }
     private val backspaceController = BackspaceController(
         density,
         Handler(Looper.getMainLooper()),
         onDeleteChar = { tap -> listener?.onDeleteChar(tap) },
         onStageStep = { forward, unit ->
+            if (shiftSelects()) backspaceSelects = true
             spendShift()
             listener?.onStageDelete(forward, unit)
         },
-        onStageCleared = { listener?.onStageDeleteCleared() },
-        onCommitStaged = { listener?.onCommitStagedDelete() },
+        onStageCleared = {
+            backspaceSelects = false
+            listener?.onStageDeleteCleared()
+        },
+        onCommitStaged = {
+            if (backspaceSelects) listener?.onKeepStagedSelected() else listener?.onCommitStagedDelete()
+            backspaceSelects = false
+        },
     )
+
+    // A step of this backspace slide ran under a selecting shift: its lift keeps the span selected.
+    private var backspaceSelects = false
     private var spacePointer = -1
     private var backspacePointer = -1
 
-    // The shift held while shiftSwapsSlides is on, or -1.
+    // The shift held while a shift slide choice is on, or -1.
     private var shiftPointer = -1
 
     // A held arrow, word move or Del sends its key again at backspace's pace (EditPage.repeats).
@@ -807,10 +1044,10 @@ class KeyboardView @JvmOverloads constructor(
             if (i !in keyInsets.indices) continue
             val inset = keyInsets[i]
             canvas.drawRoundRect(inset, cornerPx, cornerPx, chordFillPaint)
-            val size = inset.height() * 0.45f * GlyphIcons.SIZE_OVER_TEXT
+            val size = KeyGlyphs.iconPx(inset.height())
             val action = ActionRow.actionForGlyph(s)
             if (icons.draw(canvas, action, inset.centerX(), inset.centerY(), size, chordLabelPaint.color)) continue
-            chordLabelPaint.textSize = if (s.length > 1) inset.height() * 0.32f else inset.height() * 0.45f
+            chordLabelPaint.textSize = KeyGlyphs.labelPx(s, inset.height())
             val baseline = inset.centerY() - (chordLabelPaint.descent() + chordLabelPaint.ascent()) / 2f
             canvas.drawText(s, inset.centerX(), baseline, chordLabelPaint)
         }
@@ -921,13 +1158,15 @@ class KeyboardView @JvmOverloads constructor(
 
     /** Swipe path entered a new key: step a rainbow trail's hue, burst the key or light it. */
     fun onEngineKeyTransition(streamId: StreamId, code: Int) {
+        // Felt, not drawn: the tick does not wait on the trail, the look or zen.
+        listener?.onSwipeKeyCrossed()
         if (zenMode || !trailsEnabled) return
         // Stepped with the trail hidden too: the lit keys take their colour from it.
         trailRenderer.bumpHue(streamId)
         if (code !in letterCenterX.indices) return
         val now = SystemClock.uptimeMillis()
         if (swipeLook.drawsTrail) burstRenderer.spawn(letterCenterX[code], letterCenterY[code], now)
-        if (swipeLook.drawsKeys) keyWake.mark(keyOfCode[code], trailRenderer.hueOf(streamId), now)
+        if (swipeLook.drawsKeys) keyWake.mark(keyOfCode[code], trailRenderer.effectColor(streamId), now)
         ensureAnimating()
     }
 
@@ -1003,32 +1242,24 @@ class KeyboardView @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         val sidePad = maxOf(LayoutTransforms.sidePadPx(sidePadDp, density, w), cutoutPadPx)
-        val mode = LayoutTransforms.modeFor(layoutMode, src.name)
-        val arrangement = landscapeArrangement
-            ?.takeIf { it != LandscapeArrangement.STRETCH && mode == LayoutMode.FULL }
-        val twinned = LayoutTransforms.twinsPad(src.name, mode, arrangement)
-        val l = if (twinned) LayoutTransforms.twinPad(src) else src
+        val p = LayoutTransforms.project(
+            src, layoutMode, landscapeArrangement, w, h, sidePad, landscapeSplitGapPct, density, spacelessWidthPct,
+        )
+        val l = p.layout
         layout = l
-        val letter = LayoutTransforms.blockReference(l, twinned)
-        val minKeyPx = LayoutTransforms.LANDSCAPE_MIN_KEY_DP * density
-        val blockPx = when {
-            arrangement == null || letter == null -> 0f
-            arrangement == LandscapeArrangement.SPLIT -> LayoutTransforms.splitBlockPx(
-                w, sidePad, landscapeSplitGapPct / 100f, letter.w, minKeyPx,
-            )
-            else -> LayoutTransforms.landscapeBlockPx(w, h, sidePad, letter.w, letter.h, minKeyPx)
-        }
-        for (k in l.keys) {
-            val rect = if (arrangement != null && blockPx > 0f) {
-                LayoutTransforms.applyLandscape(k, w, h, sidePad, arrangement, blockPx, bridge = !twinned)
-            } else {
-                LayoutTransforms.apply(mode, k, w, h, sidePad)
-            }
+        spacelessEdges = p.spaceless
+        val e = p.edges
+        keyGapPx = KeyGlyphs.gapPx(density, p.unitPx)
+        trailRenderer.pxPerKw = p.unitPx
+        for (i in l.keys.indices) {
+            val rect = RectF(e[4 * i], e[4 * i + 1], e[4 * i + 2], e[4 * i + 3])
             keyRects.add(rect)
             keyInsets.add(insetRect(rect))
         }
         keyWake.resize(l.keys.size)
+        keySprings.resize(l.keys.size)
         apostropheKeyIdx = l.keys.indexOfFirst { it.id == LayoutMutations.APOSTROPHE_KEY_ID }
+        spaceKeyIdx = l.keys.indexOfFirst { it.type == KeyType.SPACE }
         narrowestKeySidePx = 0f
         for (i in l.keys.indices) {
             if (l.keys[i].chromeless) continue
@@ -1098,11 +1329,11 @@ class KeyboardView @JvmOverloads constructor(
             c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
         }
         for (i in l.keys.indices) {
-            drawKey(c, l.keys[i], keyInsets[i])
+            drawKey(c, l.keys[i], keyInsets[i], spacelessEdges.getOrElse(i) { Float.NaN })
         }
     }
 
-    private fun drawKey(c: Canvas, key: Key, inset: RectF) {
+    private fun drawKey(c: Canvas, key: Key, inset: RectF, zoneEdge: Float) {
         // Chromeless keys (apostrophe) paint no background, only the glyph, so they blend in
         // Nintype-style.
         if (!key.chromeless) {
@@ -1128,11 +1359,11 @@ class KeyboardView @JvmOverloads constructor(
         }
         // A key the settings turned into an action (paste, select all) shows that action's icon.
         val keyAction = EditorAction.of(key.output)
-        val iconSize = inset.height() * 0.45f * GlyphIcons.SIZE_OVER_TEXT
+        val iconSize = KeyGlyphs.iconPx(inset.height())
         if (label.isNotEmpty() &&
             !icons.draw(c, keyAction, inset.centerX(), inset.centerY(), iconSize, labelPaint.color)
         ) {
-            labelPaint.textSize = if (label.length > 1) inset.height() * 0.32f else inset.height() * 0.45f
+            labelPaint.textSize = KeyGlyphs.labelPx(label, inset.height())
             val baseline = inset.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
             c.drawText(label, inset.centerX(), baseline, labelPaint)
         }
@@ -1140,14 +1371,14 @@ class KeyboardView @JvmOverloads constructor(
             // 40% alpha: visible enough to advertise the long-press default
             // without competing with the main label.
             hintPaint.alpha = 102
-            hintPaint.textSize = inset.height() * 0.24f
+            hintPaint.textSize = KeyGlyphs.hintPx(inset.height())
             c.drawText(it, inset.right - 3f * density, inset.top + hintPaint.textSize + 2f * density, hintPaint)
         }
         // A line at the spaceless zone's edge, since the zone has no other visible boundary.
         // Ambient alpha, not the dot's: it is a standing affordance, not a state.
-        if (key.type == KeyType.SPACE && spaceController.spacelessZone) {
+        if (key.type == KeyType.SPACE && spaceController.spacelessZone && !zoneEdge.isNaN()) {
             hintPaint.alpha = 102
-            val edge = inset.left + inset.width() * SpacebarCursorController.SPACELESS_FRACTION
+            val edge = zoneEdge.coerceIn(inset.left, inset.right)
             c.drawLine(edge, inset.top + inset.height() * 0.30f, edge, inset.bottom - inset.height() * 0.30f, hintPaint)
         }
         if (key.type == KeyType.SPACE && autospaceDot) {
@@ -1160,7 +1391,7 @@ class KeyboardView @JvmOverloads constructor(
                 // Bottom-center so it coexists with the autospace dot (top) and
                 // never collides with the cursor-slide affordance.
                 hintPaint.alpha = 102
-                hintPaint.textSize = inset.height() * 0.24f
+                hintPaint.textSize = KeyGlyphs.hintPx(inset.height())
                 hintPaint.textAlign = Paint.Align.CENTER
                 c.drawText(it, inset.centerX(), inset.bottom - 4f * density, hintPaint)
                 hintPaint.textAlign = Paint.Align.RIGHT
@@ -1173,7 +1404,7 @@ class KeyboardView @JvmOverloads constructor(
      * a notice can be a language name or a layout mode, which nothing bounds at three characters.
      */
     private fun drawSpacebarNotice(c: Canvas, text: String, inset: RectF) {
-        labelPaint.textSize = inset.height() * 0.32f
+        labelPaint.textSize = inset.height() * KeyGlyphs.WORD_OVER_KEY
         val maxW = inset.width() * 0.9f
         val w = labelPaint.measureText(text)
         if (w > maxW) labelPaint.textSize *= maxW / w
@@ -1192,11 +1423,129 @@ class KeyboardView @JvmOverloads constructor(
             val inset = keyInsets[i]
             wakeRect.set(inset.left + d, inset.top + d, inset.right - d, inset.bottom - d)
             wakePaint.strokeWidth = w
-            wakePaint.color = Hsv.toColor(keyWake.hueOf(i), trailRenderer.saturation, trailRenderer.value)
+            wakePaint.color = keyWake.colorOf(i)
             wakePaint.alpha = (255 * b).toInt()
             val r = (cornerPx - d).coerceAtLeast(0f)
             canvas.drawRoundRect(wakeRect, r, r, wakePaint)
         }
+    }
+
+    /**
+     * Each tap circle in its thumb's hue: a wide faint stroke under a narrow one reads as a glow
+     * without a blur, which a hardware canvas ignores. A filled ring lays its inner circle first.
+     */
+    private fun drawRings(canvas: Canvas, now: Long) {
+        if (!tapRings.anyAlive(now)) return
+        for (i in 0 until tapRings.capacity) {
+            val p = tapRings.progress(i, now)
+            if (p < 0f) continue
+            val a = TapRings.alpha(p)
+            val r = tapRings.diameter(i, p) / 2f
+            val line = ringWidthPx * TapRings.lineShare(p)
+            val color = tapRings.color(i)
+            if (tapRings.fills(i)) {
+                ringFillPaint.color = color
+                ringFillPaint.alpha = (255 * TapRings.fillAlpha(p) * RING_FILL_ALPHA).toInt()
+                canvas.drawCircle(tapRings.x(i), tapRings.y(i), r * TapRings.INNER_SHARE, ringFillPaint)
+            }
+            ringPaint.color = color
+            ringPaint.strokeWidth = line * RING_GLOW_WIDTHS
+            ringPaint.alpha = (255 * a * RING_GLOW_ALPHA).toInt()
+            canvas.drawCircle(tapRings.x(i), tapRings.y(i), r, ringPaint)
+            ringPaint.strokeWidth = line
+            ringPaint.alpha = (255 * a).toInt()
+            canvas.drawCircle(tapRings.x(i), tapRings.y(i), r, ringPaint)
+        }
+    }
+
+    /** A swipe's lift blows its trail away, with the trail drawn and wind on. */
+    private fun windAtLift(token: InputToken?, t: Long) {
+        if (token !is SwipeToken || !swipeLook.drawsTrail || !motionRuns(motion.wind)) return
+        if (trailRenderer.gust(token.streamId, t)) ensureAnimating()
+    }
+
+    /** [pid]'s pill fades from now; nothing when it has none. */
+    private fun liftPill(pid: Int) {
+        if (!touchPills.up(pid, SystemClock.uptimeMillis())) return
+        invalidate()
+        ensureAnimating()
+    }
+
+    /** The pill follows [pid]; a letter key under it swaps in, any other key leaves the last letter. */
+    private fun pillMove(pid: Int, x: Float, y: Float, t: Long) {
+        if (!motionRuns(motion.pill)) return
+        val l = layout ?: return
+        val idx = keyIndexAt(x, y)
+        val letter = if (idx in l.keys.indices && l.keys[idx].isLetter) idx else TouchPills.NONE
+        if (touchPills.move(pid, letter, x, y, t)) {
+            invalidate()
+            if (touchPills.anyMoving(SystemClock.uptimeMillis())) ensureAnimating()
+        }
+    }
+
+    /**
+     * Each thumb's pill: the letter under it on the popup's background, magnified, over the key or
+     * beside it on the top row. A swap draws the old letter fading under the new.
+     */
+    private fun drawPills(canvas: Canvas, l: KeyboardLayout?, now: Long) {
+        if (l == null || !motionRuns(motion.pill)) return
+        val bgAlpha = popupBgPaint.alpha
+        val textAlpha = labelPaint.alpha
+        for (i in 0 until TouchPills.SLOTS) {
+            if (!touchPills.shown(i, now)) continue
+            val idx = touchPills.key(i)
+            if (idx !in l.keys.indices || idx !in keyRects.indices) continue
+            val key = keyRects[idx]
+            TouchPills.place(pillBox, touchPills.x(i), key.top, key.width(), key.height(), width.toFloat(), keyGapPx)
+            pillRect.set(pillBox[0], pillBox[1], pillBox[2], pillBox[3])
+            val shrink = (1f - touchPills.scale(i, now)) / 2f
+            pillRect.inset(pillRect.width() * shrink, pillRect.height() * shrink)
+            val a = touchPills.alpha(i, now)
+            // A darker edge a dp below: the pill reads as lifted off the keys, with no blur.
+            pillRect.offset(0f, pillEdgePx)
+            pillEdgePaint.alpha = (PILL_EDGE_ALPHA * a).toInt()
+            canvas.drawRoundRect(pillRect, cornerPx, cornerPx, pillEdgePaint)
+            pillRect.offset(0f, -pillEdgePx)
+            popupBgPaint.alpha = (bgAlpha * a).toInt()
+            canvas.drawRoundRect(pillRect, cornerPx, cornerPx, popupBgPaint)
+            val swap = touchPills.swap(i, now)
+            val prior = touchPills.priorKey(i)
+            if (swap < 1f && prior in l.keys.indices) drawPillLetter(canvas, l.keys[prior], a * (1f - swap), textAlpha)
+            drawPillLetter(canvas, l.keys[idx], a * swap, textAlpha)
+        }
+        popupBgPaint.alpha = bgAlpha
+        labelPaint.alpha = textAlpha
+    }
+
+    private fun drawPillLetter(canvas: Canvas, key: Key, share: Float, fullAlpha: Int) {
+        if (share <= 0f) return
+        val label = if (key.isLetter && uppercase) key.label.uppercase() else key.label
+        labelPaint.alpha = (fullAlpha * share).toInt()
+        labelPaint.textSize = KeyGlyphs.labelPx(label, pillRect.height())
+        val baseline = pillRect.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
+        canvas.drawText(label, pillRect.centerX(), baseline, labelPaint)
+    }
+
+    /**
+     * A tap circle for an engine lift, after the engine took it: where the thumb lifted, or with
+     * [Motion.ringsOnKey] a tap from its key's centre, so a second tap on the key lands inside the
+     * first; a swipe where it lifted. The second tap fills by key either way.
+     */
+    private fun ringAtLift(token: InputToken?, pid: Int, x: Float, y: Float, t: Long) {
+        if (token == null || !motionRuns(motion.rings)) return
+        val keyIdx = downKeyByPointer[pid]
+        val keyWidth = keyRects.getOrNull(keyIdx)?.width() ?: return
+        val color = trailRenderer.effectColor(token.streamId)
+        when (token) {
+            is TapToken -> if (motion.ringsOnKey) {
+                val inset = keyInsets.getOrNull(keyIdx) ?: return
+                tapRings.spawn(keyIdx, inset.centerX(), inset.centerY(), keyWidth, color, t)
+            } else {
+                tapRings.spawn(keyIdx, x, y, keyWidth, color, t)
+            }
+            is SwipeToken -> tapRings.spawn(TapRings.NO_KEY, x, y, keyWidth, color, t)
+        }
+        ensureAnimating()
     }
 
     private fun updateBorderWidth() {
@@ -1218,36 +1567,68 @@ class KeyboardView @JvmOverloads constructor(
         rect.right - keyGapPx, rect.bottom - keyGapPx,
     )
 
+    /**
+     * Key [idx] drawn pressed at [scale] of its size round its centre, its fill at [share] of the
+     * pressed alpha: a released spring key fades back into the static layer as it sinks.
+     */
+    private fun drawPressed(canvas: Canvas, l: KeyboardLayout, idx: Int, scale: Float, share: Float) {
+        if (idx !in l.keys.indices || idx !in keyInsets.indices) return
+        val key = l.keys[idx]
+        if (key.chromeless) return
+        // Insets are immutable between rebuilds; reusing them avoids a
+        // RectF allocation on every animation frame while a key is held.
+        val inset = keyInsets[idx]
+        val saved = if (scale != 1f) canvas.save() else -1
+        if (saved != -1) canvas.scale(scale, scale, inset.centerX(), inset.centerY())
+        val fillAlpha = pressedPaint.alpha
+        val textAlpha = labelPaint.alpha
+        if (share < 1f) {
+            pressedPaint.alpha = (fillAlpha * share).toInt()
+            labelPaint.alpha = (textAlpha * share).toInt()
+        }
+        canvas.drawRoundRect(inset, cornerPx, cornerPx, pressedPaint)
+        if (share >= 1f) drawBorder(canvas, inset)
+        val label = if (key.isLetter && uppercase) key.label.uppercase() else key.label
+        if (label.isNotEmpty() && key.type == KeyType.CHAR) {
+            labelPaint.textSize = KeyGlyphs.labelPx(label, inset.height())
+            val baseline = inset.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
+            canvas.drawText(label, inset.centerX(), baseline, labelPaint)
+        }
+        pressedPaint.alpha = fillAlpha
+        labelPaint.alpha = textAlpha
+        if (saved != -1) canvas.restoreToCount(saved)
+    }
+
     override fun onDraw(canvas: Canvas) {
+        val drawFrom = if (animating && DecodeTrace.enabled) System.nanoTime() else 0L
+        drawLayers(canvas)
+        if (drawFrom != 0L) frameBurst.drew(System.nanoTime() - drawFrom)
+    }
+
+    private fun drawLayers(canvas: Canvas) {
         staticLayer?.let { canvas.drawBitmap(it, 0f, 0f, null) }
         drawChordLabels(canvas)
         val l = layout
+        val springs = motionRuns(motion.spring)
+        val now = SystemClock.uptimeMillis()
         if (pressedKeys.isNotEmpty() && l != null) {
-            for (idx in pressedKeys) {
-                if (idx !in l.keys.indices) continue
-                val key = l.keys[idx]
-                if (key.chromeless) continue
-                // Insets are immutable between rebuilds; reusing them avoids a
-                // RectF allocation on every animation frame while a key is held.
-                val inset = keyInsets[idx]
-                canvas.drawRoundRect(inset, cornerPx, cornerPx, pressedPaint)
-                drawBorder(canvas, inset)
-                val label = if (key.isLetter && uppercase) key.label.uppercase() else key.label
-                if (label.isNotEmpty() && key.type == KeyType.CHAR) {
-                    labelPaint.textSize =
-                        if (label.length > 1) inset.height() * 0.32f else inset.height() * 0.45f
-                    val baseline = inset.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
-                    canvas.drawText(label, inset.centerX(), baseline, labelPaint)
-                }
+            for (idx in pressedKeys) drawPressed(canvas, l, idx, if (springs) keySprings.scale(idx, now) else 1f, 1f)
+        }
+        if (springs && l != null && keySprings.anyMoving(now)) {
+            for (idx in 0 until minOf(keySprings.size, l.keys.size)) {
+                if (idx in pressedKeys || !keySprings.settling(idx, now)) continue
+                drawPressed(canvas, l, idx, keySprings.scale(idx, now), keySprings.held(idx, now))
             }
         }
         if (!zenMode) {
-            val now = SystemClock.uptimeMillis()
             drawWake(canvas, now)
             if (swipeLook.drawsTrail) {
                 trailRenderer.draw(canvas, now)
                 burstRenderer.draw(canvas, now)
             }
+            drawRings(canvas, now)
+            drawPills(canvas, l, now)
+            drawMeter(canvas, l, now)
         }
         drawSpeed(canvas)
         drawGhost(canvas)
@@ -1489,10 +1870,11 @@ class KeyboardView @JvmOverloads constructor(
                     val code = key?.letterCode?.takeIf { it in letterCenterX.indices }
                     if (code != null) {
                         if (swipeLook.drawsTrail) burstRenderer.spawn(letterCenterX[code], letterCenterY[code], t)
-                        if (swipeLook.drawsKeys) keyWake.mark(keyOfCode[code], trailRenderer.hueOf(stream), t)
+                        if (swipeLook.drawsKeys) keyWake.mark(keyOfCode[code], trailRenderer.effectColor(stream), t)
                         ensureAnimating()
                     }
                 }
+                if (key?.isLetter == true && motionRuns(motion.pill) && touchPills.down(pid, keyIdx, x, y, t)) invalidate()
                 ROUTE_ENGINE
             }
             chord != null -> ROUTE_CHORD
@@ -1501,8 +1883,7 @@ class KeyboardView @JvmOverloads constructor(
                 spaceHoldDownTime = t
                 spaceHoldMoved = false
                 spaceChordFired = false
-                val r = keyRects.getOrNull(keyIdx)
-                spaceController.onDown(x, r?.left ?: 0f, r?.width() ?: 0f, y)
+                spaceController.onDown(x, spacelessEdges.getOrElse(keyIdx) { Float.NaN }, y)
                 if (chordLabelsEnabled) {
                     holdHandler.postDelayed(spaceLabelRunnable, maxOf(spaceChordArmMs, SPACE_LABEL_MIN_DELAY_MS))
                 }
@@ -1510,6 +1891,7 @@ class KeyboardView @JvmOverloads constructor(
             }
             key?.type == KeyType.BACKSPACE && backspacePointer == -1 -> {
                 backspacePointer = pid
+                backspaceSelects = false
                 backspaceController.onDown(x, backspaceHoldArmMs)
                 ROUTE_BACKSPACE
             }
@@ -1522,7 +1904,7 @@ class KeyboardView @JvmOverloads constructor(
             }
             else -> ROUTE_SPECIAL
         }
-        if (shiftSwapsSlides && key?.type == KeyType.SHIFT && routeByPointer[pid] == ROUTE_SPECIAL && shiftPointer == -1) {
+        if (shiftSlide != ShiftSlide.OFF && key?.type == KeyType.SHIFT && routeByPointer[pid] == ROUTE_SPECIAL && shiftPointer == -1) {
             shiftPointer = pid
             applySlideFlip()
         }
@@ -1533,9 +1915,23 @@ class KeyboardView @JvmOverloads constructor(
             scheduleHold(pid, keyIdx)
         }
         if (keyIdx != -1) {
-            pressedKeys.add(keyIdx)
+            pressKey(keyIdx)
             invalidate()
         }
+    }
+
+    /** [idx] is down: drawn pressed, and with the spring on it pops. */
+    private fun pressKey(idx: Int) {
+        if (!pressedKeys.add(idx) || !motionRuns(motion.spring)) return
+        keySprings.press(idx, SystemClock.uptimeMillis())
+        ensureAnimating()
+    }
+
+    /** [idx] is up: a springing key sinks back from where it was. */
+    private fun releaseKey(idx: Int) {
+        if (!pressedKeys.remove(idx)) return
+        keySprings.release(idx, SystemClock.uptimeMillis())
+        if (keySprings.settling(idx, SystemClock.uptimeMillis())) ensureAnimating()
     }
 
     /** Marks [pid] and every other stream as having shared the keys, when another is down. */
@@ -1563,8 +1959,8 @@ class KeyboardView @JvmOverloads constructor(
         if (!TouchRules.handsOverToSwipe(LayoutMutations.isNumberRowKey(from), dx * dx + dy * dy, holdSlopPx * holdSlopPx, onLetter)) return
         if (engine?.onPointerDown(pid, x, y, t) != true) return
         if (pid == pendingHoldPid) cancelHold()
-        pressedKeys.remove(downKeyByPointer[pid])
-        pressedKeys.add(idx)
+        releaseKey(downKeyByPointer[pid])
+        pressKey(idx)
         invalidate()
         DecodeTrace.log { "  touch handover from=${from.output} to=${l.keys[idx].output}" }
         routeByPointer[pid] = ROUTE_ENGINE
@@ -1805,6 +2201,8 @@ class KeyboardView @JvmOverloads constructor(
                 routeByPointer[pid] = ROUTE_ALT_POPUP
                 holdMenuFromLetter = route == ROUTE_ENGINE
                 popupPointer = pid
+                // The menu shows the letter and its choices where the pill sits: the pill fades now.
+                liftPill(pid)
                 val base = if (uppercase && key.isLetter) key.label.uppercase() else key.label
                 val alts = if (uppercase && key.isLetter) {
                     key.alternates.map(ActionRow::shifted)
@@ -2077,6 +2475,7 @@ class KeyboardView @JvmOverloads constructor(
                 ROUTE_ENGINE -> if (e != null) {
                     e.onPointerMove(pid, x, y, ev.eventTime)
                     addTrailPoint(e, pid, x, y, ev.eventTime)
+                    pillMove(pid, x, y, ev.eventTime)
                 }
                 // After a spacebar chord the touch is spent: it neither slides nor arms again.
                 ROUTE_SPACE -> if (!spaceChordFired && spaceSlideAllowed(spaceLabelsDue, spaceWiggle)) {
@@ -2192,7 +2591,7 @@ class KeyboardView @JvmOverloads constructor(
                     // Handed over from a digit and lifted without drawing a swipe: a digit tap
                     // that drifted onto a letter, so the digit it began on is what it types.
                     engine?.cancelPointer(pid)
-                    pressedKeys.remove(downKeyByPointer[pid])
+                    releaseKey(downKeyByPointer[pid])
                     downKeyByPointer[pid] = handoverFrom[pid]
                     DecodeTrace.log { "  touch handover undone, a digit tap" }
                     dispatchTap(pid, t)
@@ -2214,7 +2613,13 @@ class KeyboardView @JvmOverloads constructor(
                     DecodeTrace.log { "  touch ignored reason=resting held=${t - downTimeByPointer[pid]}ms key=${key?.output}" }
                     listener?.onRestingFingerDropped()
                 } else {
-                    trailAtLift(engine?.onPointerUp(pid, x, y, t), pid, x, y, t)
+                    val token = engine?.onPointerUp(pid, x, y, t)
+                    trailAtLift(token, pid, x, y, t)
+                    ringAtLift(token, pid, x, y, t)
+                    windAtLift(token, t)
+                    lastLiftX = x
+                    lastLiftY = y
+                    token?.let { lastLiftStream = it.streamId }
                 }
                 trailLeadIn.drop(pid)
             }
@@ -2294,9 +2699,11 @@ class KeyboardView @JvmOverloads constructor(
                 if (chordLift(pid, dx, dy) == ChordLift.FIRE) fireChord(pid, t) else dispatchTap(pid, t)
             }
         }
+        // Every route: a hold's menu moved the pointer off the engine, and its lift still ends the pill.
+        liftPill(pid)
         val keyIdx = downKeyByPointer[pid]
         if (keyIdx != -1) {
-            pressedKeys.remove(keyIdx)
+            releaseKey(keyIdx)
             invalidate()
         }
         if (pid == modeHoldPointer) {
@@ -2430,15 +2837,22 @@ class KeyboardView @JvmOverloads constructor(
         for (pid in 0 until MAX_POINTERS) trailLeadIn.drop(pid)
         burstRenderer.clear()
         keyWake.clear()
+        tapRings.clear()
+        keySprings.clear()
+        touchPills.clear()
+        wordFlight.clear()
         invalidate()
     }
 
-    /** Both slides step the other way while the shift slot is held. */
+    /** Both slides step the other way while the shift slot is held, when that is the choice. */
     private fun applySlideFlip() {
-        val flipped = shiftSwapsSlides && shiftPointer != -1
+        val flipped = shiftSlide == ShiftSlide.STEP && shiftPointer != -1
         spaceController.flipped = flipped
         backspaceController.flipped = flipped
     }
+
+    /** The shift slot is held and the choice is to select. */
+    private fun shiftSelects(): Boolean = shiftSlide == ShiftSlide.SELECT && shiftPointer != -1
 
     /**
      * A slide stepped while shift was held: the shift was a modifier, not a case key. Its case
@@ -2467,6 +2881,24 @@ class KeyboardView @JvmOverloads constructor(
 
         // Samples held before a touch is a swipe; one per dp moved, so far more than that slop needs.
         const val TRAIL_LEAD_IN_POINTS = 64
+
+        // A tap circle's line, and its glow three lines wide at 30%: faint enough to read as light.
+        const val RING_WIDTH_DP = 2f
+
+        /** The pill's edge: how far below it, and how dark at full alpha (of 255). Set by eye. */
+        const val PILL_EDGE_DP = 1f
+        const val PILL_EDGE_ALPHA = 64
+
+        // The rhythm meter: a thin band inside the spacebar's top edge, 80% of its width at full.
+        const val METER_HEIGHT_DP = 3f
+        const val METER_GAP_DP = 3f
+        const val METER_WIDTH_SHARE = 0.8f
+        const val METER_ALPHA = 200
+        const val RING_GLOW_WIDTHS = 3f
+        const val RING_GLOW_ALPHA = 0.3f
+
+        // The inner circle at half the ring's alpha, so the ring stays the edge.
+        const val RING_FILL_ALPHA = 0.5f
         const val ROUTE_NONE = 0
         const val ROUTE_ENGINE = 1
         const val ROUTE_SPECIAL = 2

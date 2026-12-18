@@ -42,7 +42,7 @@ internal object ChangedSettings {
     /** The default of [key]: the XML's when it has one, else the code's, else null (unknown). */
     fun defaultOf(key: String, defaults: Map<String, Any?>): Any? = when {
         defaults.containsKey(key) -> defaults[key]
-        Prefs.dayKey(key) == Prefs.THEME_COLOR_HEX || Prefs.dayKey(key) == Prefs.TRAIL_COLOR_HEX -> Prefs.colorHexDefault(key)
+        Prefs.dayKey(key) in Prefs.COLOR_HEX_KEYS -> Prefs.colorHexDefault(key)
         else -> null
     }
 
@@ -71,4 +71,27 @@ internal object ChangedSettings {
 
     /** Whether a reset may touch [key]. */
     fun resettable(key: String): Boolean = key !in KEYBOARD_MANAGED
+
+    /** Whether [key] holds the value the [feel] picked last gave it: the row says the feel set it. */
+    fun setByFeel(key: String, stored: Map<String, *>, feel: FeelPreset?): Boolean =
+        feel != null && feel.values.containsKey(key) && stored[key] == feel.values[key]
+
+    /**
+     * What resetting [keys] writes, each to its value or null (removed). A row the [feel] picked last
+     * covers goes back to the feel's value. The Feel row itself goes back to Standard: every key a
+     * feel writes to its default and the pick forgotten, so Reset all returns the keyboard as it ships.
+     */
+    fun resetWrites(keys: List<String>, defaults: Map<String, Any?>, feel: FeelPreset?): Map<String, Any?> {
+        val stock = Prefs.FEEL in keys
+        val out = LinkedHashMap<String, Any?>()
+        for (key in keys) {
+            out[key] = when {
+                key == Prefs.FEEL -> null
+                !stock && feel != null && feel.values.containsKey(key) -> feel.values[key]
+                else -> defaultOf(key, defaults)
+            }
+        }
+        if (stock) out.putAll(FeelPreset.STANDARD.values)
+        return out
+    }
 }

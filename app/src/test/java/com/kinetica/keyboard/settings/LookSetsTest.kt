@@ -140,10 +140,10 @@ class LookSetsTest {
 
     @Test
     fun theImageTravelsInItsOwnRecordNotAsAStamp() {
-        for (key in listOf(Prefs.BACKDROP, Prefs.BACKDROP_CROP, Prefs.BACKDROP_CROP_LANDSCAPE)) {
+        for (key in listOf(Prefs.BACKDROP) + Prefs.BACKDROP_CROPS) {
             assertFalse(key, Backup.carried(Prefs.nightTwin(key)))
         }
-        for (key in Prefs.NIGHT_TWINS - setOf(Prefs.BACKDROP, Prefs.BACKDROP_CROP, Prefs.BACKDROP_CROP_LANDSCAPE)) {
+        for (key in Prefs.NIGHT_TWINS - (Prefs.BACKDROP_CROPS + Prefs.BACKDROP).toSet()) {
             assertTrue(key, Backup.carried(Prefs.nightTwin(key)))
         }
         assertTrue(Backup.carried(Prefs.LOOK_SETS))

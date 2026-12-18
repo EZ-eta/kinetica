@@ -129,4 +129,17 @@ object BarMetrics {
 
     /** [dp] clamped to the settable range. */
     fun retypeDp(dp: Int): Int = dp.coerceIn(RETYPE_MIN_DP, RETYPE_MAX_DP)
+
+    /** One emoji cell after the words: an emoji is about a letter wide, with a thumb's margin. */
+    const val EMOJI_CELL_DP = 40f
+
+    /** Width [cells] emoji take after the words, at most a quarter of a [barPx] bar, as the retype button. */
+    fun emojiStripPx(cells: Int, cellPx: Float, barPx: Float): Float =
+        if (cells <= 0) 0f else (cells * cellPx).coerceAtMost(barPx / 4f)
+
+    /** The cell of [cells] under [x] in a strip from [left], [stripPx] wide; -1 outside it. */
+    fun emojiCellAt(x: Float, left: Float, stripPx: Float, cells: Int): Int {
+        if (cells <= 0 || stripPx <= 0f || x < left || x >= left + stripPx) return -1
+        return ((x - left) / (stripPx / cells)).toInt().coerceIn(0, cells - 1)
+    }
 }

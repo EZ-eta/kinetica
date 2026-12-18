@@ -76,13 +76,16 @@ This notice serves as the attribution required when such a list is merged
 on-device. No AOSP data ships with the application.
 
 --------------------------------------------------------------------------
-4. Emoji data (emoji/emoji.tsv, emoji/kw_<lang>.tsv)
+4. Emoji and symbol data (emoji/emoji.tsv, emoji/kw_<lang>.tsv, emoji/symbols.tsv)
 
 The emoji set, its order and its English names are derived from Unicode
 emoji-test.txt 16.0: https://www.unicode.org/Public/emoji/16.0/
 The search words in every language are derived from Unicode CLDR 46
 annotations: https://cldr.unicode.org/
 A few English search words were written for this project.
+The text symbols and their names are derived from Unicode UnicodeData.txt
+16.0.0: https://www.unicode.org/Public/16.0.0/ucd/
+The kaomoji (emoji/kaomoji.tsv) were written for this project.
 
 UNICODE LICENSE V3
 

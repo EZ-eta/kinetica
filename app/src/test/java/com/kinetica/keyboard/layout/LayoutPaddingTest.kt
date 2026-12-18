@@ -45,8 +45,7 @@ class LayoutPaddingTest {
     private val viewW = 1080f
     private val viewH = 600f
 
-    // FULL-mode projection computed arithmetically: RectF is stubbed in the JVM
-    // test runtime, so the fixture must not touch LayoutTransforms.apply.
+    // FULL-mode projection computed arithmetically, through the padding functions alone.
     private data class L(val code: Int, val x: Float, val y: Float, val w: Float, val h: Float)
 
     private fun qwerty(): List<L> {

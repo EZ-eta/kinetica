@@ -25,6 +25,7 @@
 package com.kinetica.keyboard.settings
 
 import com.kinetica.keyboard.ime.DictationHandoff
+import com.kinetica.keyboard.layout.Posture
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -166,7 +167,7 @@ class PreferenceTreeTest {
         val xml = prefsXml()
         val dayRows = PrefsXml.keysIn(PrefsXml.category(xml, LookGroups.DAY_ROWS))
         val nightRows = PrefsXml.keysIn(PrefsXml.category(xml, LookGroups.NIGHT_ROWS))
-        val expected = (Prefs.NIGHT_TWINS - setOf(Prefs.BACKDROP, Prefs.BACKDROP_CROP, Prefs.BACKDROP_CROP_LANDSCAPE)) +
+        val expected = (Prefs.NIGHT_TWINS - (Prefs.BACKDROP_CROPS + Prefs.BACKDROP).toSet()) +
             listOf("pref_theme_preview", "pref_backdrop_image")
         assertEquals(expected.toSet(), dayRows.toSet())
         assertEquals("the same rows in the same order", dayRows.map(Prefs::nightTwin), nightRows)
@@ -190,7 +191,7 @@ class PreferenceTreeTest {
             look.filter { it in PrefsXml.categories(xml) || it in LookGroups.GROUPS.keys },
         )
         assertEquals(
-            listOf(Prefs.LOOK_SETS, Prefs.KEEP_TRAIL, Prefs.ZEN_MODE),
+            listOf(Prefs.LOOK_SETS, Prefs.KEEP_TRAIL, Prefs.ZEN_MODE, "pref_group_motion") + Prefs.MOTION_ROWS + "pref_motion_note",
             PrefsXml.keysIn(PrefsXml.category(xml, "pref_look_both")),
         )
     }
@@ -219,12 +220,15 @@ class PreferenceTreeTest {
         // The fragment makes a size slider update continuously only when its screen holds a
         // size preview, so a slider moved away from one stops showing its effect live.
         val where = screenOf(prefsXml())
-        val previews = listOf("pref_size_preview", "pref_size_preview_landscape", "pref_bar_preview").map { where[it] }.toSet()
+        val previews = (Posture.values().map(SizeGroups::previewKey) + "pref_bar_preview").map { where[it] }.toSet()
+        val sliders = Posture.values().flatMap { posture ->
+            (Prefs.POSTURE_KEYS - Prefs.LAYOUT_MODE + Prefs.LANDSCAPE_SPLIT_GAP_PCT).map { Prefs.postureKey(it, posture) }
+        }.distinct()
         for (k in listOf(
             "pref_keyboard_height_pct", "pref_keyboard_height_pct_landscape", "pref_suggestion_bar_dp",
             "pref_side_pad_dp", "pref_bottom_pad_dp", "pref_drag_handle_dp", "pref_landscape_split_gap_pct",
             "pref_home_row_spread",
-        ) + Prefs.LANDSCAPE_TWINS.map(Prefs::landscapeTwin)) {
+        ) + Prefs.LANDSCAPE_TWINS.map(Prefs::landscapeTwin) + sliders) {
             assertTrue("$k is on ${where[k]}, which has no size preview", where.containsKey(k) && where[k] in previews)
         }
     }
@@ -276,11 +280,19 @@ class PreferenceTreeTest {
 
     @Test
     fun theTopLevelStaysShortEnoughToScan() {
-        // A flat list of 52 rows could not be navigated; 14 in two groups, each with an icon, scan.
+        // A flat list of 52 rows could not be navigated; 15 in two groups, each with an icon, scan.
         val xml = prefsXml()
         val headers = PrefsXml.categories(xml)
         val top = screenOf(xml).filterValues { it == null }.filterKeys { it !in headers }
-        assertTrue("top level is ${top.size} rows: ${top.keys}", top.size <= 14)
+        assertTrue("top level is ${top.size} rows: ${top.keys}", top.size <= 15)
+    }
+
+    @Test
+    fun theFeelLeadsTheEverydayRows() {
+        val xml = prefsXml()
+        val everyday = xml.substringAfter("android:key=\"pref_home_everyday\"")
+        assertTrue(Regex("""android:key="([^"]+)"""").find(everyday)?.groupValues?.get(1) == Prefs.FEEL)
+        assertTrue(PrefsXml.openTag(xml, Prefs.FEEL).contains("android:persistent=\"false\""))
     }
 
     @Test

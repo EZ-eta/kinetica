@@ -28,14 +28,14 @@ package com.kinetica.keyboard.ui
  * The keys a swipe has crossed, lit and fading behind the thumb: the swipe drawn on the board
  * itself instead of as a line over it.
  *
- * Per key, when it was last crossed and in which hue; a key crossed again starts over. Arrays
+ * Per key, when it was last crossed and in which colour; a key crossed again starts over. Arrays
  * are sized once per layout, so marking and drawing allocate nothing. No Android imports, so
  * the fade is testable without a device.
  */
 class KeyWake {
 
     private var markedAt = LongArray(0)
-    private var hues = FloatArray(0)
+    private var colors = IntArray(0)
     private var lastMark = NEVER
 
     val size: Int
@@ -45,7 +45,7 @@ class KeyWake {
     fun resize(keys: Int) {
         if (keys != markedAt.size) {
             markedAt = LongArray(keys)
-            hues = FloatArray(keys)
+            colors = IntArray(keys)
         }
         clear()
     }
@@ -55,11 +55,11 @@ class KeyWake {
         lastMark = NEVER
     }
 
-    /** [key] was crossed at [now] by a thumb drawing in [hue]. */
-    fun mark(key: Int, hue: Float, now: Long) {
+    /** [key] was crossed at [now] by a thumb drawing in [color] ([EffectColor]). */
+    fun mark(key: Int, color: Int, now: Long) {
         if (key !in markedAt.indices) return
         markedAt[key] = now
-        hues[key] = hue
+        colors[key] = color
         lastMark = now
     }
 
@@ -71,7 +71,7 @@ class KeyWake {
         return 1f - age / FADE_MS.toFloat()
     }
 
-    fun hueOf(key: Int): Float = if (key in hues.indices) hues[key] else 0f
+    fun colorOf(key: Int): Int = if (key in colors.indices) colors[key] else 0
 
     /** True while any key is still lit. */
     fun anyLit(now: Long): Boolean = lastMark != NEVER && now - lastMark < FADE_MS

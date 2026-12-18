@@ -96,6 +96,13 @@ object ExpansionRows {
      */
     fun savedTrigger(raw: String): String = raw.trim()
 
+    /**
+     * The trigger a new expansion starts from: [text] when it would save as one, so a filter that
+     * found nothing, or a missed expand, becomes the trigger; else null, a blank field.
+     */
+    fun addPrefill(text: String, maxLen: Int): String? =
+        savedTrigger(text).takeIf { triggerProblem(it, maxLen) == null }
+
     /** The editor's remove-spaces button: every whitespace character removed, nothing saved. */
     fun cleanTrigger(raw: String): String = raw.filterNot { it.isWhitespace() }
 

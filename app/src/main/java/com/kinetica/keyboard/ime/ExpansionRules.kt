@@ -26,6 +26,7 @@ package com.kinetica.keyboard.ime
 
 import com.kinetica.keyboard.keys.EditorAction
 import com.kinetica.keyboard.keys.KeyCombo
+import com.kinetica.keyboard.settings.ExpansionRows
 
 /**
  * The expandify trigger sitting at the cursor, and how many characters it occupies there.
@@ -70,6 +71,13 @@ const val MAX_TRIGGER_CHARS = 32
  */
 internal fun expansionForField(target: String, multiline: Boolean): String =
     if (multiline) target else target.replace('\n', ' ').replace('\r', ' ')
+
+/**
+ * The trigger a missed expand offers to add: one that would save, with the switch on, never in a
+ * private field, where the bar would show what was typed.
+ */
+internal fun quickAddTrigger(trigger: String, enabled: Boolean, privateField: Boolean): String? =
+    if (!enabled || privateField) null else ExpansionRows.addPrefill(trigger, MAX_TRIGGER_CHARS)
 
 /** What firing an expansion does: write text, run an action, or refuse. */
 internal sealed interface ExpansionEffect {

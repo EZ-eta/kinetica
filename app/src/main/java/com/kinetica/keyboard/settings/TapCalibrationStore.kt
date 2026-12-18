@@ -26,26 +26,52 @@ package com.kinetica.keyboard.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.kinetica.keyboard.layout.Posture
 
 /**
- * Each orientation's tap calibration, kept on this device only: its own preference file, left out of
+ * Each posture's tap calibration, kept on this device only: its own preference file, left out of
  * Android's backup and device transfer by both rule files and never read by the export. Its own
- * file also keeps the live check's writes off the keyboard's settings listener.
+ * file also keeps the live check's writes off the keyboard's settings listener. A fit is made on one
+ * screen's keys: a foldable's two screens keep one each way up.
  */
 class TapCalibrationStore(context: Context) {
 
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun load(landscape: Boolean): CalibrationRecord? = CalibrationRecord.decode(prefs.getString(key(landscape), null))
+    /** [posture]'s record; [landscape] is the old landscape rule's answer here, for an upgrade's copy. */
+    fun load(posture: Posture, landscape: Boolean): CalibrationRecord? = read(prefs, posture, landscape)
 
-    fun save(landscape: Boolean, record: CalibrationRecord) {
-        prefs.edit().putString(key(landscape), record.encode()).apply()
+    /** [posture]'s record as stored, nothing copied: the settings row's read. */
+    fun peek(posture: Posture): CalibrationRecord? = CalibrationRecord.decode(prefs.getString(key(posture), null))
+
+    fun save(posture: Posture, record: CalibrationRecord) {
+        prefs.edit().putString(key(posture), record.encode()).apply()
     }
 
     companion object {
         /** The preference file's name; the rule files exclude `$FILE.xml`. */
         const val FILE = "tap_calibration"
 
-        fun key(landscape: Boolean): String = if (landscape) "landscape" else "portrait"
+        /** The outer screen's keys are the ones every record had before postures. */
+        fun key(posture: Posture): String = when (posture) {
+            Posture.OUTER_UPRIGHT -> "portrait"
+            Posture.OUTER_SIDEWAYS -> "landscape"
+            Posture.INNER_UPRIGHT -> "inner_portrait"
+            Posture.INNER_SIDEWAYS -> "inner_landscape"
+        }
+
+        /**
+         * [posture]'s record. A large screen with none of its own takes, once, the record kept for it
+         * before postures: by the landscape rule ([landscape]), under the outer screen's key. A
+         * tablet's fit was made there; a foldable's outer fit is refused on the inner keys by the
+         * board match, as before.
+         */
+        fun read(prefs: SharedPreferences, posture: Posture, landscape: Boolean): CalibrationRecord? {
+            prefs.getString(key(posture), null)?.let { return CalibrationRecord.decode(it) }
+            if (!posture.inner) return null
+            val legacy = prefs.getString(key(Posture.of(inner = false, sideways = landscape)), null) ?: return null
+            prefs.edit().putString(key(posture), legacy).apply()
+            return CalibrationRecord.decode(legacy)
+        }
     }
 }

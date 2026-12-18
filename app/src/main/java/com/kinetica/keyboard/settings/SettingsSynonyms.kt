@@ -25,6 +25,7 @@
 package com.kinetica.keyboard.settings
 
 import com.kinetica.keyboard.ime.DictationHandoff
+import com.kinetica.keyboard.layout.Posture
 
 /**
  * The words people use for a setting that the setting is not called.
@@ -52,10 +53,33 @@ object SettingsSynonyms {
         Prefs.CHORD_ARM_MS,
         Prefs.SPACE_CHORD_ARM_MS,
         Prefs.TRIGGER_CASE,
+        Prefs.EXPANSION_QUICK_ADD,
     )
 
     /** Extra words that should find the row [key], or an empty list. */
-    fun termsFor(key: String): List<String> = TERMS[key] ?: emptyList()
+    fun termsFor(key: String): List<String> = TERMS[key] ?: postureTerms(key) ?: emptyList()
+
+    /**
+     * A posture's copy of a size or layout row: its outer upright row's words plus the words for
+     * where it applies, so every copy is found without a table entry each.
+     */
+    private fun postureTerms(key: String): List<String>? {
+        for (posture in Posture.values()) {
+            if (posture == Posture.OUTER_UPRIGHT) continue
+            for (base in Prefs.POSTURE_KEYS + Prefs.ARRANGEMENT_KEYS) {
+                if (Prefs.postureKey(base, posture) != key || key == base) continue
+                return (
+                    TERMS[base].orEmpty() +
+                        (if (posture.inner) LARGE_SCREEN_TERMS else emptyList()) +
+                        (if (posture.sideways) SIDEWAYS_TERMS else emptyList())
+                    ).distinct()
+            }
+        }
+        return null
+    }
+
+    private val LARGE_SCREEN_TERMS = listOf("foldable", "fold", "unfolded", "tablet", "large screen", "inner")
+    private val SIDEWAYS_TERMS = listOf("landscape", "rotate", "rotated", "sideways", "horizontal")
 
     /** The row key of the expansions screen; it is an intent row, not a preference. */
     const val EXPANSIONS_ROW = "pref_expansions_screen"
@@ -80,7 +104,11 @@ object SettingsSynonyms {
         Prefs.THEME_BRIGHTNESS to listOf("dark", "light", "contrast", "dim"),
         Prefs.THEME_COLOR_HEX to listOf("colour", "color", "accent", "tint", "hue", "hex", "rgb"),
         Prefs.TRAIL_COLOR_HEX to listOf("swipe", "colour", "color", "hue", "hex", "rgb"),
-        Prefs.TRAIL_COLOR to listOf("swipe", "gesture", "line", "path", "rainbow"),
+        Prefs.TRAIL_COLOR to listOf("swipe", "gesture", "line", "path", "rainbow", "shared", "both thumbs"),
+        Prefs.TRAIL_GRADIENT to listOf("gradient", "fade", "blend", "speed", "thumb", "sfumatura", "velocità"),
+        Prefs.TRAIL_STYLE to listOf("style", "phosphor", "glow", "beam", "wave", "oscilloscope", "synth", "stile", "fosfori", "onda"),
+        Prefs.TRAIL_SPLIT to listOf("rgb", "split", "chromatic", "aberration", "glitch", "channel", "separazione", "canali"),
+        Prefs.TRAIL_GRADIENT_HEX to listOf("gradient", "second", "colour", "color", "hex", "sfumatura"),
         Prefs.TRAIL_WIDTH to listOf("swipe", "line", "thick", "thin", "size", "stroke"),
         Prefs.TRAIL_ALPHA to listOf("swipe", "line", "transparency", "transparent", "alpha", "see through"),
         Prefs.SWIPE_LOOK to listOf("trail", "light", "lit", "highlight", "swipe", "effect", "animation"),
@@ -95,6 +123,19 @@ object SettingsSynonyms {
         ),
         LookGroups.NIGHT_HEADER to listOf("night", "dark mode", "dark theme", "evening", "notte", "tema scuro"),
         Prefs.ZEN_MODE to listOf("minimal", "clean", "hide", "distraction", "plain"),
+        "pref_group_motion" to listOf("animation", "animations", "effect", "effects", "motion", "animazioni", "effetti"),
+        Prefs.MOTION_RINGS to listOf("ripple", "circle", "ring", "tap", "cerchio", "onda"),
+        Prefs.MOTION_RINGS_AT to listOf("ripple", "circle", "ring", "centre", "center", "thumb", "cerchio", "centro", "pollice"),
+        Prefs.MOTION_SPRING to listOf("bounce", "pop", "press", "spring", "rimbalzo", "molla"),
+        Prefs.FEEL to listOf("feel", "preset", "profile", "haptic", "motion", "timing", "sensazione", "profilo", "predefinito"),
+        Prefs.SWIPE_TICKS to listOf("haptic", "tick", "vibration", "vibrate", "buzz", "swipe", "aptico", "vibrazione"),
+        Prefs.SWIPE_TICK_STRENGTH to listOf("haptic", "tick", "vibration", "strength", "aptico", "vibrazione"),
+        Prefs.SWIPE_TICK_GAP_MS to listOf("haptic", "tick", "gap", "interval", "aptico", "intervallo"),
+        Prefs.MOTION_METER to listOf("rhythm", "meter", "vu", "cadence", "level", "pulse", "ritmo", "livello"),
+        Prefs.MOTION_FLIGHT to listOf("fly", "flight", "word", "bar", "suggestion", "volo", "parola"),
+        Prefs.MOTION_WIND_STRENGTH to listOf("wind", "drift", "blow", "strength", "intensity", "vento", "forza", "intensità"),
+        Prefs.MOTION_WIND to listOf("wind", "drift", "blow", "trail", "vento", "scia"),
+        Prefs.MOTION_PILL to listOf("preview", "magnify", "bubble", "popup", "letter", "anteprima", "lente"),
         Prefs.VIBRATION to listOf("haptic", "buzz", "feedback"),
         Prefs.VIBRATION_INTENSITY to listOf("haptic", "buzz", "strength"),
 
@@ -111,7 +152,7 @@ object SettingsSynonyms {
             listOf("landscape", "rotate", "rotated", "sideways", "horizontal", "split", "centre", "center"),
         Prefs.BAR_ACTIONS to listOf(
             "toolbar", "shortcut", "button", "undo", "clipboard", "one handed",
-            "menu", "action", "language",
+            "menu", "action", "language", "look up", "word",
         ),
         Prefs.NEXT_WORD to listOf("predict", "prediction", "next word", "suggest", "autocomplete", "context"),
         Prefs.NEXT_WORD_BESIDE to listOf("predict", "next word", "correction", "strip", "alternative", "bar"),
@@ -123,6 +164,7 @@ object SettingsSynonyms {
         Prefs.TYPING_SPEED to listOf("wpm", "speed", "words per minute", "typing speed", "fast"),
         Prefs.ENTER_ACTION to listOf("enter", "return", "search", "send", "go", "newline", "action"),
         Prefs.ENTER_HOLD_SENDS to listOf("enter", "return", "send", "hold", "newline", "chat", "action"),
+        Prefs.ENTER_CORRECTS to listOf("enter", "return", "autocorrect", "correction", "search", "send", "typed"),
         Prefs.FIELD_KEYS to listOf("email", "url", "address", "at", "@", "comma", "field", "web"),
         Prefs.CLEAN_LINKS_ON_PASTE to listOf("url", "link", "tracking", "privacy", "paste", "utm"),
         Prefs.CLIP_HISTORY to listOf("copy", "copied", "paste", "clips", "privacy"),
@@ -141,6 +183,7 @@ object SettingsSynonyms {
         Prefs.SQUARE_AS_LANDSCAPE to listOf("foldable", "fold", "unfolded", "square", "landscape", "size", "height"),
         Prefs.DELETE_ON_BLOCK to listOf("block", "ban", "delete", "remove", "typo", "misspelled", "erase"),
         Prefs.TRIGGER_CASE to listOf("expansion", "expandify", "trigger", "case", "capital", "capitals", "uppercase"),
+        Prefs.EXPANSION_QUICK_ADD to listOf("expansion", "expandify", "trigger", "add", "new", "missing", "quick"),
         Prefs.CHORD_LABELS to listOf("chord", "chords", "labels", "glyphs", "show", "hold", "shortcut"),
         Prefs.SPACE_CHORD_WIGGLE to listOf("chord", "spacebar", "wiggle", "drift", "slop", "hold", "cursor"),
         Prefs.RECENT_SWIPE_REVERSED to listOf("scroll", "direction", "reverse", "invert", "natural", "recent", "wheel"),
@@ -151,6 +194,8 @@ object SettingsSynonyms {
         Prefs.AUTOFILL_PILLS to listOf(
             "autofill", "password manager", "passwords", "bitwarden", "keepass", "login", "credentials", "pills",
         ),
+        Prefs.BAR_EMOJI to listOf("emoji", "emoticon", "smiley", "icon", "picture", "replace"),
+        Prefs.BAR_EMOJI_KEEP to listOf("emoji", "emoticon", "smiley", "autospace", "after", "last word", "stay"),
         Prefs.BAR_SPACE_BOLD to listOf("bold", "highlight", "space", "typed", "literal", "first page", "commit"),
         Prefs.AUTOSPACE_TIMER to listOf("autospace", "timer", "countdown", "progress", "delay", "wait"),
         Prefs.TIDY_SPACES to listOf("space", "spaces", "double space", "compress", "quote", "autospace"),
@@ -180,6 +225,7 @@ object SettingsSynonyms {
         Prefs.NUMBER_PRIORITY to listOf("digits", "number row", "top row", "swipe", "1234", "accent"),
         Prefs.EMOJI_KEY to listOf("smiley", "emoticon"),
         Prefs.EMOJI_TONE to listOf("skin", "colour", "color", "hand", "people", "smiley", "fitzpatrick"),
+        Prefs.KAOMOJI to listOf("emoticon", "emoticons", "arrows", "symbols", "currency", "fractions", "math", "shrug"),
         Prefs.APOSTROPHE_KEY to listOf("quote", "contraction"),
         Prefs.APOSTROPHE_STROKES to listOf("apostrophe", "swipe", "elision", "possessive", "quote", "experimental"),
         Prefs.COMMA_MODE to listOf("punctuation", "remove", "rebind", "replace"),
@@ -197,6 +243,7 @@ object SettingsSynonyms {
         Prefs.AUTOSPACE_TAPPED_WORDS to listOf("space", "typing", "pecking"),
         Prefs.WORD_ENDS_ON_SPACE to listOf("space", "commit", "finish"),
         Prefs.SPACELESS_SPACE to listOf("space", "no space", "compound", "join"),
+        Prefs.SPACELESS_WIDTH_PCT to listOf("space", "no space", "spaceless", "zone", "width", "left thumb", "split"),
         Prefs.DOUBLE_SPACE_PERIOD to listOf("space", "full stop", "period", "dot", "double", "sentence"),
 
         // Typing
@@ -223,12 +270,12 @@ object SettingsSynonyms {
         // Gestures
         Prefs.ALTERNATE_SWIPES to listOf("flick", "up", "accent", "gesture"),
         Prefs.BACKSPACE_CHAR_SLIDE to listOf("delete", "slide", "erase"),
-        Prefs.BACKSPACE_PUNCTUATION_STOPS to listOf("delete", "slide", "erase", "link", "url", "word"),
+        Prefs.WORD_SLIDE_STOPS to listOf("delete", "slide", "erase", "link", "url", "word", "quote", "bracket", "punctuation"),
         Prefs.BACKSPACE_STEP_DP to listOf("delete", "slide", "erase", "speed", "sensitivity"),
         Prefs.BACKSPACE_UNDO to listOf("delete", "undo", "erase", "gesture", "swipe", "tap"),
         Prefs.SPACEBAR_WORD_SLIDE to listOf("cursor", "slide", "move", "arrow"),
         Prefs.SPACEBAR_STEP_DP to listOf("cursor", "slide", "speed", "sensitivity"),
-        Prefs.SHIFT_SWAPS_SLIDES to listOf("shift", "cursor", "delete", "word", "letter", "slide"),
+        Prefs.SHIFT_SLIDE to listOf("shift", "cursor", "delete", "word", "letter", "slide", "select", "selection", "highlight"),
 
 
         // Rows that open another screen
@@ -236,7 +283,10 @@ object SettingsSynonyms {
         "pref_edge_swipes_screen" to listOf("shortcut", "edge", "border", "gesture"),
         DictationHandoff.SCREEN to listOf("microphone", "mic", "dictation", "dictate", "speech", "speak", "talk", "whisper"),
         "pref_dictionary_screen" to listOf("words", "learned", "personal", "export", "import", "blocked"),
-        "pref_backup_screen" to listOf("backup", "export", "import", "restore", "undo", "snapshot", "phone", "move"),
+        "pref_backup_screen" to listOf(
+            "backup", "export", "import", "restore", "undo", "snapshot", "phone", "move",
+            "daily", "automatic", "every day", "folder",
+        ),
         "pref_licenses_screen" to listOf("legal", "attribution", "open source", "credits"),
         "pref_contribute_screen" to listOf("donate", "donation", "coffee", "ko-fi", "kofi", "tip", "support"),
         "pref_group_learn" to listOf("help", "tutorial", "how to", "practice", "practise", "about", "info", "licence"),

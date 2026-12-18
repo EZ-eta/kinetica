@@ -24,7 +24,6 @@
 
 package com.kinetica.keyboard.layout
 
-import android.graphics.RectF
 import com.kinetica.keyboard.engine.KineticaConstants
 
 /**
@@ -179,24 +178,10 @@ object LayoutTransforms {
     fun inLeftHalf(key: Key): Boolean = key.x + key.w / 2f <= MIDLINE_X
 
     /**
-     * Pixel rect for [key] in a landscape block. The spacebar bridges a split: its left edge
-     * stays with the left half and its right edge with the right one. A twinned pad's spacebars
-     * stay in their own half ([bridge] false).
+     * [key]'s left and right edge in pixels in a landscape block. The spacebar bridges a split: its
+     * left edge stays with the left half and its right edge with the right one. A twinned pad's
+     * spacebars stay in their own half ([bridge] false).
      */
-    fun applyLandscape(
-        key: Key,
-        viewW: Float,
-        viewH: Float,
-        sidePadPx: Float,
-        arrangement: LandscapeArrangement,
-        blockPx: Float,
-        bridge: Boolean = true,
-    ): RectF {
-        val span = landscapeSpan(key, viewW, sidePadPx, arrangement, blockPx, bridge)
-        return RectF(span[0], key.y * viewH, span[1], (key.y + key.h) * viewH)
-    }
-
-    /** [applyLandscape]'s left and right edge in pixels, without the Android rect. */
     fun landscapeSpan(
         key: Key,
         viewW: Float,
@@ -210,22 +195,6 @@ object LayoutTransforms {
         return floatArrayOf(
             landscapeX(key.x, left || space, arrangement, viewW, blockPx, sidePadPx),
             landscapeX(key.x + key.w, left && !space, arrangement, viewW, blockPx, sidePadPx),
-        )
-    }
-
-    /** Pixel rect for [key], inset by [sidePadPx] on each side. */
-    fun apply(
-        mode: LayoutMode,
-        key: Key,
-        viewW: Float,
-        viewH: Float,
-        sidePadPx: Float,
-    ): RectF {
-        val r = apply(mode, key, viewW, viewH)
-        if (sidePadPx <= 0f) return r
-        return RectF(
-            padX(r.left, sidePadPx, viewW), padY(r.top, sidePadPx, viewW),
-            padX(r.right, sidePadPx, viewW), padY(r.bottom, sidePadPx, viewW),
         )
     }
 
@@ -269,33 +238,157 @@ object LayoutTransforms {
             else -> layout.keys.firstOrNull { it.type == KeyType.CHAR } ?: layout.keys.firstOrNull()
         }
 
-    fun apply(mode: LayoutMode, key: Key, viewW: Float, viewH: Float): RectF {
+    /** [key]'s left, top, right and bottom in pixels under [mode]. */
+    fun edges(mode: LayoutMode, key: Key, viewW: Float, viewH: Float): FloatArray {
         val x0 = key.x
         val x1 = key.x + key.w
         val y0 = key.y
         val y1 = key.y + key.h
         return when (mode) {
-            LayoutMode.FULL -> RectF(x0 * viewW, y0 * viewH, x1 * viewW, y1 * viewH)
-            LayoutMode.RIGHT_ALIGNED -> RectF(
+            LayoutMode.FULL -> floatArrayOf(x0 * viewW, y0 * viewH, x1 * viewW, y1 * viewH)
+            LayoutMode.RIGHT_ALIGNED -> floatArrayOf(
                 (1f - SIDE_SCALE + x0 * SIDE_SCALE) * viewW, y0 * viewH,
                 (1f - SIDE_SCALE + x1 * SIDE_SCALE) * viewW, y1 * viewH,
             )
-            LayoutMode.LEFT_ALIGNED -> RectF(
+            LayoutMode.LEFT_ALIGNED -> floatArrayOf(
                 x0 * SIDE_SCALE * viewW, y0 * viewH,
                 x1 * SIDE_SCALE * viewW, y1 * viewH,
             )
-            LayoutMode.SPLIT -> RectF(
+            LayoutMode.SPLIT -> floatArrayOf(
                 splitX(x0, key) * viewW, y0 * viewH,
                 splitX(x1, key) * viewW, y1 * viewH,
             )
             LayoutMode.ONE_HANDED, LayoutMode.ONE_HANDED_LEFT -> {
                 val left = mode == LayoutMode.ONE_HANDED_LEFT
-                RectF(
+                floatArrayOf(
                     oneHandedX(x0, left) * viewW, oneHandedY(y0) * viewH,
                     oneHandedX(x1, left) * viewW, oneHandedY(y1) * viewH,
                 )
             }
         }
+    }
+
+    /** [edges] inset by [sidePadPx] on each side. */
+    fun edges(mode: LayoutMode, key: Key, viewW: Float, viewH: Float, sidePadPx: Float): FloatArray {
+        val e = edges(mode, key, viewW, viewH)
+        if (sidePadPx <= 0f) return e
+        return floatArrayOf(
+            padX(e[0], sidePadPx, viewW), padY(e[1], sidePadPx, viewW),
+            padX(e[2], sidePadPx, viewW), padY(e[3], sidePadPx, viewW),
+        )
+    }
+
+    /**
+     * A page as the keyboard draws it: the keys laid out, twinned or not, and each key's left, top,
+     * right and bottom in pixels, four floats a key. Floats, so the screen matrix test reads the
+     * view's own placement on the JVM.
+     */
+    class Projection(
+        val layout: KeyboardLayout,
+        val edges: FloatArray,
+        /** A tenth of the page's width as drawn, in pixels: the letter key of a ten-key row. */
+        val unitPx: Float,
+        /**
+         * Each key's spaceless zone, as the x in pixels where it ends; NaN for a key with none. Only
+         * a spacebar reaching left of the board's middle has one ([spacelessEdge]).
+         */
+        val spaceless: FloatArray = FloatArray(edges.size / 4) { Float.NaN },
+    )
+
+    /** The spaceless zone's share of the spacebar, in percent: the figure it was asked with. */
+    const val SPACELESS_DEFAULT_PCT = 30
+    const val SPACELESS_MIN_PCT = 10
+    const val SPACELESS_MAX_PCT = 50
+
+    /** The layout's middle: the zone never passes it, so the left thumb's part holds it whole. */
+    private const val MIDDLE_X = 0.5f
+
+    /** A key a tenth of the board wide, placed to read [Projection.unitPx]. */
+    private val TENTH = Key("tenth", KeyType.CHAR, "", "", 0f, 0f, 0.1f, 0.25f)
+
+    /**
+     * Places every key of [src] on a view of [viewW] x [viewH]: the page's own mode ([modeFor]), the
+     * landscape block on the full board only, the numpad and editing page twinned under its split.
+     */
+    fun project(
+        src: KeyboardLayout,
+        layoutMode: LayoutMode,
+        landscapeArrangement: LandscapeArrangement?,
+        viewW: Float,
+        viewH: Float,
+        sidePadPx: Float,
+        splitGapPct: Int,
+        density: Float,
+        spacelessPct: Int = SPACELESS_DEFAULT_PCT,
+    ): Projection {
+        val mode = modeFor(layoutMode, src.name)
+        val arrangement = landscapeArrangement
+            ?.takeIf { it != LandscapeArrangement.STRETCH && mode == LayoutMode.FULL }
+        val twinned = twinsPad(src.name, mode, arrangement)
+        val l = if (twinned) twinPad(src) else src
+        val letter = blockReference(l, twinned)
+        val minKeyPx = LANDSCAPE_MIN_KEY_DP * density
+        val blockPx = when {
+            arrangement == null || letter == null -> 0f
+            arrangement == LandscapeArrangement.SPLIT -> splitBlockPx(
+                viewW, sidePadPx, splitGapPct / 100f, letter.w, minKeyPx,
+            )
+            else -> landscapeBlockPx(viewW, viewH, sidePadPx, letter.w, letter.h, minKeyPx)
+        }
+        val out = FloatArray(l.keys.size * 4)
+        fun place(k: Key): FloatArray = if (arrangement != null && blockPx > 0f) {
+            val span = landscapeSpan(k, viewW, sidePadPx, arrangement, blockPx, bridge = !twinned)
+            floatArrayOf(span[0], k.y * viewH, span[1], (k.y + k.h) * viewH)
+        } else if (arrangement != null) {
+            // A page drawn whole beside an arranged board (the numpad, the editing page under the
+            // centred block) keeps the letters' full height: the margin narrows it, never shortens it.
+            val full = edges(mode, k, viewW, viewH)
+            floatArrayOf(padX(full[0], sidePadPx, viewW), full[1], padX(full[2], sidePadPx, viewW), full[3])
+        } else {
+            edges(mode, k, viewW, viewH, sidePadPx)
+        }
+        val spaceless = FloatArray(l.keys.size) { Float.NaN }
+        for ((i, k) in l.keys.withIndex()) {
+            val e = place(k)
+            e.copyInto(out, 4 * i)
+            if (k.type == KeyType.SPACE) {
+                spaceless[i] = spacelessEdge(k, e, spacelessPct, ::place) { x ->
+                    if (arrangement != null && blockPx > 0f && !twinned) {
+                        landscapeX(x, true, arrangement, viewW, blockPx, sidePadPx)
+                    } else {
+                        e[0] + (x - k.x) / k.w * (e[2] - e[0])
+                    }
+                }
+            }
+        }
+        val unitPx = if (arrangement != null && blockPx > 0f) {
+            TENTH.w * blockPx
+        } else {
+            edges(mode, TENTH, viewW, viewH, sidePadPx).let { it[2] - it[0] }
+        }
+        return Projection(l, out, unitPx, spaceless)
+    }
+
+    /**
+     * Where [space]'s spaceless zone ends, drawn at [drawn]: [pct] of the key's layout width from its
+     * left, never past the layout's middle, projected by [project] (layout x to pixels, as the key's
+     * own edges were). A bridged spacebar takes its width from the gap; [pct] of the drawn width
+     * covered the left thumb's whole part at a 25% gap. Capped where a left-half key ending at
+     * the middle is drawn by [place]: a split board's spacebar is not narrowed with its halves. NaN
+     * for a spacebar starting past the middle, a twinned pad's right copy.
+     */
+    internal fun spacelessEdge(
+        space: Key,
+        drawn: FloatArray,
+        pct: Int,
+        place: (Key) -> FloatArray,
+        project: (Float) -> Float,
+    ): Float {
+        val f = pct.coerceIn(SPACELESS_MIN_PCT, SPACELESS_MAX_PCT) / 100f
+        val x = minOf(space.x + f * space.w, MIDDLE_X)
+        if (x <= space.x || space.w <= 0f) return Float.NaN
+        val middle = place(Key("middle", KeyType.CHAR, "", "", MIDDLE_X - 0.1f, space.y, 0.1f, space.h))[2]
+        return minOf(project(x), middle).coerceIn(drawn[0], drawn[2])
     }
 
     /**

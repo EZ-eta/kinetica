@@ -134,7 +134,7 @@ internal class WordEdits(private val ime: KineticaIME) {
         if (!ime.config.retypeChain || midWord || ime.wordState.tentativeLength > 0) return -1
         val before = ime.ich.textBeforeCursor(CommitPath.KEPT_BAR_TAIL_CHARS) ?: return -1
         if (!retypeChains(before, retypeTail)) return -1
-        return if (ime.config.backspacePunctuationStops) DeleteSpan.pieces(before, 1) else DeleteSpan.words(before, 1)
+        return DeleteSpan.back(before, ime.config.wordSlideStops.granularity)
     }
 
     /** Shift's popup cell, by its place in [LayoutMutations.SHIFT_CASE_CELLS]. */

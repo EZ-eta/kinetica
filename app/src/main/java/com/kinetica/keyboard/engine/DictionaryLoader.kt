@@ -65,8 +65,33 @@ class LoadedDictionary(
  */
 object DictionaryLoader {
 
-    /** The capital a learned word is written with, and its votes (`UserWord.caseVotes`). */
-    data class LearnedCase(val display: String, val votes: Int)
+    /**
+     * The capital a learned word is written with, and its votes (`UserWord.caseVotes`). A case set
+     * by hand is [locked]; its display may be the lowercase word, which then leads over any capital.
+     */
+    data class LearnedCase(val display: String, val votes: Int) {
+        val locked: Boolean get() = votes == KineticaConstants.CASE_VOTES_LOCKED
+
+        /**
+         * Where [display] stands against its word's other spellings. A word the bundled list holds
+         * lowercase ([listWord]) needs more votes to lead, and is offered second below that: one
+         * stray capital pair (a label, a title) must not capitalize a common word everywhere.
+         */
+        fun tier(listWord: Boolean): CapitalTier = when {
+            locked -> CapitalTier.LEADS
+            votes >= if (listWord) KineticaConstants.LEARNED_CAPITAL_LIST_MIN_VOTES else KineticaConstants.LEARNED_CAPITAL_MIN_VOTES ->
+                CapitalTier.LEADS
+            listWord && votes >= KineticaConstants.LEARNED_CAPITAL_MIN_VOTES -> CapitalTier.SECOND
+            else -> CapitalTier.NONE
+        }
+    }
+
+    /** A learned capital leads its word, is offered behind its lowercase, or is not offered. */
+    enum class CapitalTier { LEADS, SECOND, NONE }
+
+    /** Stored votes read back from a file: a lock kept, anything else clamped to the range. */
+    fun storedCaseVotes(votes: Int): Int =
+        if (votes == KineticaConstants.CASE_VOTES_LOCKED) votes else votes.coerceIn(KineticaConstants.CASE_VOTES_LOW, KineticaConstants.CASE_VOTES_HIGH)
 
     /**
      * Lines of "word&lt;TAB&gt;count". Invalid lines are skipped, not fatal. A tail list opens with
@@ -118,20 +143,12 @@ object DictionaryLoader {
         var scaleTop = 1L
         // The list rows the block drops, by key: a slip row among them keeps its reach.
         var dropped: HashMap<String, Int>? = null
-        reader.forEachLine { line ->
-            if (line.startsWith(TOP_LINE)) {
-                scaleTop = line.substring(TOP_LINE.length).trim().toLongOrNull() ?: 1L
-                return@forEachLine
-            }
-            val tab = line.indexOf('\t')
-            if (tab <= 0) return@forEachLine
-            val count = line.substring(tab + 1).trim().toIntOrNull() ?: return@forEachLine
-            val word = line.substring(0, tab)
+        forEachRow(reader, { scaleTop = it }) { word, count ->
             if (word.lowercase() in blocked) {
                 val key = AccentFolder.fold(word)
                 val map = dropped ?: HashMap<String, Int>().also { dropped = it }
                 map[key] = maxOf(map[key] ?: 0, count)
-                return@forEachLine
+                return@forEachRow
             }
             countByDisplay[word] = (countByDisplay[word] ?: 0) + count
         }
@@ -151,6 +168,54 @@ object DictionaryLoader {
     }
 
     private const val TOP_LINE = "#top\t"
+
+    /**
+     * Each row of a list as a spelling and its count, the `#top` line to [top]: the one parse the
+     * load and [listHits] share, so a word the screens find is a word the load reads.
+     */
+    private inline fun forEachRow(reader: BufferedReader, crossinline top: (Long) -> Unit, crossinline row: (String, Int) -> Unit) {
+        reader.forEachLine { line ->
+            if (line.startsWith(TOP_LINE)) {
+                top(line.substring(TOP_LINE.length).trim().toLongOrNull() ?: 1L)
+                return@forEachLine
+            }
+            val tab = line.indexOf('\t')
+            if (tab <= 0) return@forEachLine
+            val count = line.substring(tab + 1).trim().toIntOrNull() ?: return@forEachLine
+            row(line.substring(0, tab), count)
+        }
+    }
+
+    /**
+     * Where a list holds a key: [rank] the row of its first spelling (lists run most frequent
+     * first), [spellings] strongest first, [count] the strongest one's.
+     */
+    data class ListHit(val rank: Int, val spellings: List<String>, val count: Int)
+
+    /**
+     * The keys of [words] that [reader]'s list holds, by key: folded by [AccentFolder.fold], as the
+     * load groups spellings, so `the`, `The` and `perche` all find their row. Reads the list once
+     * and keeps only the asked keys, so memory goes with [words], not the list. The block is not
+     * applied: a blocked word is still the list's.
+     */
+    fun listHits(reader: BufferedReader, words: Collection<String>): Map<String, ListHit> {
+        if (words.isEmpty()) return emptyMap()
+        val keys = words.mapTo(HashSet(words.size * 2)) { AccentFolder.fold(it) }
+        val found = HashMap<String, MutableList<Pair<String, Int>>>()
+        val rankOf = HashMap<String, Int>()
+        var rows = 0
+        forEachRow(reader, { }) { word, count ->
+            rows++
+            val key = AccentFolder.fold(word)
+            if (key !in keys) return@forEachRow
+            rankOf.getOrPut(key) { rows }
+            found.getOrPut(key) { ArrayList(1) }.add(word to count)
+        }
+        return found.mapValues { (key, spellings) ->
+            val strongest = spellings.sortedByDescending { it.second }
+            ListHit(rankOf.getValue(key), strongest.map { it.first }, strongest.first().second)
+        }
+    }
 
     /**
      * Adds [extraWords] into [countByDisplay] and returns the spellings only learning put there.
@@ -194,15 +259,28 @@ object DictionaryLoader {
             if (AccentFolder.fold(lower) == lower && lower !in bundledSpellings && fromTail.isNullOrEmpty() && keyHeld) continue
             if (lower !in bundledSpellings) learned.add(lower)
             val variants = bundledCases[lower] ?: fromTail.orEmpty()
-            val case = cases[lower]?.takeIf {
-                it.votes >= KineticaConstants.LEARNED_CAPITAL_MIN_VOTES && it.display.lowercase() == lower
-            }
+            val case = cases[lower]?.takeIf { it.display.lowercase() == lower }
+            val tier = case?.tier(listWord = bundledCases[lower]?.contains(lower) == true) ?: CapitalTier.NONE
             val target = when {
                 // The user's settled capital leads: one count above the strongest spelling of the
                 // word, which stays behind it as a form, so `mark` is still offered under `Mark`.
-                case != null -> {
+                tier == CapitalTier.LEADS && case != null -> {
                     val strongest = variants.maxOfOrNull { countByDisplay[it] ?: 0 } ?: 0
-                    countByDisplay[case.display] = maxOf(countByDisplay[case.display] ?: 0, strongest) + count
+                    val lead = maxOf(countByDisplay[case.display] ?: 0, strongest) + count
+                    countByDisplay[case.display] = lead
+                    // On a list's scale one learned count is no frequency byte: `Will` would tie
+                    // `will`. The other spellings go behind it, as a second capital goes behind.
+                    val behind = (lead * KineticaConstants.LEARNED_CAPITAL_SECOND_SHARE).toInt()
+                    for (v in variants) if (v != case.display) countByDisplay[v] = minOf(countByDisplay[v] ?: 0, behind)
+                    continue
+                }
+                // A list word's capital short of its bar: the count stays on the lowercase, the
+                // capital goes in behind it, so a pick of either is a vote that moves them.
+                tier == CapitalTier.SECOND && case != null -> {
+                    val lowercase = (countByDisplay[lower] ?: 0) + count
+                    countByDisplay[lower] = lowercase
+                    val second = (lowercase * KineticaConstants.LEARNED_CAPITAL_SECOND_SHARE).toInt()
+                    countByDisplay[case.display] = maxOf(countByDisplay[case.display] ?: 0, second)
                     continue
                 }
                 // Learned lowercase, held only with a capital, a German noun: the count goes to

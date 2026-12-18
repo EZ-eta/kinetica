@@ -180,6 +180,15 @@ enum class EditorAction(val output: String) {
 
     /** The clipboard history in the bar's place, a tap pasting a clip; closed again if it is up. */
     CLIPS("${ACTION_PREFIX}clips"),
+
+    /** The word sheet on the word in hand, or the word just written: its list row, count, capital, block. */
+    WORD_SHEET("${ACTION_PREFIX}word_sheet"),
+
+    /**
+     * The kaomoji and text symbols where Keys > Kaomoji and symbols puts them: the emoji pane's
+     * Kaomoji tab or their own pane. Hidden, and a stored binding inert, under off.
+     */
+    KAOMOJI("${ACTION_PREFIX}kaomoji"),
     ;
 
     companion object {

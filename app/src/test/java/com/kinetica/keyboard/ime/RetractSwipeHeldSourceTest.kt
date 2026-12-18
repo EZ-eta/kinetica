@@ -41,7 +41,8 @@ class RetractSwipeHeldSourceTest {
     fun theRetractionPassesTheHeldSwipe() {
         val src = ImeSources.declaring("fun retractBeforeLetter(").text
         val start = src.indexOf("fun retractBeforeLetter(")
-        val body = src.substring(start, src.indexOf("\n    }\n", start))
+        // Through the shared gate (retractGate) to the end of retractBefore.
+        val body = src.substring(start, src.indexOf("\n    }\n", src.indexOf("private fun retractBefore(", start)))
         assertTrue(
             "retractBeforeLetter never asks swipeHeldSince",
             body.contains("val held = ime.engine.swipeHeldSince(tStart)") && body.contains("swipeStartedFirst = held"),

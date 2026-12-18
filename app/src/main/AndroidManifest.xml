@@ -71,6 +71,12 @@
             android:exported="false" />
 
         <activity
+            android:name=".settings.WordSheetActivity"
+            android:label="@string/sheet_title"
+            android:windowSoftInputMode="stateHidden|adjustResize"
+            android:exported="false" />
+
+        <activity
             android:name=".settings.BackdropCropActivity"
             android:exported="false" />
 

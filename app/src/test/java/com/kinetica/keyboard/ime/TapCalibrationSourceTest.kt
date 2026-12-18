@@ -94,7 +94,20 @@ class TapCalibrationSourceTest {
         assertTrue(start.indexOf("watch.end()?.let { keep(it) }") in 0 until start.indexOf("apply(\"start\")"))
         val keep = calibrator.substringAfter("private fun keep(").substringBefore("fun runToken(")
         assertTrue(keep.indexOf("if (!t.netLoss) return") in 0 until keep.indexOf("record.with(state = CalibrationRecord.State.STOPPED)"))
-        assertTrue(keep.contains("if (store.load(landscape)?.madeAt != record.madeAt) return"))
+        assertTrue(keep.contains("if (store.peek(posture)?.madeAt != record.madeAt) return"))
         assertFalse(keep.contains("Prefs.TAP_CALIBRATION"))
+    }
+
+    /** A record per posture: a foldable's two screens each keep their own way up. */
+    @Test
+    fun theFitIsReadAndKeptByTheScreenInHand() {
+        val calibrator = ImeSources.declaring("internal class TapCalibrator(").text
+        assertTrue(calibrator.contains("fun posture(): Posture = ScreenOrientation.posture(ime.resources.configuration)"))
+        val apply = calibrator.substringAfter("fun apply(src: String) {").substringBefore("fun onStart(")
+        assertTrue(apply.contains("val posture = posture()") && apply.contains("store.load(posture, landscape())"))
+        assertTrue(apply.contains("inUsePosture = posture"))
+        val finish = calibrator.substringAfter("private fun finish(").substringBefore("companion object")
+        assertTrue(finish.contains("val posture = posture()") && finish.contains("store.save(posture, record)"))
+        assertFalse(Regex("""store\.(load|save|peek)\(landscape""").containsMatchIn(calibrator))
     }
 }

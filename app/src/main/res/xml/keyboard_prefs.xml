@@ -8,6 +8,14 @@
     <PreferenceCategory
         android:key="pref_home_everyday"
         android:title="@string/pref_home_everyday_title">
+        <!-- Not persistent: FeelPreset writes its keys and pref_feel itself; the summary names the feel in force. -->
+        <Preference
+            android:key="pref_feel"
+            android:icon="@drawable/ic_settings_feel"
+            android:title="@string/pref_feel_title"
+            app:singleLineTitle="false"
+            android:summary="@string/pref_feel_summary"
+            android:persistent="false" />
         <PreferenceScreen
             android:key="pref_group_languages"
             android:icon="@drawable/ic_settings_languages"
@@ -252,6 +260,31 @@
                 app:showSeekBarValue="true"
                 android:dependency="pref_vibration" />
             <SwitchPreferenceCompat
+                android:key="pref_swipe_ticks"
+                android:title="@string/pref_swipe_ticks_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_swipe_ticks_summary"
+                android:defaultValue="false" />
+            <SeekBarPreference
+                android:key="pref_swipe_tick_strength"
+                android:title="@string/pref_swipe_tick_strength_title"
+                app:singleLineTitle="false"
+                android:defaultValue="40"
+                android:max="100"
+                app:min="10"
+                app:showSeekBarValue="true"
+                android:dependency="pref_swipe_ticks" />
+            <SeekBarPreference
+                android:key="pref_swipe_tick_gap_ms"
+                android:title="@string/pref_swipe_tick_gap_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_swipe_tick_gap_summary"
+                android:defaultValue="30"
+                android:max="150"
+                app:min="10"
+                app:showSeekBarValue="true"
+                android:dependency="pref_swipe_ticks" />
+            <SwitchPreferenceCompat
                 android:key="pref_tap_tolerance"
                 android:title="@string/pref_tap_tolerance_title"
                 app:singleLineTitle="false"
@@ -284,6 +317,14 @@
                 app:singleLineTitle="false"
                 android:summary="@string/pref_enter_hold_sends_summary"
                 android:defaultValue="false" />
+            <ListPreference
+                android:key="pref_enter_corrects"
+                android:title="@string/pref_enter_corrects_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_enter_corrects_summary"
+                android:entries="@array/enter_corrects_entries"
+                android:entryValues="@array/enter_corrects_values"
+                android:defaultValue="always" />
             <SwitchPreferenceCompat
                 android:key="pref_backspace_undo"
                 android:title="@string/pref_backspace_undo_title"
@@ -458,6 +499,19 @@
                 app:singleLineTitle="false"
                 android:summary="@string/pref_bar_rare_first_page_summary"
                 android:defaultValue="false" />
+            <SwitchPreferenceCompat
+                android:key="pref_bar_emoji"
+                android:title="@string/pref_bar_emoji_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_bar_emoji_summary"
+                android:defaultValue="false" />
+            <SwitchPreferenceCompat
+                android:key="pref_bar_emoji_keep"
+                android:title="@string/pref_bar_emoji_keep_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_bar_emoji_keep_summary"
+                android:defaultValue="false"
+                android:dependency="pref_bar_emoji" />
             <!-- app:min and android:max match BarMetrics.RECENT_PCT_MIN and RECENT_PCT_MAX. -->
             <SeekBarPreference
                 android:key="pref_recent_text_pct"
@@ -597,6 +651,72 @@
                     app:singleLineTitle="false"
                     android:summary="@string/pref_zen_summary"
                     android:defaultValue="false" />
+                <!-- Every effect a switch, off by default (Prefs.MOTION_KEYS), with its own settings under it;
+                     none depends on another (a nested screen carries no dependency). -->
+                <PreferenceScreen
+                    android:key="pref_group_motion"
+                    android:title="@string/pref_group_motion_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_group_motion_summary">
+                    <SwitchPreferenceCompat
+                        android:key="pref_motion_rings"
+                        android:title="@string/pref_motion_rings_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_rings_summary"
+                        android:defaultValue="false" />
+                    <ListPreference
+                        android:key="pref_motion_rings_at"
+                        android:title="@string/pref_motion_rings_at_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_rings_at_summary"
+                        android:entries="@array/motion_rings_at_entries"
+                        android:entryValues="@array/motion_rings_at_values"
+                        android:defaultValue="touch" />
+                    <SwitchPreferenceCompat
+                        android:key="pref_motion_spring"
+                        android:title="@string/pref_motion_spring_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_spring_summary"
+                        android:defaultValue="false" />
+                    <SwitchPreferenceCompat
+                        android:key="pref_motion_pill"
+                        android:title="@string/pref_motion_pill_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_pill_summary"
+                        android:defaultValue="false" />
+                    <SwitchPreferenceCompat
+                        android:key="pref_motion_wind"
+                        android:title="@string/pref_motion_wind_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_wind_summary"
+                        android:defaultValue="false" />
+                    <SeekBarPreference
+                        android:key="pref_motion_wind_strength"
+                        android:title="@string/pref_motion_wind_strength_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_wind_strength_summary"
+                        android:defaultValue="60"
+                        android:max="100"
+                        app:min="10"
+                        app:showSeekBarValue="true" />
+                    <SwitchPreferenceCompat
+                        android:key="pref_motion_flight"
+                        android:title="@string/pref_motion_flight_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_flight_summary"
+                        android:defaultValue="false" />
+                    <SwitchPreferenceCompat
+                        android:key="pref_motion_meter"
+                        android:title="@string/pref_motion_meter_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_meter_summary"
+                        android:defaultValue="false" />
+                    <Preference
+                        android:key="pref_motion_note"
+                        android:summary="@string/pref_motion_note"
+                        android:persistent="false"
+                        android:selectable="false" />
+                </PreferenceScreen>
             </PreferenceCategory>
             <!-- Each look under its own header; the fragment opens the look shown now and hides the
                  night one while the switch is off (LookGroups). The night rows are the day rows
@@ -677,6 +797,32 @@
                     android:key="pref_trail_color_hex"
                     android:title="@string/pref_trail_color_hex_title"
                     app:singleLineTitle="false" />
+                <ListPreference
+                    android:key="pref_trail_gradient"
+                    android:title="@string/pref_trail_gradient_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/trail_gradient_entries"
+                    android:entryValues="@array/trail_gradient_values"
+                    android:defaultValue="off"
+                    app:useSimpleSummaryProvider="true" />
+                <com.kinetica.keyboard.settings.ColorHexPreference
+                    android:key="pref_trail_gradient_hex"
+                    android:title="@string/pref_trail_gradient_hex_title"
+                    app:singleLineTitle="false" />
+                <ListPreference
+                    android:key="pref_trail_style"
+                    android:title="@string/pref_trail_style_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/trail_style_entries"
+                    android:entryValues="@array/trail_style_values"
+                    android:defaultValue="classic"
+                    app:useSimpleSummaryProvider="true" />
+                <SwitchPreferenceCompat
+                    android:key="pref_trail_split"
+                    android:title="@string/pref_trail_split_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_trail_split_summary"
+                    android:defaultValue="false" />
                 <SeekBarPreference
                     android:key="pref_trail_width"
                     android:title="@string/pref_trail_width_title"
@@ -787,6 +933,32 @@
                     android:key="pref_trail_color_hex_night"
                     android:title="@string/pref_trail_color_hex_title"
                     app:singleLineTitle="false" />
+                <ListPreference
+                    android:key="pref_trail_gradient_night"
+                    android:title="@string/pref_trail_gradient_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/trail_gradient_entries"
+                    android:entryValues="@array/trail_gradient_values"
+                    android:defaultValue="off"
+                    app:useSimpleSummaryProvider="true" />
+                <com.kinetica.keyboard.settings.ColorHexPreference
+                    android:key="pref_trail_gradient_hex_night"
+                    android:title="@string/pref_trail_gradient_hex_title"
+                    app:singleLineTitle="false" />
+                <ListPreference
+                    android:key="pref_trail_style_night"
+                    android:title="@string/pref_trail_style_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/trail_style_entries"
+                    android:entryValues="@array/trail_style_values"
+                    android:defaultValue="classic"
+                    app:useSimpleSummaryProvider="true" />
+                <SwitchPreferenceCompat
+                    android:key="pref_trail_split_night"
+                    android:title="@string/pref_trail_split_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_trail_split_summary"
+                    android:defaultValue="false" />
                 <SeekBarPreference
                     android:key="pref_trail_width_night"
                     android:title="@string/pref_trail_width_title"
@@ -830,20 +1002,8 @@
             android:title="@string/pref_group_size_title"
             app:singleLineTitle="false"
             android:summary="@string/pref_group_size_summary">
-            <PreferenceCategory
-                android:key="pref_size_both"
-                android:title="@string/pref_size_both_title">
-                <ListPreference
-                    android:key="pref_layout_mode"
-                    android:title="@string/pref_layout_mode_title"
-                    app:singleLineTitle="false"
-                    android:entries="@array/layout_mode_entries"
-                    android:entryValues="@array/layout_mode_values"
-                    android:defaultValue="full"
-                    app:useSimpleSummaryProvider="true" />
-            </PreferenceCategory>
-            <!-- Each orientation's sizes under its own header; the fragment opens the group the
-                 settings are held in and closes the other (SizeGroups). -->
+            <!-- Each posture's layout and sizes under its own header; the fragment shows the screen in
+                 hand's two and opens the one it is held in (SizeGroups). -->
             <Preference
                 android:key="pref_size_portrait"
                 android:title="@string/pref_size_portrait_title"
@@ -863,6 +1023,14 @@
                     android:max="50"
                     app:min="10"
                     app:showSeekBarValue="true" />
+                <ListPreference
+                    android:key="pref_layout_mode"
+                    android:title="@string/pref_layout_mode_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/layout_mode_entries"
+                    android:entryValues="@array/layout_mode_values"
+                    android:defaultValue="full"
+                    app:useSimpleSummaryProvider="true" />
                 <SeekBarPreference
                     android:key="pref_side_pad_dp"
                     android:title="@string/pref_side_pad_title"
@@ -880,6 +1048,15 @@
                     android:defaultValue="0"
                     android:max="100"
                     app:min="0"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_spaceless_width_pct"
+                    android:title="@string/pref_spaceless_width_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_spaceless_width_summary"
+                    android:defaultValue="30"
+                    android:max="50"
+                    app:min="10"
                     app:showSeekBarValue="true" />
                 <SeekBarPreference
                     android:key="pref_bottom_pad_dp"
@@ -920,6 +1097,14 @@
                     app:min="10"
                     app:showSeekBarValue="true" />
                 <ListPreference
+                    android:key="pref_layout_mode_landscape"
+                    android:title="@string/pref_layout_mode_landscape_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/layout_mode_entries"
+                    android:entryValues="@array/layout_mode_values"
+                    android:defaultValue="full"
+                    app:useSimpleSummaryProvider="true" />
+                <ListPreference
                     android:key="pref_landscape_arrangement"
                     android:title="@string/pref_landscape_arrangement_title"
                     app:singleLineTitle="false"
@@ -936,18 +1121,6 @@
                     android:max="70"
                     app:min="0"
                     app:showSeekBarValue="true" />
-                <SwitchPreferenceCompat
-                    android:key="pref_wide_arrangement"
-                    android:title="@string/pref_wide_arrangement_title"
-                    app:singleLineTitle="false"
-                    android:summary="@string/pref_wide_arrangement_summary"
-                    android:defaultValue="true" />
-                <SwitchPreferenceCompat
-                    android:key="pref_square_as_landscape"
-                    android:title="@string/pref_square_as_landscape_title"
-                    app:singleLineTitle="false"
-                    android:summary="@string/pref_square_as_landscape_summary"
-                    android:defaultValue="true" />
                 <SeekBarPreference
                     android:key="pref_side_pad_dp_landscape"
                     android:title="@string/pref_side_pad_landscape_title"
@@ -965,6 +1138,15 @@
                     android:defaultValue="0"
                     android:max="100"
                     app:min="0"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_spaceless_width_pct_landscape"
+                    android:title="@string/pref_spaceless_width_landscape_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_spaceless_width_summary"
+                    android:defaultValue="30"
+                    android:max="50"
+                    app:min="10"
                     app:showSeekBarValue="true" />
                 <SeekBarPreference
                     android:key="pref_bottom_pad_dp_landscape"
@@ -1006,6 +1188,256 @@
                 <SeekBarPreference
                     android:key="pref_recent_text_pct_landscape"
                     android:title="@string/pref_recent_text_pct_landscape_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_recent_text_pct_summary"
+                    android:defaultValue="150"
+                    android:max="170"
+                    app:min="60"
+                    app:showSeekBarValue="true" />
+            </PreferenceCategory>
+            <!-- A large screen's two postures, shown instead of the two above on a screen 600 dp or
+                 more on its short side (SizeGroups.hiddenOn). -->
+            <Preference
+                android:key="pref_size_inner"
+                android:title="@string/pref_size_inner_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_size_inner_summary"
+                android:persistent="false" />
+            <PreferenceCategory android:key="pref_size_inner_rows">
+                <com.kinetica.keyboard.settings.SizePreviewPreference
+                    android:key="pref_size_preview_inner"
+                    android:persistent="false"
+                    android:selectable="false" />
+                <SeekBarPreference
+                    android:key="pref_keyboard_height_pct_inner"
+                    android:title="@string/pref_height_inner_title"
+                    app:singleLineTitle="false"
+                    android:defaultValue="35"
+                    android:max="50"
+                    app:min="10"
+                    app:showSeekBarValue="true" />
+                <ListPreference
+                    android:key="pref_layout_mode_inner"
+                    android:title="@string/pref_layout_mode_inner_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/layout_mode_entries"
+                    android:entryValues="@array/layout_mode_values"
+                    android:defaultValue="full"
+                    app:useSimpleSummaryProvider="true" />
+                <ListPreference
+                    android:key="pref_landscape_arrangement_inner"
+                    android:title="@string/pref_landscape_arrangement_inner_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/landscape_arrangement_entries"
+                    android:entryValues="@array/landscape_arrangement_values"
+                    android:defaultValue="split"
+                    app:useSimpleSummaryProvider="true" />
+                <SeekBarPreference
+                    android:key="pref_landscape_split_gap_pct_inner"
+                    android:title="@string/pref_landscape_split_gap_inner_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_landscape_split_gap_summary"
+                    android:defaultValue="30"
+                    android:max="70"
+                    app:min="0"
+                    app:showSeekBarValue="true" />
+                <SwitchPreferenceCompat
+                    android:key="pref_wide_arrangement"
+                    android:title="@string/pref_wide_arrangement_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_wide_arrangement_summary"
+                    android:defaultValue="true" />
+                <SwitchPreferenceCompat
+                    android:key="pref_square_as_landscape"
+                    android:title="@string/pref_square_as_landscape_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_square_as_landscape_summary"
+                    android:defaultValue="true" />
+                <SeekBarPreference
+                    android:key="pref_side_pad_dp_inner"
+                    android:title="@string/pref_side_pad_inner_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_side_pad_summary"
+                    android:defaultValue="0"
+                    android:max="48"
+                    app:min="0"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_home_row_spread_inner"
+                    android:title="@string/pref_home_row_spread_inner_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_home_row_spread_summary"
+                    android:defaultValue="0"
+                    android:max="100"
+                    app:min="0"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_spaceless_width_pct_inner"
+                    android:title="@string/pref_spaceless_width_inner_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_spaceless_width_summary"
+                    android:defaultValue="30"
+                    android:max="50"
+                    app:min="10"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_bottom_pad_dp_inner"
+                    android:title="@string/pref_bottom_pad_inner_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_bottom_pad_summary"
+                    android:defaultValue="0"
+                    android:max="48"
+                    app:min="0"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_drag_handle_dp_inner"
+                    android:title="@string/pref_drag_handle_inner_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_drag_handle_summary"
+                    android:defaultValue="20"
+                    android:max="20"
+                    app:min="0"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_suggestion_bar_dp_inner"
+                    android:title="@string/pref_suggestion_bar_inner_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_suggestion_bar_summary"
+                    android:defaultValue="44"
+                    android:max="72"
+                    app:min="24"
+                    app:showSeekBarValue="true" />
+                <!-- app:min and android:max match BarMetrics.TEXT_PCT_MIN and TEXT_PCT_MAX. -->
+                <SeekBarPreference
+                    android:key="pref_bar_text_pct_inner"
+                    android:title="@string/pref_bar_text_pct_inner_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_bar_text_pct_summary"
+                    android:defaultValue="150"
+                    android:max="180"
+                    app:min="60"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_recent_text_pct_inner"
+                    android:title="@string/pref_recent_text_pct_inner_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_recent_text_pct_summary"
+                    android:defaultValue="150"
+                    android:max="170"
+                    app:min="60"
+                    app:showSeekBarValue="true" />
+            </PreferenceCategory>
+            <Preference
+                android:key="pref_size_inner_landscape"
+                android:title="@string/pref_size_inner_landscape_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_size_inner_landscape_summary"
+                android:persistent="false" />
+            <PreferenceCategory android:key="pref_size_inner_landscape_rows">
+                <com.kinetica.keyboard.settings.SizePreviewPreference
+                    android:key="pref_size_preview_inner_landscape"
+                    android:persistent="false"
+                    android:selectable="false" />
+                <SeekBarPreference
+                    android:key="pref_keyboard_height_pct_inner_landscape"
+                    android:title="@string/pref_height_inner_landscape_title"
+                    app:singleLineTitle="false"
+                    android:defaultValue="45"
+                    android:max="50"
+                    app:min="10"
+                    app:showSeekBarValue="true" />
+                <ListPreference
+                    android:key="pref_layout_mode_inner_landscape"
+                    android:title="@string/pref_layout_mode_inner_landscape_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/layout_mode_entries"
+                    android:entryValues="@array/layout_mode_values"
+                    android:defaultValue="full"
+                    app:useSimpleSummaryProvider="true" />
+                <ListPreference
+                    android:key="pref_landscape_arrangement_inner_landscape"
+                    android:title="@string/pref_landscape_arrangement_inner_landscape_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/landscape_arrangement_entries"
+                    android:entryValues="@array/landscape_arrangement_values"
+                    android:defaultValue="split"
+                    app:useSimpleSummaryProvider="true" />
+                <SeekBarPreference
+                    android:key="pref_landscape_split_gap_pct_inner_landscape"
+                    android:title="@string/pref_landscape_split_gap_inner_landscape_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_landscape_split_gap_summary"
+                    android:defaultValue="30"
+                    android:max="70"
+                    app:min="0"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_side_pad_dp_inner_landscape"
+                    android:title="@string/pref_side_pad_inner_landscape_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_side_pad_summary"
+                    android:defaultValue="0"
+                    android:max="48"
+                    app:min="0"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_home_row_spread_inner_landscape"
+                    android:title="@string/pref_home_row_spread_inner_landscape_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_home_row_spread_summary"
+                    android:defaultValue="0"
+                    android:max="100"
+                    app:min="0"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_spaceless_width_pct_inner_landscape"
+                    android:title="@string/pref_spaceless_width_inner_landscape_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_spaceless_width_summary"
+                    android:defaultValue="30"
+                    android:max="50"
+                    app:min="10"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_bottom_pad_dp_inner_landscape"
+                    android:title="@string/pref_bottom_pad_inner_landscape_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_bottom_pad_summary"
+                    android:defaultValue="0"
+                    android:max="48"
+                    app:min="0"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_drag_handle_dp_inner_landscape"
+                    android:title="@string/pref_drag_handle_inner_landscape_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_drag_handle_summary"
+                    android:defaultValue="20"
+                    android:max="20"
+                    app:min="0"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_suggestion_bar_dp_inner_landscape"
+                    android:title="@string/pref_suggestion_bar_inner_landscape_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_suggestion_bar_summary"
+                    android:defaultValue="44"
+                    android:max="72"
+                    app:min="16"
+                    app:showSeekBarValue="true" />
+                <!-- app:min and android:max match BarMetrics.TEXT_PCT_MIN and TEXT_PCT_MAX. -->
+                <SeekBarPreference
+                    android:key="pref_bar_text_pct_inner_landscape"
+                    android:title="@string/pref_bar_text_pct_inner_landscape_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_bar_text_pct_summary"
+                    android:defaultValue="150"
+                    android:max="180"
+                    app:min="60"
+                    app:showSeekBarValue="true" />
+                <SeekBarPreference
+                    android:key="pref_recent_text_pct_inner_landscape"
+                    android:title="@string/pref_recent_text_pct_inner_landscape_title"
                     app:singleLineTitle="false"
                     android:summary="@string/pref_recent_text_pct_summary"
                     android:defaultValue="150"
@@ -1163,6 +1595,14 @@
                 android:entries="@array/emoji_tone_entries"
                 android:entryValues="@array/emoji_tone_values"
                 android:defaultValue="none"
+                app:useSimpleSummaryProvider="true" />
+            <ListPreference
+                android:key="pref_kaomoji"
+                android:title="@string/pref_kaomoji_title"
+                app:singleLineTitle="false"
+                android:entries="@array/kaomoji_entries"
+                android:entryValues="@array/kaomoji_values"
+                android:defaultValue="off"
                 app:useSimpleSummaryProvider="true" />
             <SwitchPreferenceCompat
                 android:key="pref_apostrophe_key"
@@ -1328,12 +1768,14 @@
                     app:singleLineTitle="false"
                     android:summary="@string/pref_backspace_char_slide_summary"
                     android:defaultValue="false" />
-                <SwitchPreferenceCompat
-                    android:key="pref_backspace_punctuation_stops"
-                    android:title="@string/pref_backspace_punctuation_stops_title"
+                <ListPreference
+                    android:key="pref_word_slide_stops"
+                    android:title="@string/pref_word_slide_stops_title"
                     app:singleLineTitle="false"
-                    android:summary="@string/pref_backspace_punctuation_stops_summary"
-                    android:defaultValue="false" />
+                    android:summary="@string/pref_word_slide_stops_summary"
+                    android:entries="@array/word_slide_stops_entries"
+                    android:entryValues="@array/word_slide_stops_values"
+                    android:defaultValue="words" />
                 <SeekBarPreference
                     android:key="pref_backspace_step_dp"
                     android:title="@string/pref_backspace_step_title"
@@ -1358,12 +1800,14 @@
                     android:max="60"
                     app:min="8"
                     app:showSeekBarValue="true" />
-                <SwitchPreferenceCompat
-                    android:key="pref_shift_swaps_slides"
-                    android:title="@string/pref_shift_swaps_slides_title"
+                <ListPreference
+                    android:key="pref_shift_slide"
+                    android:title="@string/pref_shift_slide_title"
                     app:singleLineTitle="false"
-                    android:summary="@string/pref_shift_swaps_slides_summary"
-                    android:defaultValue="false" />
+                    android:summary="@string/pref_shift_slide_summary"
+                    android:entries="@array/shift_slide_entries"
+                    android:entryValues="@array/shift_slide_values"
+                    android:defaultValue="off" />
             </PreferenceScreen>
 
         </PreferenceScreen>

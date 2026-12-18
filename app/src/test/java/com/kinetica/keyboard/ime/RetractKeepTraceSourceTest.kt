@@ -40,11 +40,12 @@ class RetractKeepTraceSourceTest {
     fun aKeptSpaceIsTracedWithItsGate() {
         val src = ImeSources.declaring("fun retractBeforeLetter(").text
         val start = src.indexOf("fun retractBeforeLetter(")
-        val body = src.substring(start, src.indexOf("\n    }\n", start))
+        // Through the shared gate (retractGate) to the end of retractBefore.
+        val body = src.substring(start, src.indexOf("\n    }\n", src.indexOf("private fun retractBefore(", start)))
         assertTrue("retractBeforeLetter asks no reason", body.contains("val why = retractRefusal("))
         assertTrue(
             "a kept space leaves no line",
-            body.contains("autospace keep why=\$why elapsed=\$elapsed window="),
+            body.contains("autospace keep why=\${gate.why} elapsed=\${gate.elapsed} window="),
         )
         assertTrue(
             "the line is not scoped to a tapped word's space",

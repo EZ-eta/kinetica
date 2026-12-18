@@ -59,6 +59,39 @@ class ViewWiringSourceTest {
     }
 
     /**
+     * A swipe's tick is felt, not drawn: asked before the zen and trail return, from the same crossing
+     * the lit keys take, and counted into the DEV trace at the stroke's lift.
+     */
+    @Test
+    fun theSwipeTickComesBeforeTheDrawnCrossing() {
+        val crossing = body(source("ui/KeyboardView.kt"), "fun onEngineKeyTransition(")
+        val tick = crossing.indexOf("listener?.onSwipeKeyCrossed()")
+        assertTrue(crossing, tick in 0 until crossing.indexOf("if (zenMode || !trailsEnabled) return"))
+        val ime = source("ime/KineticaIME.kt")
+        assertTrue(body(ime, "override fun onSwipeKeyCrossed(").contains("views.tickForSwipeKey(SystemClock.uptimeMillis())"))
+        val swipe = ime.substringAfter("is SwipeToken -> {").substringBefore("\n            }\n")
+        assertTrue(swipe, swipe.indexOf("views.traceSwipeTicks()") > swipe.indexOf("comp.onToken(token)"))
+        val views = source("ime/KeyboardViews.kt")
+        val give = body(views, "fun tickForSwipeKey(")
+        assertTrue(give, give.indexOf("if (!ime.config.swipeTicks) return") in 0 until give.indexOf("swipeTicks.fires(now)"))
+        assertTrue(give, give.contains("SwipeTicks.amplitude(ime.config.swipeTickStrength)"))
+        assertTrue(body(views, "fun traceSwipeTicks(").contains("if (!ime.config.swipeTicks || !swipeTicks.counted) return"))
+    }
+
+    /**
+     * The active tail joined after the bar showed its list reaches the bar alone: the word in hand is the
+     * list's, so nothing is written, the automatic space keeps its time and the latency line its first draw.
+     */
+    @Test
+    fun aTailJoinedAfterTheBarChangesOnlyTheBar() {
+        val joined = body(source("ime/KineticaIME.kt"), "override fun onTailJoined(")
+        assertTrue(joined, joined.contains("barContents.pushSuggestions()"))
+        for (touch in listOf("replaceTentative", "autospace", "latency", "lastTentative", "commit")) {
+            assertFalse("$touch in $joined", joined.contains(touch))
+        }
+    }
+
+    /**
      * The board the engine, the predictors and the trace see holds the apostrophe key only with the
      * apostrophe in strokes on; the switch rebuilds it at once and follows the config.
      */
@@ -71,15 +104,15 @@ class ViewWiringSourceTest {
     fun everyBarPickSwapAndRefusalIsTraced() {
         val touch = body(source("ui/SuggestionBarView.kt"), "override fun onTouchEvent(ev: MotionEvent): Boolean {")
         val lines = touch.lines()
-        val acts = Regex("""listener\?\.on(SuggestionPicked|CorrectionPicked|RecentPicked|Retype|BarAction|ShortcutsButton)\(""")
+        val acts = Regex("""listener\?\.on(SuggestionPicked|CorrectionPicked|RecentPicked|Retype|BarAction|ShortcutsButton|EmojiForWord)\(""")
         var n = 0
         for ((i, line) in lines.withIndex()) {
             if (!acts.containsMatchIn(line)) continue
             n++
             assertTrue("no lift before: $line", lines.subList(maxOf(0, i - 2), i).any { it.contains("lift(\"") })
         }
-        assertEquals(9, n)
-        assertEquals(7, Regex("""lift\("refuse", ev, why = "(off|empty|cell|selected|zone)"\)""").findAll(touch).count())
+        assertEquals(10, n)
+        assertEquals(8, Regex("""lift\("refuse", ev, why = "(off|empty|cell|selected|zone)"\)""").findAll(touch).count())
         val ime = body(source("ime/KineticaIME.kt"), "override fun onBarLift(lift: BarLift)")
         assertTrue(ime, ime.contains("BarLift.line(lift, currentGeometry?.keyWidthPx ?: 0f, since, lastKeyLabel, inHand)"))
         assertTrue(source("ime/KineticaIME.kt").contains("lastKeyDown = keyDownAt[key.id] ?: 0L"))
@@ -130,7 +163,7 @@ class ViewWiringSourceTest {
     }
 
     /**
-     * A held shift swaps both slides' step (Prefs.SHIFT_SWAPS_SLIDES): the slot is taken on a shift
+     * A held shift swaps both slides' step or selects (Prefs.SHIFT_SLIDE): the slot is taken on a shift
 
      * down with the switch on and freed at its lift or a cancel; a step under it spends the shift,
      * so no case menu opens and its lift does nothing; backspace reads its unit at every step.
@@ -138,18 +171,36 @@ class ViewWiringSourceTest {
     @Test
     fun aSlideUnderAHeldShiftSpendsIt() {
         val src = source("ui/KeyboardView.kt")
-        assertTrue(src.contains("shiftSwapsSlides && key?.type == KeyType.SHIFT && routeByPointer[pid] == ROUTE_SPECIAL && shiftPointer == -1"))
+        assertTrue(src.contains("shiftSlide != ShiftSlide.OFF && key?.type == KeyType.SHIFT && routeByPointer[pid] == ROUTE_SPECIAL && shiftPointer == -1"))
         val spend = body(src, "private fun spendShift(")
         assertTrue(spend.contains("if (pid == pendingHoldPid) cancelHold()"))
         assertTrue(spend.contains("if (pid == popupPointer) dismissPopup()"))
         assertTrue(spend.contains("routeByPointer[pid] = ROUTE_NONE"))
-        assertTrue(src.contains("        spendShift()\n        listener?.onCursorMove(dir, byWord)"))
-        assertTrue(src.contains("            spendShift()\n            listener?.onStageDelete(forward, unit)"))
+        assertTrue(src.contains("        val select = shiftSelects()\n        spendShift()\n        listener?.onCursorMove(dir, byWord, select)"))
+        assertTrue(src.contains("            if (shiftSelects()) backspaceSelects = true\n            spendShift()\n            listener?.onStageDelete(forward, unit)"))
         assertTrue(body(src, "private fun handleUp(").contains("if (pid == shiftPointer) {\n            shiftPointer = -1\n            applySlideFlip()"))
         assertTrue(body(src, "private fun cancelActivePointers(").contains("shiftPointer = -1\n        applySlideFlip()"))
         val slide = body(source("keys/BackspaceSlide.kt"), "fun move(")
         assertTrue("the unit is not read per step", slide.contains("val next = granularity"))
-        assertTrue(source("ime/KeyboardViews.kt").contains("kv.shiftSwapsSlides = ime.config.shiftSwapsSlides"))
+        assertTrue(source("ime/KeyboardViews.kt").contains("kv.shiftSlide = ime.config.shiftSlide"))
+    }
+
+    /**
+     * Under a selecting shift the step is never swapped; a backspace slide stepped under it keeps
+     * its span selected at the lift, deleting nothing; the latch clears at the next down and a cancel.
+     */
+    @Test
+    fun aSelectingShiftKeepsTheBackspaceSpanAndSwapsNoStep() {
+        val src = source("ui/KeyboardView.kt")
+        assertTrue(body(src, "private fun applySlideFlip(").contains("val flipped = shiftSlide == ShiftSlide.STEP && shiftPointer != -1"))
+        assertTrue(src.contains("private fun shiftSelects(): Boolean = shiftSlide == ShiftSlide.SELECT && shiftPointer != -1"))
+        assertTrue(src.contains("if (backspaceSelects) listener?.onKeepStagedSelected() else listener?.onCommitStagedDelete()"))
+        assertTrue(src.contains("backspacePointer = pid\n                backspaceSelects = false"))
+        assertTrue(src.contains("onStageCleared = {\n            backspaceSelects = false"))
+        val ime = source("ime/KineticaIME.kt")
+        val cursor = body(ime, "override fun onCursorMove(")
+        assertTrue(cursor.indexOf("if (emojiSearch.active) return") < cursor.indexOf("selectStep(direction, byWord)"))
+        assertTrue(body(ime, "override fun onKeepStagedSelected(").contains("backspace.keepStagedSelected()"))
     }
 
     /**
@@ -350,7 +401,8 @@ class ViewWiringSourceTest {
     fun theFrameLoopRunsWhileKeysAreLit() {
         val src = source("ui/KeyboardView.kt")
         val frame = src.substring(src.indexOf("override fun doFrame("), src.indexOf("invalidate()", src.indexOf("override fun doFrame(")))
-        assertTrue("doFrame stops before the lit keys fade", frame.contains("keyWake.anyLit(now)"))
+        assertTrue("doFrame asks every effect", frame.contains("val moving = movingEffects(now)"))
+        assertTrue("doFrame stops before the lit keys fade", body(src, "private fun movingEffects(").contains("keyWake.anyLit(now)"))
     }
 
     /** The search panel takes the bar's place and leaves the keys up: they type the query. */
@@ -378,12 +430,43 @@ class ViewWiringSourceTest {
     @Test
     fun theEmojiToneReachesThePaneAndTheSearch() {
         val views = source("ime/KeyboardViews.kt")
-        assertTrue(body(views, "fun openEmojiPicker(").contains("picker.tone = ime.config.emojiTone"))
+        // Both panes, through the one preparation each open runs.
+        assertTrue(body(views, "fun openEmojiPicker(").contains("preparePane(picker)"))
+        assertTrue(body(views, "fun openKaomojiPane(").contains("preparePane(pane)"))
+        assertTrue(body(views, "private fun preparePane(").contains("pane.tone = ime.config.emojiTone"))
         assertTrue(body(views, "fun applyViewConfig(").contains("ime.emojiPicker?.tone = ime.config.emojiTone"))
         val refresh = body(source("ime/EmojiSearchMode.kt"), "private fun refresh(")
         assertTrue(refresh.contains("shown = { assets.shown(it, tone) }"))
         assertTrue(refresh.contains(".map { assets.shown(it, tone) }"))
         assertTrue(body(source("ui/EmojiPickerView.kt"), "private fun buildGrid(").contains("assets.shown(entry, tone)"))
+    }
+
+    /** The kaomoji pane: closed wherever the emoji pane is, rebuilt with the views, a pick as text. */
+    @Test
+    fun theKaomojiPaneFollowsTheEmojiPane() {
+        val views = source("ime/KeyboardViews.kt")
+        assertTrue(body(views, "fun closeEmojiPicker(").contains("hideEmojiPicker(ime.kaomojiPicker)"))
+        val open = body(views, "fun openKaomojiPane(")
+        assertTrue(open.contains("ExtraCatalog.opens(mode)"))
+        assertTrue(open.contains("hidePane(ime.emojiPicker)"))
+        assertTrue(body(views, "fun openEmojiPicker(").contains("hidePane(ime.kaomojiPicker)"))
+        // A pick records its use and is written as text: no tone, no autospace of its own.
+        assertTrue(body(views, "private fun buildPane(").contains("onEmoji = { ime.learner.recordEmojiUse(it); ime.commitTracked(it) }"))
+        val ime = source("ime/KineticaIME.kt")
+        assertTrue(ime.contains("kaomojiPicker = null"))
+        assertTrue(ime.contains("config.kaomoji != previous.kaomoji"))
+        // The key mode opens it before Ctrl could take the key, in the search as in the field.
+        assertTrue(body(ime, "private fun onPunctuation(").contains("views.openKaomojiPane(\"key\")"))
+        assertTrue(body(source("ime/EmojiSearchMode.kt"), "fun onKeyTap(").contains("ime.views.openKaomojiPane(\"key\")"))
+        assertTrue(source("ime/EditorCommands.kt").contains("EditorAction.KAOMOJI -> ime.views.openKaomojiPane(\"action\")"))
+        // The bar and the menu drop the action under off; the settings lists follow the switch.
+        val apply = body(views, "fun applyViewConfig(")
+        assertEquals(2, Regex("kaomoji = ExtraCatalog.offered\\(ime.config.kaomoji\\)").findAll(apply).count())
+        assertTrue(source("settings/KeyboardPrefsFragment.kt").contains("wireKaomojiKeyModes()"))
+        for (f in listOf("ChordSettingsActivity", "EdgeSwipeSettingsActivity", "ExpansionSettingsActivity", "EditPageActivity")) {
+            assertTrue(f, source("settings/$f.kt").contains("KaomojiOffer.shortcutKinds("))
+        }
+        assertTrue(source("settings/ShortcutSetActivity.kt").contains("KaomojiOffer.listed("))
     }
 
         /** A hidden trail still steps its hue, or rainbow lit keys stay one colour. */
@@ -401,13 +484,22 @@ class ViewWiringSourceTest {
      */
     @Test
     fun aSymbolsListReachesItsKey() {
-        val page = body(source("ime/KeyboardViews.kt"), "fun symbolLayout(")
+        val page = body(source("ime/KeyboardViews.kt"), "private fun symbolPage(")
         assertTrue("the lists laid over the page", page.contains("SymbolRows.withLists(rows, lists)"))
         assertTrue("an action written by name runs", page.contains("list.map(AlphaLayouts::cell)"))
         assertTrue("an edit shows at once", source("ime/KineticaIME.kt").contains("config.symbolAlternates != previous.symbolAlternates"))
         val kv = source("ui/KeyboardView.kt")
         assertTrue("the edit jump knows a symbol", kv.contains("val symbolList = SymbolRows.carriesList(layout?.name, key)"))
         assertTrue("and opens it", kv.contains("if (symbol != null) listener?.onEditSymbolAlternates(symbol)"))
+    }
+
+    /** With the numbers row on, both symbol pages carry it, its digits' lists as on the letters. */
+    @Test
+    fun theSymbolPagesTakeTheNumbersRow() {
+        val page = body(source("ime/KeyboardViews.kt"), "fun symbolLayout(")
+        assertTrue("only with the row on", page.contains("if (!ime.config.numberRow) return built"))
+        assertTrue("page 2's top row offered to page 1", page.contains("SymbolRows.withNumberRow(built, symbolPage(SYMBOLS2))"))
+        assertTrue("the digits' lists", page.contains("LayoutMutations.withNumberRowLists("))
     }
 
     /**
@@ -417,13 +509,21 @@ class ViewWiringSourceTest {
     @Test
     fun keysArePlacedInTheirPagesOwnArrangement() {
         val rebuild = body(source("ui/KeyboardView.kt"), "private fun rebuild(")
-        assertTrue("the page's own mode", rebuild.contains("val mode = LayoutTransforms.modeFor(layoutMode, src.name)"))
-        assertTrue("keys placed in it", rebuild.contains("LayoutTransforms.apply(mode, k, w, h, sidePad)"))
-        assertTrue("the twin asked", rebuild.contains("val twinned = LayoutTransforms.twinsPad(src.name, mode, arrangement)"))
-        assertTrue("and drawn", rebuild.contains("val l = if (twinned) LayoutTransforms.twinPad(src) else src"))
-        assertTrue("touch reads what is drawn", rebuild.contains("layout = l"))
-        assertTrue("the block's key", rebuild.contains("val letter = LayoutTransforms.blockReference(l, twinned)"))
-        assertTrue("twin spacebars stay home", rebuild.contains("bridge = !twinned"))
+        assertTrue(
+            "the view places keys by the projection",
+            Regex("""LayoutTransforms\.project\(\s*src, layoutMode, landscapeArrangement,""").containsMatchIn(rebuild),
+        )
+        assertTrue("the spaceless zone from the same projection", rebuild.contains("spacelessWidthPct,") && rebuild.contains("spacelessEdges = p.spaceless"))
+        assertTrue("touch reads what is drawn", rebuild.contains("val l = p.layout") && rebuild.contains("layout = l"))
+        val project = body(source("layout/LayoutTransforms.kt"), "fun project(")
+        assertTrue("the page's own mode", project.contains("val mode = modeFor(layoutMode, src.name)"))
+        assertTrue("keys placed in it", project.contains("edges(mode, k, viewW, viewH, sidePadPx)"))
+        assertTrue("the twin asked", project.contains("val twinned = twinsPad(src.name, mode, arrangement)"))
+        assertTrue("and drawn", project.contains("val l = if (twinned) twinPad(src) else src"))
+        assertTrue("the block's key", project.contains("val letter = blockReference(l, twinned)"))
+        assertTrue("twin spacebars stay home", project.contains("bridge = !twinned"))
+        assertTrue("the size preview places keys the same way", source("ui/SizePreviewView.kt").contains("LayoutTransforms.project("))
+        assertTrue("the gap from the page's key width, before the insets", rebuild.indexOf("keyGapPx = KeyGlyphs.gapPx(density, p.unitPx)") in 0 until rebuild.indexOf("insetRect(rect)"))
     }
 
     /** Both the bar's words and its recent columns are shortened by one rule, which follows the switch. */
@@ -552,7 +652,7 @@ class ViewWiringSourceTest {
         val down = body(view, "private fun handleDown(")
         assertTrue("the down point is not held", down.contains("trailRenderer.startStream(stream)\n                    trailLeadIn.begin(pid, x, y, t)"))
         val up = body(view, "private fun handleUp(")
-        assertTrue("the lift lays no dot", up.contains("trailAtLift(engine?.onPointerUp(pid, x, y, t), pid, x, y, t)"))
+        assertTrue("the lift lays no dot", up.contains("val token = engine?.onPointerUp(pid, x, y, t)\n                    trailAtLift(token, pid, x, y, t)"))
         val lift = body(view, "private fun trailAtLift(")
         assertTrue("a tap lays no dot", lift.contains("is TapToken -> trailRenderer.addDot(token.streamId, downXByPointer[pid], downYByPointer[pid], t)"))
     }

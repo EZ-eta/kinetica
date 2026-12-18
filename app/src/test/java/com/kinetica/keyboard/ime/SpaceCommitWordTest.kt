@@ -24,6 +24,8 @@
 
 package com.kinetica.keyboard.ime
 
+import com.kinetica.keyboard.settings.EnterCorrects
+import com.kinetica.keyboard.settings.Prefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,7 +56,8 @@ class SpaceCommitWordTest {
         privateMode: Boolean = false,
         addressField: Boolean = false,
         selection: Int = 0,
-    ): Boolean = tapCommitMayCorrect(hasSwipe, literal, privateMode, addressField, selection)
+        enterAllows: Boolean = true,
+    ): Boolean = tapCommitMayCorrect(hasSwipe, literal, privateMode, addressField, selection, enterAllows)
 
     @Test
     fun tappedLettersAreWrittenAsTypedUnlessAutocorrectFires() {
@@ -84,6 +87,37 @@ class SpaceCommitWordTest {
         assertFalse(gate(privateMode = true))
         assertFalse(gate(addressField = true))
         assertFalse(gate(selection = 7))
+        assertFalse(gate(enterAllows = false))
+    }
+
+    @Test
+    fun enterLetsACorrectionInByTheSetting() {
+        // #78: a search ran on the correction. Any other delimiter still corrects.
+        for (choice in EnterCorrects.entries) assertTrue(enterMayCorrect(choice, EnterKind.NONE))
+        assertTrue(enterMayCorrect(EnterCorrects.ALWAYS, EnterKind.ACTION))
+        assertTrue(enterMayCorrect(EnterCorrects.ALWAYS, EnterKind.NEWLINE))
+        assertTrue(enterMayCorrect(EnterCorrects.NEW_LINE, EnterKind.NEWLINE))
+        assertFalse(enterMayCorrect(EnterCorrects.NEW_LINE, EnterKind.ACTION))
+        assertFalse(enterMayCorrect(EnterCorrects.NEVER, EnterKind.NEWLINE))
+        assertFalse(enterMayCorrect(EnterCorrects.NEVER, EnterKind.ACTION))
+        assertEquals(EnterCorrects.ALWAYS, EnterCorrects.fromPref(Prefs.DEFAULT_ENTER_CORRECTS))
+        assertEquals(EnterCorrects.ALWAYS, EnterCorrects.fromPref("sometimes"))
+        assertEquals(EnterCorrects.NEW_LINE, EnterCorrects.fromPref("newline"))
+    }
+
+    @Test
+    fun everyEnterNamesItsKindBeforeTheWordIsCommitted() {
+        // The service has no JVM reach: each Enter path passes what it does to the commit.
+        val ime = ImeSources.declaring("internal fun onEnter(").text
+        val onEnter = ime.substring(ime.indexOf("internal fun onEnter("), ime.indexOf("\n    }\n", ime.indexOf("internal fun onEnter(")))
+        val tap = onEnter.indexOf("val r = EnterBehavior.tap(")
+        val fin = onEnter.indexOf("commit.finalizePendingWord(if (r is EnterBehavior.Result.Action) EnterKind.ACTION else EnterKind.NEWLINE)")
+        assertTrue("the tap reads what enter does first", tap in 0 until fin)
+        assertTrue("the hold's action", ime.contains("EnterBehavior.holdAction(editorState, config.enterHoldSends)?.let {\n                    commit.finalizePendingWord(EnterKind.ACTION)"))
+        assertTrue("the hold's newline", ime.contains("NEWLINE_ALTERNATE) {\n                commit.finalizePendingWord(EnterKind.NEWLINE)"))
+        val commit = ImeSources.declaring("fun finalizePendingWord(").text
+        assertTrue(commit.contains("val enterAllows = enterMayCorrect(ime.config.enterCorrects, enter)"))
+        assertTrue(commit.contains("ime.editorState.addressField, selection, enterAllows,"))
     }
 
     @Test

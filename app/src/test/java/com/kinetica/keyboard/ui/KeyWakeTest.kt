@@ -37,7 +37,7 @@ class KeyWakeTest {
     @Test
     fun aCrossedKeyFadesToNothingByTheFadeTime() {
         val w = wake()
-        w.mark(4, 120f, 1_000)
+        w.mark(4, 120, 1_000)
         assertEquals(1f, w.lightAt(4, 1_000), 0f)
         assertEquals(0.5f, w.lightAt(4, 1_000 + KeyWake.FADE_MS / 2), 1e-4f)
         assertEquals(0f, w.lightAt(4, 1_000 + KeyWake.FADE_MS), 0f)
@@ -48,31 +48,31 @@ class KeyWakeTest {
     fun aKeyCrossedAgainStartsOver() {
         // `level`: the l is crossed twice; the second crossing must not finish the first's fade.
         val w = wake()
-        w.mark(8, 0f, 1_000)
-        w.mark(8, 30f, 1_300)
+        w.mark(8, 0, 1_000)
+        w.mark(8, 30, 1_300)
         assertEquals(1f, w.lightAt(8, 1_300), 0f)
         assertTrue(w.lightAt(8, 1_000 + KeyWake.FADE_MS) > 0f)
-        assertEquals(30f, w.hueOf(8), 0f)
+        assertEquals(30, w.colorOf(8))
     }
 
     @Test
-    fun eachKeyKeepsTheHueItWasCrossedIn() {
-        // Two thumbs, one on each half, each in its own hue; and rainbow steps per key.
+    fun eachKeyKeepsTheColourItWasCrossedIn() {
+        // Two thumbs, one on each half, each in its own colour; and rainbow steps per key.
         val w = wake()
-        w.mark(1, 0f, 1_000)
-        w.mark(20, 60f, 1_010)
-        w.mark(2, 30f, 1_050)
-        assertEquals(0f, w.hueOf(1), 0f)
-        assertEquals(60f, w.hueOf(20), 0f)
-        assertEquals(30f, w.hueOf(2), 0f)
+        w.mark(1, 0, 1_000)
+        w.mark(20, 60, 1_010)
+        w.mark(2, 30, 1_050)
+        assertEquals(0, w.colorOf(1))
+        assertEquals(60, w.colorOf(20))
+        assertEquals(30, w.colorOf(2))
     }
 
     @Test
     fun anyLitOnlyWhileAKeyIsLit() {
         val w = wake()
         assertFalse(w.anyLit(1_000))
-        w.mark(3, 0f, 1_000)
-        w.mark(9, 0f, 1_200)
+        w.mark(3, 0, 1_000)
+        w.mark(9, 0, 1_200)
         assertTrue(w.anyLit(1_000 + KeyWake.FADE_MS))
         assertFalse(w.anyLit(1_200 + KeyWake.FADE_MS))
     }
@@ -80,12 +80,12 @@ class KeyWakeTest {
     @Test
     fun aNewLayoutClearsWhatWasLit() {
         val w = wake(30)
-        w.mark(3, 0f, 1_000)
+        w.mark(3, 0, 1_000)
         w.resize(30)
         assertEquals(0f, w.lightAt(3, 1_000), 0f)
         assertFalse(w.anyLit(1_000))
         w.resize(10)
-        w.mark(25, 0f, 1_000)
+        w.mark(25, 0, 1_000)
         assertFalse("a key past the layout lights nothing", w.anyLit(1_000))
     }
 

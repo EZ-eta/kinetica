@@ -41,6 +41,12 @@ object EmojiRecents {
      */
     const val MAX = 24
 
+    /**
+     * Rows read at startup: the panes split one table by set, so 24 rows of emoji must not leave
+     * the kaomoji pane empty.
+     */
+    const val SEED = 200
+
     /** One emoji's usage, free of Room and of Android. */
     data class Use(val emoji: String, val count: Int, val updatedAt: Long)
 

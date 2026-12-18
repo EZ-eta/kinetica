@@ -28,6 +28,29 @@ https://github.com/user-attachments/assets/7bfdabe4-c265-4b40-8db1-c9eb0d9b14d7
 
 <img width="3978" height="1630" alt="Themes" src="https://github.com/user-attachments/assets/2f3935ab-51e2-45b7-befe-e52cf2b9b96a" />
 
+## New in 4.0
+
+- Motion (Theme and look, each off): tap circles, a key spring, a touch pill that shows the letter
+  under your thumb, wind after a swipe, the word flying into the bar, a rhythm meter on the spacebar.
+- Trail styles: phosphor beam and waveform beside classic; a gradient, an RGB split on fast strokes,
+  and a rainbow both thumbs share.
+- Feel, on the settings home: Standard, Calm, Swift or Lively sets timing, vibration and motion in
+  one pick.
+- A tick for each key a swipe crosses (Typing, off).
+- Kaomoji and text symbols (Keys, off): tabs in the emoji pane, or a pane of their own.
+- Emoji for the word (Suggestion bar, off): `pizza` or `haha` offers its emoji on the bar.
+- Word lists: new words apart from list words you reweighted; *Look up a word* shows where any word
+  stands and changes it there. A word's case can be set by hand.
+- A capital learned on a common word no longer takes over its lowercase.
+- Daily backup into a folder you pick (Backup, off), four weeks kept, any day restored.
+- Large screens keep their own sizes and layout, apart from the phone's.
+- New choices: Enter accepts a correction (always, only on a new line, never); word slides stop at
+  whole words, pieces or every mark; held shift on a slide swaps the step or selects text.
+- The voice key can open the keyboard you pick.
+- Faster decoding of two-thumb words.
+
+The full list is in the [4.0 release notes](https://github.com/EZ-eta/kinetica/releases/tag/v4.0.0).
+
 ## New in 3.3
 
 - Tap calibration: tap a few given words, and each key is read where your thumbs land on it.
@@ -125,7 +148,7 @@ channel can install and update over the other.
 - One stray tap inside a word is read as no letter when nothing else fits. A touch between keys or
   in the split gap types the nearest letter.
 - Tap calibration (Typing): tap a set of given words twice, and each key is read where your thumbs
-  land on it, portrait and landscape apart. It is used only when it read more taps right than your
+  land on it, each screen and orientation apart. It is used only when it read more taps right than your
   taps alone, and it stops if it starts losing taps on your typing. Swipes are read as drawn.
 - *Tap tolerance* (Typing, off): a word typed with taps only also reads the key straight above or
   below each tap.
@@ -148,7 +171,11 @@ channel can install and update over the other.
   in (off by default). They have their own text size and a swipe direction to choose.
 - *Word dropdowns on the bar* (Typing, off): your last three words as chips, in place of recent
   words. Tap one for a list of the words it beat; swipe right on a word in the list to block it,
-  unlearn it or change its case; Retype under the list writes it again.
+  unlearn it or change its case; Retype under the list writes that word again. A field opened on
+  text shows its last three words at once.
+- *Emoji for the word* (Suggestion bar, off): one or two emoji after the words when the word names
+  them, such as `pizza` or `haha`; a tap puts the emoji in the word's place. *Keep the emoji after
+  the word* (off) leaves them up after the word is written.
 - *Bold the word space writes* (Suggestion bar, off): only the word a space would write is bold, and
   the letters you tapped come second.
 - *Mark new and personal words* (Suggestion bar, off): `+` learned when you write it, `?` unknown,
@@ -179,17 +206,19 @@ channel can install and update over the other.
 - Tap inside a word you wrote and the bar offers what it had when you wrote it, then the word's
   spelling neighbours; a pick replaces the whole word.
 - Backspace to the end of a word to keep working on it with taps or swipes.
-- Slide along the spacebar to move the cursor, by letter or by word, with a tick per step. Hold
-  shift with the other thumb to swap the step, on the spacebar and the backspace slide (Shortcuts
-  and gestures > Swipes and slides > *Hold shift to swap the slide step*, off).
+- Slide along the spacebar to move the cursor, by letter or by word, with a tick per step.
+  *Hold shift while sliding* (Shortcuts and gestures > Swipes and slides): Nothing (the default);
+  Swap the step, by letter instead of word or the other way; or Select text, where the spacebar
+  selects from where the slide began and a backspace slide leaves what it marked selected.
 - An editing page, opened by a slide up on `?123`: Select, Select all, Copy, Paste, Ctrl, Cut, Tab,
   Home, End, the arrows, word left and right, Page up and down, Undo, Redo and forward delete. Held keys
   repeat, and each names what it did on the spacebar. Any key can be changed, up to four rows,
   Shift+Tab among them (Keys > Editing page). Its `?123` opens the symbols, a slide right on it the
   number pad.
 - Slide left from backspace to mark words for deletion; slide back to keep them, lift to delete.
-  The distance per word can be set, and word slides, backspace's and the spacebar's, can stop at
-  punctuation, so a link goes a piece at a time (Shortcuts and gestures > Swipes and slides). A
+  The distance per word can be set. *Word slides stop at* (Shortcuts and gestures > Swipes and
+  slides), for backspace and the spacebar: Whole words, a word with its punctuation; Pieces, so a
+  link goes a piece at a time and quotes and brackets stay with their word; or Every mark. A
   contraction is one step, and a word step stops at each line break. With shift held, the step
   changes in the middle of a slide, and sliding back returns letters after words.
 - A tap on backspace can take back the last tap or swipe of the word in progress, or of the word
@@ -201,6 +230,8 @@ channel can install and update over the other.
   lowercase, Title case, UPPERCASE.
 - Enter searches, sends or goes where the app asks for it, and its label says which; hold it for a
   new line (Typing, on). In a chat box, *Hold enter to send* swaps the two (Typing, off).
+  *Enter accepts a correction* (Typing): Always, as a space does; Only on a new line, so a search
+  or a send goes as typed; or Never.
 - Keys that fit the field: `@` on the comma in an email field, `/` in a web address, `.com`, `.net`
   and `.org` on the period in both, no capital at their start (Typing, on). Number and phone fields
   can open on the number pad (Typing, off).
@@ -240,10 +271,13 @@ channel can install and update over the other.
 - Text expansions: a short trigger becomes longer text, fired by the Expand action. A trigger can
   have several targets, picked on the bar, and targets can chain. A capital in the trigger can be
   matched exactly, ignored, or carried into the text (`Andor` gives `And/or`), set on the Text
-  expansions screen. A space inside a trigger is an error, with a button to remove it.
+  expansions screen. A space inside a trigger is an error, with a button to remove it. *Offer to
+  add a missing trigger* (off): when Expand finds nothing, the bar offers to add one for what you
+  typed. Add starts from the text in the filter.
 - A chord, an edge swipe or an expansion can type text, run an action (paste, copy, undo and redo,
   Tab, the arrows, Home, End, Esc, forward delete, the date, the time, the date and time, clean
-  links, copy or cut the line, clipboard history, emoji search, voice input, the editing page) or
+  links, copy or cut the line, clipboard history, emoji search, kaomoji, look up the word, voice
+  input, the editing page) or
   press a key combination: Ctrl, Alt and Shift, each optional, and a key (Ctrl+C, Alt+Tab,
   Shift+Tab, Ctrl+Del).
 - Date and time formats (Suggestion bar > *Date and time formats*): the phone's, ISO `2025-12-31`,
@@ -258,7 +292,8 @@ channel can install and update over the other.
 - Voice input: the `∿` action, on the bar, a chord or an edge swipe, hands the field to a voice
   keyboard you install, such as Voxscribe or FUTO Voice Input (source-available, uses the network
   for its models). Kinetica records nothing and asks for no microphone permission. With none turned
-  on it opens Settings > Voice input.
+  on it opens Settings > Voice input. *Keyboard for the voice key* (Voice input): Automatic, or any
+  keyboard turned on, whose own mic you then use.
 
 ### Keys and layout
 
@@ -276,6 +311,12 @@ channel can install and update over the other.
   height and can be split to the edges, centred or full width. An unfolded phone or a tablet held
   upright uses the landscape arrangement (Size and layout, on). Split, the symbol pages split too,
   and the number pad and the editing page show whole on each side.
+- Large screens, 600 dp or more on the short side, keep their own height, layout mode,
+  arrangement, split gap, margins, handle and bar, upright and sideways, apart from the phone's.
+  The first visit starts from the nearest group. Tap calibration and the background image's cut
+  are kept per screen too.
+- *Spaceless zone width* (Size and layout): the share of the spacebar that ends a word without a
+  space, with Spaceless space on; on a split keyboard it stays under the left half.
 - Landscape keeps its own margins, middle row width, handle, bar height and text sizes, in its own
   group of Size and layout.
 - Height by dragging the handle above the bar, side and bottom margins, a live size preview.
@@ -292,6 +333,11 @@ channel can install and update over the other.
   Search or the Emoji search shortcut: a panel takes the bar's place and the keys type the query;
   what you pick joins Frequently used. Also on the comma's long-press (Keys, off). People and hands
   in one skin tone of your choice (Keys > Emoji skin tone).
+- *Kaomoji and symbols* (Keys, off): 202 kaomoji and 778 text symbols (arrows, checks and crosses,
+  stars, currency, maths), as two tabs after the flags or a pane of their own, with search. A
+  shortcut action and the comma or period key can open them.
+- *Tick for each key a swipe crosses* (Typing, off): a short buzz per new key under a stroke, with
+  its own strength and least gap.
 - Words per minute on the spacebar while you type (Keys, off).
 
 ### Look
@@ -302,8 +348,17 @@ channel can install and update over the other.
 - A background image under the keyboard, fitted separately for portrait and landscape, with its
   own opacity and the keys' (Theme and look).
 - A swipe shows as a trail from where the finger lands, as the keys it crosses lighting up, or
-  both, and a tap as a dot; in one colour, a colour you type, the theme's colour, or rainbow. The
-  trail can stay until the word ends (Theme and look, off), and has its own width and opacity.
+  both, and a tap as a dot; in one colour, a colour you type, the theme's colour, rainbow (each
+  thumb's hue runs on, a step per touch) or a shared rainbow for both thumbs. The trail can stay
+  until the word ends (Theme and look, off), and has its own width and opacity.
+- *Trail style*: classic, phosphor beam (a core and an afterglow, brighter where the thumb dwells)
+  or waveform (amplitude by speed, frequency by curvature). *Trail gradient* to a second colour,
+  along its length, by speed or one per thumb, and *RGB split* on fast strokes (off). Each for the day and the night
+  look apart.
+- Motion (Theme and look > Both looks > Motion, each off): tap circles from the thumb or the key, a
+  key spring, a touch pill over the thumb that shows the letter under it, wind (the trail blown
+  away after a swipe, with its strength), word flight into the bar, and a rhythm meter on the
+  spacebar. None runs with the phone's animations off, in zen mode or in a private field.
 - Day and night looks (Theme and look, off): a second look, with its own theme, colours, image,
   trail and borders, shows while the phone is in dark theme. Switching it on starts it as a copy
   of the day look.
@@ -340,19 +395,31 @@ channel can install and update over the other.
   in lowercase counts against the capital, and shift down on it forgets the capital. Long words you
   have taught it complete from their first letters (`fakeco` offers `FakeCompanyName`); tapped as
   `Fake`, shift, `CompanyName`, it stays one word past the automatic space.
-- Phrase learning (optional): which word you tend to type after which.
-- Dictionary: learned and blocked words per language, with search, by most used, A to Z, newest
-  added or last used. *Capitals only* lists the words kept with a capital; a tick writes them
-  lowercase again. Add a word there with its capitals and a count. Import of an AOSP word list,
-  merged on the phone.
+- *Learn phrases you type* (Typing > Learning, off): which word you tend to type after which, to
+  guess the next one better; a suggested next word you keep passing over drops. Never across a line
+  break or a mark.
+- A capital learned on a word the bundled list holds lowercase comes second from two votes and
+  leads from three, so `Done` written twice is offered beside `done`, not over it.
+- Dictionary: per language, *New words* (in no bundled list), *List words you reweighted* and
+  *Blocked words*, each with search, ticks and orders (most used, A to Z, newest, last used).
+  *Capitals only* lists the words kept with a capital; the `Aa` / `aa` button on a row sets its
+  case by hand, and it stays. Add a word there with its capitals and a count. Import of an AOSP
+  word list, merged on the phone.
+- *Look up a word* (Dictionary, a long press on a listed word, or the bar's Look up the word
+  action): its list row, how often you typed it, its capital, a block; add or raise it, set its
+  case, forget, block or unblock it there.
 - *Slides learn in private fields* (Typing > Learning, off): in a field that asks for no learning,
   such as an incognito tab, sliding a held suggestion still changes its weight. Never in a password
   field.
 - Backup: every setting, learned word and shortcut in one text file, the background image too if
-  you tick it, restored with progress; the last restore can be undone.
+  you tick it, restored with progress; the last restore can be undone. *Daily backup* (Backup,
+  off): once a day, when the keyboard opens, into a folder you pick: a full copy each week and each
+  day's changes, four weeks kept. *Restore a day* replays it, merged or replacing, with the undo.
 
 ### Settings
 
+- *Feel* on the home screen: Standard, Calm, Swift or Lively sets the space's timing, vibration
+  and motion in one pick; any change after it reads Custom.
 - Two groups on the home screen, Everyday and More, each row with an icon, a summary and its
   current value. A search row on top knows several words for each setting, and keeps the query:
   back from a result returns to the results.

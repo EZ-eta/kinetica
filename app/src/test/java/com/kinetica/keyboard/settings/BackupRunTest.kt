@@ -55,11 +55,21 @@ class BackupRunTest {
     }
 
     @Test
+    fun theDailyBackupsSwitchFolderAndRunsStayOnThePhone() {
+        // An import must not start writing on a phone with no folder, nor a diff carry yesterday's run.
+        for (key in listOf(
+            Prefs.DAILY_BACKUP, Prefs.DAILY_BACKUP_PHRASES, Prefs.DAILY_BACKUP_TREE,
+            Prefs.DAILY_BACKUP_LAST, Prefs.DAILY_BACKUP_TRIED, Prefs.DAILY_BACKUP_FAILURE,
+        )) {
+            assertFalse(key, Backup.carried(key))
+        }
+    }
+
+    @Test
     fun theBackgroundImageStampStaysOnTheDevice() {
         // The file is not in the backup; a restored stamp would name an image that is not there.
         assertFalse(Backup.carried(Prefs.BACKDROP))
-        assertFalse(Backup.carried(Prefs.BACKDROP_CROP))
-        assertFalse(Backup.carried(Prefs.BACKDROP_CROP_LANDSCAPE))
+        for (cut in Prefs.BACKDROP_CROPS) assertFalse(cut, Backup.carried(cut))
         assertTrue(Backup.carried(Prefs.BACKDROP_ALPHA))
         assertTrue(Backup.carried(Prefs.KEY_ALPHA))
     }

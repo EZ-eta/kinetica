@@ -54,8 +54,8 @@ android {
         applicationId "com.kinetica.keyboard"
         minSdk 26
         targetSdk 34
-        versionCode 147
-        versionName "3.3.0"
+        versionCode 163
+        versionName "4.0.0"
     }
 
     sourceSets {

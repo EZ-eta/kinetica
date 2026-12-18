@@ -142,6 +142,7 @@ class EmojiSearchSourceTest {
     fun anEmptyQueryFillsTheStripPastTheRecents() {
         // A strip with no picks behind it showed nothing at all.
         val refresh = body(mode, "private fun refresh()")
-        assertTrue(refresh.contains("EmojiRecents.strip(recents, assets.catalog.entries"))
+        assertTrue(refresh.contains("val head = if (scope.emoji) assets.catalog.entries else assets.kaomoji.entries"))
+        assertTrue(refresh.contains("EmojiRecents.strip(recents, head.take("))
     }
 }

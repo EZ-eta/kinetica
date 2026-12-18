@@ -58,6 +58,27 @@ class EmojiAssets(private val context: Context) {
         read("emoji/emoji.tsv") { EmojiCatalog.parse(it, ::canDraw) } ?: EmojiCatalog(emptyList())
     }
 
+    private fun drawsAsText(text: String): Boolean = EmojiCatalog.drawsAsText(text, ::canDraw)
+
+    /**
+     * The hand-written kaomoji and the text symbols: the second set ([ExtraCatalog]). Text, not
+     * emoji: checked a character at a time, never as one glyph.
+     */
+    val kaomoji: EmojiCatalog by lazy {
+        read("emoji/kaomoji.tsv") { EmojiCatalog.parse(it, ::drawsAsText) } ?: EmojiCatalog(emptyList())
+    }
+
+    val symbols: EmojiCatalog by lazy {
+        read("emoji/symbols.tsv") { EmojiCatalog.parse(it, ::drawsAsText) } ?: EmojiCatalog(emptyList())
+    }
+
+    /** Both, searched in English on their own lines' words. */
+    val extraSources: List<EmojiSearch.Source> by lazy {
+        listOf(kaomoji, symbols).map { EmojiSearch.Source(it.entries, listOf(it.ownWords())) }
+    }
+
+    fun isExtra(text: String): Boolean = text in kaomoji.texts || text in symbols.texts
+
     private val words = HashMap<String, List<EmojiCatalog.Words>>()
 
     /** One language's words, loaded on its first search; a language without a file has none. */

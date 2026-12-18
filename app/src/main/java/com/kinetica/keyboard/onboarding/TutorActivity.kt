@@ -72,6 +72,7 @@ class TutorActivity : AppCompatActivity() {
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         val config = KeyboardConfig.from(
             prefs,
+            ScreenOrientation.enter(resources.configuration, prefs),
             ScreenOrientation.landscape(resources.configuration, prefs),
             LookSets.systemNight(resources.configuration.uiMode),
         )

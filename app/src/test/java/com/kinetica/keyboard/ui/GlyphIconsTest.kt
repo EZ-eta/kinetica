@@ -50,7 +50,7 @@ class GlyphIconsTest {
 
     @Test
     fun everyActionHasAnIconButTheOnesKeptAsText() {
-        val kept = setOf(EditorAction.ESCAPE, EditorAction.CASE_LOWER, EditorAction.CASE_TITLE, EditorAction.CASE_UPPER)
+        val kept = setOf(EditorAction.ESCAPE, EditorAction.CASE_LOWER, EditorAction.CASE_TITLE, EditorAction.CASE_UPPER, EditorAction.KAOMOJI)
         for (a in EditorAction.entries) {
             if (a in kept) assertNull("$a keeps its symbol", GlyphIcons.resOf(a))
             else assertNotNull("$a has no icon", GlyphIcons.resOf(a))

@@ -254,6 +254,34 @@ class EditorStateTest {
         assertFalse(stateForField(EditorState.TRY_FIELD_OPTION, own, null).ownTryField)
     }
 
+    /**
+     * The try field asks for no learning, as the settings' own field, so the kept trail faded there
+     * and its switch could not be tried. Another app's no-learning field, a forged option and a
+     * password field still fade it.
+     */
+    @Test
+    fun theTryFieldKeepsTheTrailOtherNoLearningFieldsDoNot() {
+        val own = "com.kinetica.keyboard.dev"
+        fun field(options: String?, pkg: String, inputType: Int = InputType.TYPE_CLASS_TEXT) = EditorState.from(
+            EditorInfo().also {
+                it.inputType = inputType
+                it.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                it.privateImeOptions = options
+                it.packageName = pkg
+            },
+            own,
+        )
+        val tryField = field(EditorState.TRY_FIELD_OPTION, own)
+        assertTrue(tryField.teachesNothing)
+        assertTrue(tryField.keepsTrail)
+        assertFalse(field(null, "org.other.app").keepsTrail)
+        assertFalse(field(EditorState.TRY_FIELD_OPTION, "org.other.app").keepsTrail)
+        assertFalse(field(null, own).keepsTrail)
+        val password = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        assertFalse(field(EditorState.TRY_FIELD_OPTION, own, password).keepsTrail)
+        assertTrue(stateFor(InputType.TYPE_CLASS_TEXT).keepsTrail)
+    }
+
     @Test
     fun theCalibrationFieldNamesItsWordFromTheKeyboardsOwnPackageOnly() {
         val own = "com.kinetica.keyboard"

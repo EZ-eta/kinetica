@@ -83,9 +83,12 @@ class SettingsWiringSourceTest {
         val src = source("DictionarySettingsActivity.kt")
         assertFalse("Learned words must show at 0 words", src.contains("if (s.personalWords > 0)"))
         assertFalse("an empty list must still open", body(src, "private fun showPersonalWords(").contains("rows.isEmpty()"))
-        val add = body(src, "private fun addWords(")
+        // Every list writes through WordWrites: one reload per action, the add through LearnedWordAdd.
+        val writes = source("WordWrites.kt")
+        val add = writes.substringAfter("fun add(").substringBefore("\n\n    ")
         assertTrue("an add writes through LearnedWordAdd", add.contains("LearnedWordAdd.write("))
-        assertTrue("one reload per add", add.split("bumpGeneration()").size == 2)
+        val write = body(writes, "private fun write(")
+        assertTrue("one reload per action", write.split("bumpGeneration()").size == 2)
     }
 
     @Test
@@ -205,14 +208,26 @@ class SettingsWiringSourceTest {
     }
 
     @Test
-    fun lowercaseTickedClearsTheCapitalAndKeepsTheCount() {
-        // The capital and its votes go, the row and its count stay; the keyboard reloads.
+    fun theCaseButtonWritesALockedCase() {
+        // Every learned list carries the button; a tap writes the other spelling, locked, then reloads.
         val src = source("DictionarySettingsActivity.kt")
-        val body = src.substringAfter("private fun lowercaseWords(").substringBefore("\n    private fun ")
-        assertTrue(body.contains("dao.setCase(w.lowercase(), lang, null, 0)"))
-        assertTrue(body.contains("bumpGeneration()"))
+        assertTrue(src.contains("caseMark = PersonalWordRows::caseMark,"))
+        assertTrue(src.contains("writes.setCase(lang, row.word, PersonalWordRows.caseToggle(row)) {"))
+        val body = source("WordWrites.kt").substringAfter("fun setCase(").substringBefore("\n\n    ")
+        assertTrue(body.contains("setCase(word.lowercase(), lang, display, KineticaConstants.CASE_VOTES_LOCKED)"))
+        // The list shows each row as it is written, which needs the list's split first.
+        assertTrue(src.contains("split.newWords.map(PersonalWordRows::shown), split.reweighted.map(PersonalWordRows::shown)"))
+    }
+
+    @Test
+    fun lowercaseTickedLocksTheLowercaseAndKeepsTheCount() {
+        // The lowercase stored as the case, locked; the row and its count stay; the keyboard reloads.
+        val src = source("DictionarySettingsActivity.kt")
+        val body = source("WordWrites.kt").substringAfter("fun lowercase(").substringBefore("\n\n    ")
+        assertTrue(body.contains("dao.setCase(w.lowercase(), lang, w.lowercase(), KineticaConstants.CASE_VOTES_LOCKED)"))
+        assertTrue(body.contains("write(onDone, "))
         assertFalse(body.contains("dao.delete("))
-        assertTrue(src.contains("if (capitalsOnly) lowercaseWords(lang, words) else raiseWords(lang, words)"))
+        assertTrue(src.contains("if (capitalsOnly) writes.lowercase(lang, words, ::refresh) else writes.raise(lang, words, ::refresh)"))
         assertTrue(src.contains("capital = row.display,"))
     }
 }

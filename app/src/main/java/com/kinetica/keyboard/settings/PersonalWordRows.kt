@@ -24,7 +24,8 @@
 
 package com.kinetica.keyboard.settings
 
-import com.kinetica.keyboard.engine.AccentFolder
+import com.kinetica.keyboard.engine.DictionaryLoader.CapitalTier
+import com.kinetica.keyboard.engine.DictionaryLoader.LearnedCase
 import com.kinetica.keyboard.engine.KineticaConstants
 
 /**
@@ -80,14 +81,81 @@ object PersonalWordRows {
         val addedAt: Long,
         val usedAt: Long,
         val capital: String? = null,
+        /** The list row of the word's key, for a list word reweighted; 0 for none. */
+        val rank: Int = 0,
+        /** The tail row of the word's key, when the list lacks it; 0 for none. */
+        val tailRank: Int = 0,
+        /** The votes on [capital]; [KineticaConstants.CASE_VOTES_LOCKED] for a case set by hand. */
+        val caseVotes: Int = 0,
+        /** The bundled list holds the word lowercase, so its capital has the higher bar to lead. */
+        val listLowercase: Boolean = false,
+        /** The list's or tail's only spelling of the word, a capital ([listCapital]); null for none. */
+        val listCapital: String? = null,
     )
 
     /**
      * The rows that hold a stored capital, each shown by it. Unsettled ones too: a capital
-     * learned from a few sentence starts is the one to clean, and it may settle later.
+     * learned from a few sentence starts is the one to clean, and it may settle later. A lowercase
+     * set by hand is no capital.
      */
     fun capitalsOnly(rows: List<Row>): List<Row> =
-        rows.mapNotNull { row -> row.capital?.let { row.copy(word = it) } }
+        rows.mapNotNull { row -> row.capital?.takeIf(::hasCapital)?.let { row.copy(word = it) } }
+
+    private fun hasCapital(s: String): Boolean = s != s.lowercase()
+
+    /**
+     * The spelling [row]'s word is written with, as the load places it: a leading learned case
+     * (a lowercase set by hand too), the lowercase under a second capital, else the list's own
+     * capital for a word it holds only capitalized (`Paris`), else the word.
+     */
+    fun written(row: Row): String {
+        val key = row.word.lowercase()
+        val case = row.capital?.takeIf { it.lowercase() == key }?.let { LearnedCase(it, row.caseVotes) }
+        val tier = case?.tier(row.listLowercase) ?: CapitalTier.NONE
+        return when {
+            case != null && tier == CapitalTier.LEADS -> case.display
+            tier == CapitalTier.SECOND -> key
+            else -> row.listCapital ?: row.word
+        }
+    }
+
+    /** Whether the user set [row]'s case by hand: votes no longer move it. */
+    fun caseLocked(row: Row): Boolean = row.caseVotes == KineticaConstants.CASE_VOTES_LOCKED
+
+    /** [row] shown by the spelling it is written with ([written]). */
+    fun shown(row: Row): Row = row.copy(word = written(row))
+
+    /**
+     * The case button's mark, `Aa` or `aa`, read off the spelling the row shows, so a tap flips
+     * what is on screen: [shown] in the lists, the stored capital under Capitals only. Null for a
+     * word whose letters have no case.
+     */
+    fun caseMark(row: Row): String? = when {
+        row.word.none { it.isUpperCase() || it.isLowerCase() } -> null
+        hasCapital(row.word) -> CASE_MARK_CAPITAL
+        else -> CASE_MARK_LOWER
+    }
+
+    /**
+     * The spelling a tap on [row]'s case button writes, locked: lowercase when the row shows a
+     * capital, else the stored capital (`GitHub` kept), the list's own (`iPhone`), or the word with
+     * its first letter capitalized.
+     */
+    fun caseToggle(row: Row): String {
+        val key = row.word.lowercase()
+        if (hasCapital(row.word)) return key
+        return row.capital?.takeIf(::hasCapital) ?: row.listCapital ?: key.replaceFirstChar { it.titlecase() }
+    }
+
+    /**
+     * The list's own capital for [key] when the list holds the word only capitalized (`Paris`,
+     * a German noun), which the load writes for it; null when the list holds it lowercase.
+     */
+    fun listCapital(key: String, spellings: List<String>): String? =
+        if (key in spellings) null else spellings.firstOrNull { it != key && it.lowercase() == key }
+
+    const val CASE_MARK_CAPITAL = "Aa"
+    const val CASE_MARK_LOWER = "aa"
 
     /**
      * [rows] in [order]: [Order.MOST_USED] as [sortedForDisplay]; [Order.ADDED] and [Order.USED] the
@@ -122,11 +190,8 @@ object PersonalWordRows {
      * Substring, not prefix: the words worth hunting are the ones remembered partially, and a
      * linear scan per keystroke is cheap at this size (the caller holds every row in memory).
      */
-    fun filtered(rows: List<Pair<String, Int>>, query: String): List<Pair<String, Int>> {
-        val q = AccentFolder.fold(query.trim().lowercase())
-        if (q.isEmpty()) return rows
-        return rows.filter { AccentFolder.fold(it.first.lowercase()).contains(q) }
-    }
+    fun filtered(rows: List<Pair<String, Int>>, query: String): List<Pair<String, Int>> =
+        WordListRows.filtered(rows, query) { it.first }
 
     /**
      * Which of [shown] carry a tick, given the set of ticked WORDS.
@@ -140,7 +205,7 @@ object PersonalWordRows {
      * more, and delete the lot in one action.
      */
     fun checkedPositions(shown: List<Pair<String, Int>>, checked: Set<String>): List<Int> =
-        shown.indices.filter { shown[it].first in checked }
+        WordListRows.checkedPositions(shown, checked) { it.first }
 
     /**
      * The words a batch delete should remove: everything ticked, in the order [rows] holds,
@@ -151,5 +216,5 @@ object PersonalWordRows {
      * a silent no-op.
      */
     fun wordsToDelete(rows: List<Pair<String, Int>>, checked: Set<String>): List<String> =
-        rows.map { it.first }.filter { it in checked }
+        WordListRows.ticked(rows, checked) { it.first }
 }

@@ -39,6 +39,9 @@ package com.kinetica.keyboard.keys
  */
 object ActionRow {
 
+    /** The kaomoji action's cell and the `kaomoji` key mode's label: a face drawn in text. */
+    const val KAOMOJI_GLYPH = "◕‿◕"
+
     /**
      * Every action the row can offer, in the order it is drawn until the user orders it.
      *
@@ -94,6 +97,8 @@ object ActionRow {
         EditorAction.EDIT_PAGE,
         EditorAction.SELECT_MODE,
         EditorAction.CLIPS,
+        EditorAction.WORD_SHEET,
+        EditorAction.KAOMOJI,
     )
 
     /**
@@ -166,6 +171,8 @@ object ActionRow {
         EditorAction.EDIT_PAGE -> "\u2725"
         EditorAction.SELECT_MODE -> "\u2B1A"
         EditorAction.CLIPS -> "⎘≡"            // paste's symbol and a list
+        EditorAction.WORD_SHEET -> "Aa?"      // a word's letters, asked about
+        EditorAction.KAOMOJI -> KAOMOJI_GLYPH  // a face drawn in text, as the pane's
     }
 
     /**
@@ -247,11 +254,15 @@ object ActionRow {
     /**
      * Whether [action] is worth offering at all right now.
      *
-     * Only the language switch can be no: cycling does nothing with fewer than two enabled
-     * languages. The spacebar hides its language code on the same test.
+     * The language switch is no with fewer than two enabled languages: cycling does nothing. The
+     * spacebar hides its language code on the same test. The kaomoji action is no unless Keys >
+     * Kaomoji and symbols is on ([kaomoji]).
      */
-    fun available(action: EditorAction, enabledLanguages: Int): Boolean =
-        action != EditorAction.NEXT_LANGUAGE || enabledLanguages > 1
+    fun available(action: EditorAction, enabledLanguages: Int, kaomoji: Boolean = false): Boolean = when (action) {
+        EditorAction.NEXT_LANGUAGE -> enabledLanguages > 1
+        EditorAction.KAOMOJI -> kaomoji
+        else -> true
+    }
 
     /**
      * The row to draw: the chosen actions in [ordered] order, minus the unavailable, and no more
@@ -265,10 +276,11 @@ object ActionRow {
         enabledLanguages: Int,
         maxCells: Int,
         order: List<String> = emptyList(),
+        kaomoji: Boolean = false,
     ): List<EditorAction> {
         if (maxCells <= 0) return emptyList()
         return ordered(chosen, order)
-            .filter { available(it, enabledLanguages) }
+            .filter { available(it, enabledLanguages, kaomoji) }
             .take(maxCells)
     }
 
@@ -318,6 +330,7 @@ object ActionRow {
         // panel in its own place.
         EditorAction.SETTINGS, EditorAction.DICTATE, EditorAction.CASE_LOWER, EditorAction.CASE_TITLE,
         EditorAction.CASE_UPPER, EditorAction.EMOJI_SEARCH, EditorAction.EDIT_PAGE, EditorAction.CLIPS,
+        EditorAction.WORD_SHEET, EditorAction.KAOMOJI,
         -> null
         EditorAction.TOGGLE_AUTOSPACE -> Notice.Autospace(!before.autospace)
         EditorAction.TOGGLE_NEXT_WORD -> Notice.Toggle(action, !before.nextWord)

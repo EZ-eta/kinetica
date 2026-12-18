@@ -41,6 +41,10 @@ interface UserWordDao {
     @Query("UPDATE user_words SET frequency = MAX(0, frequency + :amount), updatedAt = :now WHERE word = :word AND lang = :lang")
     fun addWeight(word: String, lang: String, amount: Int, now: Long)
 
+    /** [word]'s whole row in [lang], null without one: the word sheet reads it. */
+    @Query("SELECT * FROM user_words WHERE word = :word AND lang = :lang")
+    fun rowFor(word: String, lang: String): UserWord?
+
     /** [word]'s stored count in [lang], null without a row. */
     @Query("SELECT frequency FROM user_words WHERE word = :word AND lang = :lang")
     fun storedCount(word: String, lang: String): Int?

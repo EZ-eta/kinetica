@@ -38,8 +38,8 @@ class BackspaceSlide {
     /** The setting: single characters instead of whole words. */
     var charMode = false
 
-    /** A staged word stops at punctuation, so a link goes a piece at a time. Ignored for characters. */
-    var stopsAtPunctuation = false
+    /** The unit of a word step: words, pieces or marks (WordSlideStops). Ignored for characters. */
+    var wordUnit = DeleteSpan.Granularity.WORDS
 
     /** A held shift, with its switch on (Prefs.SHIFT_SWAPS_SLIDES). */
     var flipped = false
@@ -51,8 +51,7 @@ class BackspaceSlide {
     val granularity: DeleteSpan.Granularity
         get() = when {
             chars -> DeleteSpan.Granularity.CHARS
-            stopsAtPunctuation -> DeleteSpan.Granularity.PIECES
-            else -> DeleteSpan.Granularity.WORDS
+            else -> wordUnit
         }
 
     private var anchorX = 0f

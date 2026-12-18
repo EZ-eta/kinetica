@@ -57,8 +57,8 @@ internal object LearnedWordAdd {
         return Add(word, spelled.takeIf { it != word }, count.coerceAtMost(BackupRun.MAX_IMPORT_COUNT)) to null
     }
 
-    /** Writes [add] into [lang]: a count already higher is kept, a capital typed is settled. */
+    /** Writes [add] into [lang]: a count already higher is kept, a capital typed is set by hand, locked. */
     fun write(dao: UserWordDao, lang: String, add: Add, now: Long) {
-        dao.addTyped(add.word, lang, add.count, add.display, KineticaConstants.LEARNED_CAPITAL_MIN_VOTES, now)
+        dao.addTyped(add.word, lang, add.count, add.display, KineticaConstants.CASE_VOTES_LOCKED, now)
     }
 }

@@ -259,6 +259,98 @@ class TailTierTest {
         assertFalse(joined.first().tail)
     }
 
-    private fun candidate(word: String, score: Float, tail: Boolean) =
-        WordCandidate(word, score, 0.1f, 1f, 1f, -1, WordCandidate.Source.SWIPE, "de", tail = tail)
+    @Test
+    fun aTailWordPassesHeldListWordsThatDoNotFitTheStroke() {
+        // A captured stroke: `Vollständigkeit` 0.55 held behind four list words fitting 1.23 to 1.94.
+        val far = KineticaConstants.TAIL_HOLD_FIT_KW + 0.3f
+        val list = listOf(candidate("Vorstellungskraft", 0.042f, false, d = 1.5f)) +
+            (1..4).map { candidate("list$it", 0.04f - it * 0.001f, false, d = far) }
+        val tail = listOf(candidate("Vollständigkeit", 0.081f, true, d = 0.55f))
+        val joined = TailTier.join(list, tail, "", { false })
+        assertEquals("Vorstellungskraft", joined.first().word)
+        assertEquals("Vollständigkeit", joined[1].word)
+        // The list keeps its own order behind it.
+        assertEquals((1..4).map { "list$it" }, joined.drop(2).map { it.word })
+    }
+
+    @Test
+    fun heldPlacesReachToTheLastListWordThatFits() {
+        val far = KineticaConstants.TAIL_HOLD_FIT_KW + 0.3f
+        val near = KineticaConstants.TAIL_HOLD_FIT_KW - 0.1f
+        val ds = listOf(far, near, far, far)
+        val list = listOf(candidate("lead", 0.5f, false, d = far)) + ds.mapIndexed { i, d -> candidate("list${i + 1}", 0.4f - i * 0.01f, false, d = d) }
+        val tail = listOf(candidate("tail", 0.9f, true, d = 0.2f))
+        val joined = TailTier.join(list, tail, "", { false })
+        // A list word past a far one that fits keeps both places; the far ones after it give theirs up.
+        assertEquals(listOf("lead", "list1", "list2", "tail", "list3", "list4"), joined.map { it.word })
+        // Every held word fitting: the hold as before.
+        val fitting = list.map { if (it.word == "lead") it else it.copy(dtwDistance = near) }
+        assertEquals(listOf("lead", "list1", "list2", "list3", "list4", "tail"), TailTier.join(fitting, tail, "", { false }).map { it.word })
+        // A lead that fits: the list read the stroke, every held place kept.
+        val fits = list.mapIndexed { i, c -> if (i == 0) c.copy(dtwDistance = near) else c }
+        assertEquals(listOf("lead", "list1", "list2", "list3", "list4", "tail"), TailTier.join(fits, tail, "", { false }).map { it.word })
+    }
+
+    @Test
+    fun aTailWordThatFitsNoBetterKeepsBehindTheReleasedListWords() {
+        // A captured stroke: `cattive`, kept, held at place three; tail words fitting no better must not push it down.
+        val far = KineticaConstants.TAIL_HOLD_FIT_KW + 0.3f
+        val list = listOf(candidate("varrebbe", 0.5f, false, d = far)) +
+            listOf("catherine", "cattive", "carruthers", "cartwright").mapIndexed { i, w -> candidate(w, 0.4f - i * 0.01f, false, d = far) }
+        // vestirebbe fits about as badly as the list (0.97 there), carrube inside the hold's bound but not far better.
+        val tails = listOf(
+            candidate("vestirebbe", 0.9f, true, d = 0.97f),
+            candidate("carrube", 0.8f, true, d = KineticaConstants.TAIL_PASS_FIT_KW + 0.05f),
+            candidate("gattino", 0.395f, true, d = 0.3f),
+        )
+        val joined = TailTier.join(list, tails, "", { false })
+        // Only the tail word fitting far better passes released words that score below it; the rest wait behind them.
+        assertEquals(
+            listOf("varrebbe", "catherine", "gattino", "cattive", "carruthers", "cartwright", "vestirebbe", "carrube"),
+            joined.map { it.word },
+        )
+    }
+
+    @Test
+    fun aTappedWordKeepsTheHoldWhateverItsCharge() {
+        val far = KineticaConstants.TAIL_HOLD_FIT_KW + 0.3f
+        val list = listOf(candidate("lead", 0.5f, false, d = far)) + (1..4).map { candidate("list$it", 0.4f - it * 0.01f, false, d = far) }
+        val tail = listOf(candidate("tail", 0.9f, true, d = 0.2f))
+        val joined = TailTier.join(list, tail, "lea", { false })
+        assertEquals(listOf("lead", "list1", "list2", "list3", "list4", "tail"), joined.map { it.word })
+    }
+
+    @Test
+    fun aCutHoldIsTracedWithTheTailWordsItLetIn() {
+        val lines = ArrayList<String>()
+        DecodeTrace.sink = { lines.add(it) }
+        val far = KineticaConstants.TAIL_HOLD_FIT_KW + 0.3f
+        val list = listOf(candidate("lead", 0.5f, false, d = far)) + (1..4).map { candidate("list$it", 0.4f - it * 0.01f, false, d = far) }
+        TailTier.join(list, listOf(candidate("tail", 0.9f, true, d = 0.2f)), "", { false })
+        assertEquals(listOf("tail hold cut held=4 kept=0 tail=tail"), lines.filter { it.startsWith("tail hold") })
+        lines.clear()
+        // A cut no tail word reaches the page through writes nothing.
+        TailTier.join(list, listOf(candidate("tail", 0.01f, true, d = 0.2f)), "", { false })
+        assertTrue(lines.none { it.startsWith("tail hold") })
+    }
+
+    @Test
+    fun theFirstPageIsFixedOnlyWhenTheLastHeldWordFits() {
+        val held = KineticaConstants.TAIL_BAR_LIST_SLOTS
+        val near = KineticaConstants.TAIL_HOLD_FIT_KW - 0.1f
+        val far = KineticaConstants.TAIL_HOLD_FIT_KW + 0.3f
+        fun page(lastD: Float, leadD: Float = far): WordComposer.Merged {
+            val list = (0..held).map { i -> candidate("w$i", 0.5f - i * 0.01f, false, d = if (i == held) lastD else if (i == 0) leadD else near) }
+            return WordComposer.Merged(list, list.first(), 0, "native-lead")
+        }
+        assertTrue(TailTier.pageFixed(page(near), { 1f }, held))
+        assertFalse(TailTier.pageFixed(page(far), { 1f }, held))
+        assertTrue(TailTier.pageFixed(page(far, leadD = near), { 1f }, held))
+        // A far word before a fitting last one keeps every place, so the page holds.
+        val mixed = page(near).let { m -> m.copy(candidates = m.candidates.mapIndexed { i, c -> if (i == 1) c.copy(dtwDistance = far) else c }) }
+        assertTrue(TailTier.pageFixed(mixed, { 1f }, held))
+    }
+
+    private fun candidate(word: String, score: Float, tail: Boolean, d: Float = 0.1f) =
+        WordCandidate(word, score, d, 1f, 1f, -1, WordCandidate.Source.SWIPE, "de", tail = tail)
 }

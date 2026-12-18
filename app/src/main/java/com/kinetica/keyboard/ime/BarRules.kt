@@ -62,6 +62,48 @@ internal fun showsCorrectionStrip(
 ): Boolean = word.isNotEmpty() && offersCorrections && optionCount > 1
 
 /**
+ * Whether the bar offers emoji for a word: the switch on, and never in a private field (the word
+ * would show its emoji on screen), a raw one (a pick rewrites, and it takes no rewrite) or while
+ * the emoji search owns the keys.
+ */
+internal fun emojiOffered(on: Boolean, privateMode: Boolean, raw: Boolean, searching: Boolean): Boolean =
+    on && !privateMode && !raw && !searching
+
+/**
+ * The word the bar's emoji are for while a word is in hand: the bar's first, unless an offer of
+ * another kind holds the bar (a mid-word pick, expansions, a kept stale bar).
+ */
+internal fun emojiWordInHand(first: String?, otherOffer: Boolean): String? = if (otherOffer) null else first
+
+/**
+ * The word the idle bar's emoji are for: with Keep the emoji after the word on, the last commit,
+ * while no word is in hand and [before] (the text before the cursor) holds it with nothing after
+ * but spaces and marks. Under autospace a swiped word is committed 300 ms after its lift, and the
+ * cells went with it before the user could reach them. An emoji written after it ends the offer.
+ */
+internal fun keptEmojiWord(keep: Boolean, lastCommit: String?, wordInHand: Boolean, before: CharSequence?): String? {
+    if (!keep || wordInHand || lastCommit == null || before == null) return null
+    val span = commitSpan(before, lastCommit, KineticaIME.COMMIT_TAIL_CHARS)
+    if (span < 0) return null
+    val tail = before.subSequence(before.length - span + lastCommit.length, before.length)
+    return if (tail.all { it.isWhitespace() || isPunctuationChar(it) }) lastCommit else null
+}
+
+private fun isPunctuationChar(c: Char): Boolean = when (Character.getType(c).toByte()) {
+    Character.CONNECTOR_PUNCTUATION, Character.DASH_PUNCTUATION, Character.START_PUNCTUATION,
+    Character.END_PUNCTUATION, Character.INITIAL_QUOTE_PUNCTUATION, Character.FINAL_QUOTE_PUNCTUATION,
+    Character.OTHER_PUNCTUATION -> true
+    else -> false
+}
+
+/**
+ * The commit an emoji cell replaces once no word is in hand: the strip's word, or with the
+ * switch on the last commit, the word the kept cells are for.
+ */
+internal fun emojiCommitTarget(stripWord: String?, lastCommit: String?, keep: Boolean): String? =
+    stripWord ?: if (keep) lastCommit else null
+
+/**
  * Whether the bar after a commit shows the strip's first [corrections] beside the next words
  * instead of the whole strip. Recent words on already give the bar to the next words, and with
  * none found (after a period) the strip stays, so a correction is never lost.
@@ -147,6 +189,35 @@ internal fun previousWordForPrediction(before: CharSequence?): String? {
 
 private const val PREDICT_OPENERS = "\"(«“‘"
 
+/**
+ * Whether the text [before] a committed word joins it to [prev] as a phrase, as the bar reads one
+ * ([previousWordForPrediction]): [prev] then spaces, or an elision's apostrophe. A line break or
+ * punctuation between them is no pair. Text that could not be read ([before] null) keeps the pair.
+ */
+internal fun pairJoins(before: CharSequence?, prev: String): Boolean {
+    if (before == null) return true
+    if (prev.isEmpty()) return false
+    var end = before.length
+    if (end > 0 && (before[end - 1] == '\'' || before[end - 1] == '’')) {
+        end--
+    } else {
+        var spaces = 0
+        while (end > 0 && before[end - 1] == ' ') {
+            end--
+            spaces++
+        }
+        if (spaces == 0) return false
+    }
+    val start = end - prev.length
+    if (start < 0) return false
+    if (start > 0 && before[start - 1].isLetter()) return false
+    for (i in prev.indices) {
+        val c = before[start + i].let { if (it == '’') '\'' else it }
+        if (!c.equals(prev[i], ignoreCase = true)) return false
+    }
+    return true
+}
+
 /** Two languages' predictions in one list: strongest first, one entry per word. */
 internal fun mergeNextWords(
     active: List<WordPredictor.NextWord>,
@@ -155,4 +226,23 @@ internal fun mergeNextWords(
 ): List<WordPredictor.NextWord> {
     val seen = HashSet<String>()
     return (active + other).sortedByDescending { it.score }.filter { seen.add(it.word.lowercase()) }.take(limit)
+}
+
+/** The idle bar's first next word, as offered after [prev]: both folded, the word's language. */
+internal data class NextOffer(val prev: String, val word: String, val lang: String)
+
+/** What a commit does to the passes: [passed] gains one in [lang], [taken] loses its own. */
+internal data class PassStep(val passed: Pair<String, String>?, val lang: String, val taken: Pair<String, String>)
+
+/**
+ * The passes a commit of [word] after [prev] makes of [offer]. Null when the offer was made after
+ * another word: the cursor moved, or a new field. The word written is always taken, offered or not,
+ * so a pair the user types holds its place; the offer is passed only when another word followed.
+ */
+internal fun passStep(offer: NextOffer?, prev: String?, word: String): PassStep? {
+    if (offer == null || prev == null) return null
+    val p = AccentFolder.fold(prev.lowercase())
+    if (p != offer.prev) return null
+    val w = AccentFolder.fold(word.lowercase())
+    return PassStep(if (w == offer.word) null else p to offer.word, offer.lang, p to w)
 }

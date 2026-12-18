@@ -28,25 +28,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The spacebar's word step follows the backspace slide's punctuation stop: with it on, a link goes
- * a piece at a time both ways. `moveCursorByWord` needs a live editor, so the wiring is a source
- * scan; the walks are `DeleteSpan.pieces` and `piecesForward`, covered by `DeleteSpanTest`. Read
- * off disk ([ImeSources]), so a fail-first check here needs `--rerun-tasks`.
+ * The spacebar's word step follows the word slide stops, as the backspace slide does: whole words,
+ * pieces or marks, both ways. `moveCursorByWord` needs a live editor, so the wiring is a source
+ * scan; the walks are `DeleteSpan.back` and `forward`, covered by `DeleteSpanTest`. Read off disk
+ * ([ImeSources]), so a fail-first check here needs `--rerun-tasks`.
  */
 class CursorPieceStepSourceTest {
 
     @Test
-    fun theSpacebarWordStepFollowsThePunctuationStop() {
+    fun theSpacebarWordStepFollowsTheWordSlideStops() {
         val src = ImeSources.declaring("private fun moveCursorByWord(").text
         val start = src.indexOf("private fun moveCursorByWord(")
         val body = src.substring(start, src.indexOf("\n    }\n", start))
         assertTrue(
-            "the forward step ignores the switch",
-            body.contains("if (config.backspacePunctuationStops) DeleteSpan.piecesForward(after, 1) else DeleteSpan.wordsForward(after, 1)"),
+            "the forward step ignores the choice",
+            body.contains("DeleteSpan.forward(after, config.wordSlideStops.granularity)"),
         )
         assertTrue(
-            "the back step ignores the switch",
-            body.contains("if (config.backspacePunctuationStops) DeleteSpan.pieces(before, 1) else DeleteSpan.words(before, 1)"),
+            "the back step ignores the choice",
+            body.contains("DeleteSpan.back(before, config.wordSlideStops.granularity)"),
         )
     }
 }

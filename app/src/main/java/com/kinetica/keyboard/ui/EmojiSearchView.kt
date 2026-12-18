@@ -66,6 +66,18 @@ class EmojiSearchView(
             applyTheme()
         }
 
+    /**
+     * Whether a result is a kaomoji, drawn in a cell as wide as it needs. Set by the search's
+     * scope; above `init`, which draws the first row.
+     */
+    var wide: (String) -> Boolean = { false }
+        set(value) {
+            field = value
+            val results = shownResults
+            shownResults = emptyList()
+            show(shownQuery, results)
+        }
+
     init {
         orientation = VERTICAL
         val top = LinearLayout(context).apply {
@@ -109,15 +121,21 @@ class EmojiSearchView(
         // Eight to a screen, as in the pane's grid, so a cell is the size the thumb already knows.
         val cellPx = (resources.displayMetrics.widthPixels / COLUMNS).coerceAtLeast(1)
         for ((i, ch) in results.withIndex()) {
+            val isWide = wide(ch)
             row.addView(
                 TextView(context).apply {
                     text = ch
-                    textSize = 28f
+                    textSize = if (isWide) 18f else 28f
+                    maxLines = 1
                     gravity = Gravity.CENTER
+                    if (isWide) {
+                        minWidth = cellPx
+                        setPadding(dp(8), 0, dp(8), 0)
+                    }
                     setTextColor(theme.keyText)
                     setOnClickListener { onPick(ch, i) }
                 },
-                LayoutParams(cellPx, LayoutParams.MATCH_PARENT),
+                LayoutParams(if (isWide) LayoutParams.WRAP_CONTENT else cellPx, LayoutParams.MATCH_PARENT),
             )
         }
         rowScroll.scrollTo(0, 0)

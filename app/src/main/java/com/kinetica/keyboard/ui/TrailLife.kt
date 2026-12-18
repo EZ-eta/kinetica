@@ -35,5 +35,8 @@ object TrailLife {
     fun strength(kept: Boolean, t: Long, now: Long): Float =
         if (kept) 1f else 1f - (now - t).coerceAtLeast(0) / LIFE_MS.toFloat()
 
-    fun expired(kept: Boolean, t: Long, now: Long): Boolean = !kept && now - t > LIFE_MS
+    fun expired(kept: Boolean, t: Long, now: Long): Boolean = expired(kept, t, now, LIFE_MS)
+
+    /** Gone after [lifeMs] instead: a trail style whose afterglow outlasts the line ([TrailStyle.lifeMs]). */
+    fun expired(kept: Boolean, t: Long, now: Long, lifeMs: Long): Boolean = !kept && now - t > lifeMs
 }

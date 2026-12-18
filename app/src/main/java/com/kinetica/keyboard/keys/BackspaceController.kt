@@ -61,10 +61,10 @@ class BackspaceController(
         get() = slide.charMode
         set(value) { slide.charMode = value }
 
-    /** A staged word stops at punctuation, so a link goes a piece at a time. Ignored in [charMode]. */
-    var stopsAtPunctuation: Boolean
-        get() = slide.stopsAtPunctuation
-        set(value) { slide.stopsAtPunctuation = value }
+    /** The unit of a staged word: words, pieces or marks. Ignored in [charMode]. */
+    var wordUnit: DeleteSpan.Granularity
+        get() = slide.wordUnit
+        set(value) { slide.wordUnit = value }
 
     /** A held shift swaps [charMode] for the next step. */
     var flipped: Boolean

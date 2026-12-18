@@ -102,4 +102,13 @@ class TrailPathTest {
         assertEquals(3f, out[4], 0f)
         assertEquals(4f, out[5], 0f)
     }
+
+    @Test
+    fun theTurnIsTheBendAtThePoint() {
+        assertEquals(0f, TrailPath.turn(0f, 0f, 1f, 0f, 2f, 0f), 1e-6f)
+        assertEquals((Math.PI / 2).toFloat(), TrailPath.turn(0f, 0f, 1f, 0f, 1f, 1f), 1e-6f)
+        assertEquals("either way round", (Math.PI / 2).toFloat(), TrailPath.turn(0f, 0f, 1f, 0f, 1f, -1f), 1e-6f)
+        assertEquals("back on itself", Math.PI.toFloat(), TrailPath.turn(0f, 0f, 1f, 0f, 0f, 0f), 1e-6f)
+        assertEquals("a held thumb", 0f, TrailPath.turn(1f, 1f, 1f, 1f, 3f, 2f), 0f)
+    }
 }

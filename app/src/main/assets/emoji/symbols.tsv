@@ -1,0 +1,788 @@
+@Arrows	→	8
+←	leftwards arrow
+↑	upwards arrow
+→	rightwards arrow
+↓	downwards arrow
+↔︎	left right arrow
+↕︎	up down arrow
+↖︎	north west arrow
+↗︎	north east arrow
+↘︎	south east arrow
+↙︎	south west arrow
+↚	leftwards arrow with stroke
+↛	rightwards arrow with stroke
+↜	leftwards wave arrow
+↝	rightwards wave arrow
+↞	leftwards two headed arrow
+↟	upwards two headed arrow
+↠	rightwards two headed arrow
+↡	downwards two headed arrow
+↢	leftwards arrow with tail
+↣	rightwards arrow with tail
+↤	leftwards arrow from bar
+↥	upwards arrow from bar
+↦	rightwards arrow from bar
+↧	downwards arrow from bar
+↨	up down arrow with base
+↩︎	leftwards arrow with hook
+↪︎	rightwards arrow with hook
+↫	leftwards arrow with loop
+↬	rightwards arrow with loop
+↭	left right wave arrow
+↮	left right arrow with stroke
+↯	downwards zigzag arrow
+↰	upwards arrow with tip leftwards
+↱	upwards arrow with tip rightwards
+↲	downwards arrow with tip leftwards
+↳	downwards arrow with tip rightwards
+↴	rightwards arrow with corner downwards
+↵	downwards arrow with corner leftwards
+↶	anticlockwise top semicircle arrow
+↷	clockwise top semicircle arrow
+↸	north west arrow to long bar
+↹	leftwards arrow to bar over rightwards arrow to bar
+↺	anticlockwise open circle arrow
+↻	clockwise open circle arrow
+↼	leftwards harpoon with barb upwards
+↽	leftwards harpoon with barb downwards
+↾	upwards harpoon with barb rightwards
+↿	upwards harpoon with barb leftwards
+⇀	rightwards harpoon with barb upwards
+⇁	rightwards harpoon with barb downwards
+⇂	downwards harpoon with barb rightwards
+⇃	downwards harpoon with barb leftwards
+⇄	rightwards arrow over leftwards arrow
+⇅	upwards arrow leftwards of downwards arrow
+⇆	leftwards arrow over rightwards arrow
+⇇	leftwards paired arrows
+⇈	upwards paired arrows
+⇉	rightwards paired arrows
+⇊	downwards paired arrows
+⇋	leftwards harpoon over rightwards harpoon
+⇌	rightwards harpoon over leftwards harpoon
+⇍	leftwards double arrow with stroke
+⇎	left right double arrow with stroke
+⇏	rightwards double arrow with stroke
+⇐	leftwards double arrow
+⇑	upwards double arrow
+⇒	rightwards double arrow
+⇓	downwards double arrow
+⇔	left right double arrow
+⇕	up down double arrow
+⇖	north west double arrow
+⇗	north east double arrow
+⇘	south east double arrow
+⇙	south west double arrow
+⇚	leftwards triple arrow
+⇛	rightwards triple arrow
+⇜	leftwards squiggle arrow
+⇝	rightwards squiggle arrow
+⇞	upwards arrow with double stroke
+⇟	downwards arrow with double stroke
+⇠	leftwards dashed arrow
+⇡	upwards dashed arrow
+⇢	rightwards dashed arrow
+⇣	downwards dashed arrow
+⇤	leftwards arrow to bar
+⇥	rightwards arrow to bar
+⇦	leftwards white arrow
+⇧	upwards white arrow
+⇨	rightwards white arrow
+⇩	downwards white arrow
+⇪	upwards white arrow from bar
+⇫	upwards white arrow on pedestal
+⇬	upwards white arrow on pedestal with horizontal bar
+⇭	upwards white arrow on pedestal with vertical bar
+⇮	upwards white double arrow
+⇯	upwards white double arrow on pedestal
+⇰	rightwards white arrow from wall
+⇱	north west arrow to corner
+⇲	south east arrow to corner
+⇳	up down white arrow
+⇴	right arrow with small circle
+⇵	downwards arrow leftwards of upwards arrow
+⇶	three rightwards arrows
+⇷	leftwards arrow with vertical stroke
+⇸	rightwards arrow with vertical stroke
+⇹	left right arrow with vertical stroke
+⇺	leftwards arrow with double vertical stroke
+⇻	rightwards arrow with double vertical stroke
+⇼	left right arrow with double vertical stroke
+⇽	leftwards open-headed arrow
+⇾	rightwards open-headed arrow
+⇿	left right open-headed arrow
+@Math	∑	8
+±	plus-minus sign
+×	multiplication sign
+÷	division sign
+¬	not sign
+∀	for all
+∁	complement
+∂	partial differential
+∃	there exists
+∄	there does not exist
+∅	empty set
+∆	increment
+∇	nabla
+∈	element of
+∉	not an element of
+∊	small element of
+∋	contains as member
+∌	does not contain as member
+∍	small contains as member
+∎	end of proof
+∏	n-ary product
+∐	n-ary coproduct
+∑	n-ary summation
+−	minus sign
+∓	minus-or-plus sign
+∔	dot plus
+∕	division slash
+∖	set minus
+∗	asterisk operator
+∘	ring operator
+∙	bullet operator
+√	square root
+∛	cube root
+∜	fourth root
+∝	proportional to
+∞	infinity
+∟	right angle
+∠	angle
+∡	measured angle
+∢	spherical angle
+∣	divides
+∤	does not divide
+∥	parallel to
+∦	not parallel to
+∧	logical and
+∨	logical or
+∩	intersection
+∪	union
+∫	integral
+∬	double integral
+∭	triple integral
+∮	contour integral
+∯	surface integral
+∰	volume integral
+∱	clockwise integral
+∲	clockwise contour integral
+∳	anticlockwise contour integral
+∴	therefore
+∵	because
+∶	ratio
+∷	proportion
+∸	dot minus
+∹	excess
+∺	geometric proportion
+∻	homothetic
+∼	tilde operator
+∽	reversed tilde
+∾	inverted lazy s
+∿	sine wave
+≀	wreath product
+≁	not tilde
+≂	minus tilde
+≃	asymptotically equal to
+≄	not asymptotically equal to
+≅	approximately equal to
+≆	approximately but not actually equal to
+≇	neither approximately nor actually equal to
+≈	almost equal to
+≉	not almost equal to
+≊	almost equal or equal to
+≋	triple tilde
+≌	all equal to
+≍	equivalent to
+≎	geometrically equivalent to
+≏	difference between
+≐	approaches the limit
+≑	geometrically equal to
+≒	approximately equal to or the image of
+≓	image of or approximately equal to
+≔	colon equals
+≕	equals colon
+≖	ring in equal to
+≗	ring equal to
+≘	corresponds to
+≙	estimates
+≚	equiangular to
+≛	star equals
+≜	delta equal to
+≝	equal to by definition
+≞	measured by
+≟	questioned equal to
+≠	not equal to
+≡	identical to
+≢	not identical to
+≣	strictly equivalent to
+≤	less-than or equal to
+≥	greater-than or equal to
+≦	less-than over equal to
+≧	greater-than over equal to
+≨	less-than but not equal to
+≩	greater-than but not equal to
+≪	much less-than
+≫	much greater-than
+≬	between
+≭	not equivalent to
+≮	not less-than
+≯	not greater-than
+≰	neither less-than nor equal to
+≱	neither greater-than nor equal to
+≲	less-than or equivalent to
+≳	greater-than or equivalent to
+≴	neither less-than nor equivalent to
+≵	neither greater-than nor equivalent to
+≶	less-than or greater-than
+≷	greater-than or less-than
+≸	neither less-than nor greater-than
+≹	neither greater-than nor less-than
+≺	precedes
+≻	succeeds
+≼	precedes or equal to
+≽	succeeds or equal to
+≾	precedes or equivalent to
+≿	succeeds or equivalent to
+⊀	does not precede
+⊁	does not succeed
+⊂	subset of
+⊃	superset of
+⊄	not a subset of
+⊅	not a superset of
+⊆	subset of or equal to
+⊇	superset of or equal to
+⊈	neither a subset of nor equal to
+⊉	neither a superset of nor equal to
+⊊	subset of with not equal to
+⊋	superset of with not equal to
+⊌	multiset
+⊍	multiset multiplication
+⊎	multiset union
+⊏	square image of
+⊐	square original of
+⊑	square image of or equal to
+⊒	square original of or equal to
+⊓	square cap
+⊔	square cup
+⊕	circled plus
+⊖	circled minus
+⊗	circled times
+⊘	circled division slash
+⊙	circled dot operator
+⊚	circled ring operator
+⊛	circled asterisk operator
+⊜	circled equals
+⊝	circled dash
+⊞	squared plus
+⊟	squared minus
+⊠	squared times
+⊡	squared dot operator
+⊢	right tack
+⊣	left tack
+⊤	down tack
+⊥	up tack
+⊦	assertion
+⊧	models
+⊨	true
+⊩	forces
+⊪	triple vertical bar right turnstile
+⊫	double vertical bar double right turnstile
+⊬	does not prove
+⊭	not true
+⊮	does not force
+⊯	negated double vertical bar double right turnstile
+⊰	precedes under relation
+⊱	succeeds under relation
+⊲	normal subgroup of
+⊳	contains as normal subgroup
+⊴	normal subgroup of or equal to
+⊵	contains as normal subgroup or equal to
+⊶	original of
+⊷	image of
+⊸	multimap
+⊹	hermitian conjugate matrix
+⊺	intercalate
+⊻	xor
+⊼	nand
+⊽	nor
+⊾	right angle with arc
+⊿	right triangle
+⋀	n-ary logical and
+⋁	n-ary logical or
+⋂	n-ary intersection
+⋃	n-ary union
+⋄	diamond operator
+⋅	dot operator
+⋆	star operator
+⋇	division times
+⋈	bowtie
+⋉	left normal factor semidirect product
+⋊	right normal factor semidirect product
+⋋	left semidirect product
+⋌	right semidirect product
+⋍	reversed tilde equals
+⋎	curly logical or
+⋏	curly logical and
+⋐	double subset
+⋑	double superset
+⋒	double intersection
+⋓	double union
+⋔	pitchfork
+⋕	equal and parallel to
+⋖	less-than with dot
+⋗	greater-than with dot
+⋘	very much less-than
+⋙	very much greater-than
+⋚	less-than equal to or greater-than
+⋛	greater-than equal to or less-than
+⋜	equal to or less-than
+⋝	equal to or greater-than
+⋞	equal to or precedes
+⋟	equal to or succeeds
+⋠	does not precede or equal
+⋡	does not succeed or equal
+⋢	not square image of or equal to
+⋣	not square original of or equal to
+⋤	square image of or not equal to
+⋥	square original of or not equal to
+⋦	less-than but not equivalent to
+⋧	greater-than but not equivalent to
+⋨	precedes but not equivalent to
+⋩	succeeds but not equivalent to
+⋪	not normal subgroup of
+⋫	does not contain as normal subgroup
+⋬	not normal subgroup of or equal to
+⋭	does not contain as normal subgroup or equal
+⋮	vertical ellipsis
+⋯	midline horizontal ellipsis
+⋰	up right diagonal ellipsis
+⋱	down right diagonal ellipsis
+⋲	element of with long horizontal stroke
+⋳	element of with vertical bar at end of horizontal stroke
+⋴	small element of with vertical bar at end of horizontal stroke
+⋵	element of with dot above
+⋶	element of with overbar
+⋷	small element of with overbar
+⋸	element of with underbar
+⋹	element of with two horizontal strokes
+⋺	contains with long horizontal stroke
+⋻	contains with vertical bar at end of horizontal stroke
+⋼	small contains with vertical bar at end of horizontal stroke
+⋽	contains with overbar
+⋾	small contains with overbar
+⋿	z notation bag membership
+@Checks	✓	8
+☐	ballot box
+☑︎	ballot box with check
+☒	ballot box with x
+✓	check mark
+✔︎	heavy check mark
+✕	multiplication x
+✖︎	heavy multiplication x
+✗	ballot x
+✘	heavy ballot x
+@Stars	★	8
+★	black star
+☆	white star
+✦	black four pointed star
+✧	white four pointed star
+✩	stress outlined white star
+✪	circled white star
+✫	open centre black star
+✬	black centre white star
+✭	outlined black star
+✮	heavy outlined black star
+✯	pinwheel star
+✰	shadowed white star
+✱	heavy asterisk
+✲	open centre asterisk
+✳︎	eight spoked asterisk
+✴︎	eight pointed black star
+✵	eight pointed pinwheel star
+✶	six pointed black star
+✷	eight pointed rectilinear black star
+✸	heavy eight pointed rectilinear black star
+✹	twelve pointed black star
+✺	sixteen pointed asterisk
+✻	teardrop-spoked asterisk
+✼	open centre teardrop-spoked asterisk
+✽	heavy teardrop-spoked asterisk
+✾	six petalled black and white florette
+✿	black florette
+❀	white florette
+❁	eight petalled outlined black florette
+❂	circled open centre eight pointed star
+❃	heavy teardrop-spoked pinwheel asterisk
+❄︎	snowflake
+❅	tight trifoliate snowflake
+❆	heavy chevron snowflake
+❇︎	sparkle
+❈	heavy sparkle
+❉	balloon-spoked asterisk
+❊	eight teardrop-spoked propeller asterisk
+❋	heavy eight teardrop-spoked propeller asterisk
+@Currency	€	8
+$	dollar sign
+¢	cent sign
+£	pound sign
+¤	currency sign
+¥	yen sign
+₠	euro-currency sign
+₡	colon sign
+₢	cruzeiro sign
+₣	french franc sign
+₤	lira sign
+₥	mill sign
+₦	naira sign
+₧	peseta sign
+₨	rupee sign
+₩	won sign
+₪	new sheqel sign
+₫	dong sign
+€	euro sign
+₭	kip sign
+₮	tugrik sign
+₯	drachma sign
+₰	german penny sign
+₱	peso sign
+₲	guarani sign
+₳	austral sign
+₴	hryvnia sign
+₵	cedi sign
+₶	livre tournois sign
+₷	spesmilo sign
+₸	tenge sign
+₹	indian rupee sign
+₺	turkish lira sign
+₻	nordic mark sign
+₼	manat sign
+₽	ruble sign
+₾	lari sign
+₿	bitcoin sign
+⃀	som sign
+@Shapes	■	8
+■	black square
+□	white square
+▢	white square with rounded corners
+▣	white square containing black small square
+▤	square with horizontal fill
+▥	square with vertical fill
+▦	square with orthogonal crosshatch fill
+▧	square with upper left to lower right fill
+▨	square with upper right to lower left fill
+▩	square with diagonal crosshatch fill
+▪︎	black small square
+▫︎	white small square
+▬	black rectangle
+▭	white rectangle
+▮	black vertical rectangle
+▯	white vertical rectangle
+▰	black parallelogram
+▱	white parallelogram
+▲	black up-pointing triangle
+△	white up-pointing triangle
+▴	black up-pointing small triangle
+▵	white up-pointing small triangle
+▶︎	black right-pointing triangle
+▷	white right-pointing triangle
+▸	black right-pointing small triangle
+▹	white right-pointing small triangle
+►	black right-pointing pointer
+▻	white right-pointing pointer
+▼	black down-pointing triangle
+▽	white down-pointing triangle
+▾	black down-pointing small triangle
+▿	white down-pointing small triangle
+◀︎	black left-pointing triangle
+◁	white left-pointing triangle
+◂	black left-pointing small triangle
+◃	white left-pointing small triangle
+◄	black left-pointing pointer
+◅	white left-pointing pointer
+◆	black diamond
+◇	white diamond
+◈	white diamond containing black small diamond
+◉	fisheye
+◊	lozenge
+○	white circle
+◌	dotted circle
+◍	circle with vertical fill
+◎	bullseye
+●	black circle
+◐	circle with left half black
+◑	circle with right half black
+◒	circle with lower half black
+◓	circle with upper half black
+◔	circle with upper right quadrant black
+◕	circle with all but upper left quadrant black
+◖	left half black circle
+◗	right half black circle
+◘	inverse bullet
+◙	inverse white circle
+◚	upper half inverse white circle
+◛	lower half inverse white circle
+◜	upper left quadrant circular arc
+◝	upper right quadrant circular arc
+◞	lower right quadrant circular arc
+◟	lower left quadrant circular arc
+◠	upper half circle
+◡	lower half circle
+◢	black lower right triangle
+◣	black lower left triangle
+◤	black upper left triangle
+◥	black upper right triangle
+◦	white bullet
+◧	square with left half black
+◨	square with right half black
+◩	square with upper left diagonal half black
+◪	square with lower right diagonal half black
+◫	white square with vertical bisecting line
+◬	white up-pointing triangle with dot
+◭	up-pointing triangle with left half black
+◮	up-pointing triangle with right half black
+◯	large circle
+◰	white square with upper left quadrant
+◱	white square with lower left quadrant
+◲	white square with lower right quadrant
+◳	white square with upper right quadrant
+◴	white circle with upper left quadrant
+◵	white circle with lower left quadrant
+◶	white circle with lower right quadrant
+◷	white circle with upper right quadrant
+◸	upper left triangle
+◹	upper right triangle
+◺	lower left triangle
+◻︎	white medium square
+◼︎	black medium square
+◿	lower right triangle
+@Letterlike	℃	8
+℀	account of
+℁	addressed to the subject
+ℂ	double-struck capital c
+℃	degree celsius
+℄	centre line symbol
+℅	care of
+℆	cada una
+ℇ	euler constant
+℈	scruple
+℉	degree fahrenheit
+ℊ	script small g
+ℋ	script capital h
+ℌ	black-letter capital h
+ℍ	double-struck capital h
+ℎ	planck constant
+ℏ	planck constant over two pi
+ℐ	script capital i
+ℑ	black-letter capital i
+ℒ	script capital l
+ℓ	script small l
+℔	l b bar symbol
+ℕ	double-struck capital n
+№	numero sign
+℗	sound recording copyright
+℘	script capital p
+ℙ	double-struck capital p
+ℚ	double-struck capital q
+ℛ	script capital r
+ℜ	black-letter capital r
+ℝ	double-struck capital r
+℞	prescription take
+℟	response
+℠	service mark
+℡	telephone sign
+™︎	trade mark sign
+℣	versicle
+ℤ	double-struck capital z
+℥	ounce sign
+Ω	ohm sign
+℧	inverted ohm sign
+ℨ	black-letter capital z
+℩	turned greek small letter iota
+K	kelvin sign
+Å	angstrom sign
+ℬ	script capital b
+ℭ	black-letter capital c
+℮	estimated symbol
+ℯ	script small e
+ℰ	script capital e
+ℱ	script capital f
+Ⅎ	turned capital f
+ℳ	script capital m
+ℴ	script small o
+ℵ	alef symbol
+ℶ	bet symbol
+ℷ	gimel symbol
+ℸ	dalet symbol
+ℹ︎	information source
+℺	rotated capital q
+℻	facsimile sign
+ℼ	double-struck small pi
+ℽ	double-struck small gamma
+ℾ	double-struck capital gamma
+ℿ	double-struck capital pi
+⅀	double-struck n-ary summation
+⅁	turned sans-serif capital g
+⅂	turned sans-serif capital l
+⅃	reversed sans-serif capital l
+⅄	turned sans-serif capital y
+ⅅ	double-struck italic capital d
+ⅆ	double-struck italic small d
+ⅇ	double-struck italic small e
+ⅈ	double-struck italic small i
+ⅉ	double-struck italic small j
+⅊	property line
+⅋	turned ampersand
+⅌	per sign
+⅍	aktieselskab
+ⅎ	turned small f
+⅏	symbol for samaritan source
+@Scripts	²	8
+¹	superscript one
+²	superscript two
+³	superscript three
+⁰	superscript zero
+ⁱ	superscript latin small letter i
+⁴	superscript four
+⁵	superscript five
+⁶	superscript six
+⁷	superscript seven
+⁸	superscript eight
+⁹	superscript nine
+⁺	superscript plus sign
+⁻	superscript minus
+⁼	superscript equals sign
+⁽	superscript left parenthesis
+⁾	superscript right parenthesis
+ⁿ	superscript latin small letter n
+₀	subscript zero
+₁	subscript one
+₂	subscript two
+₃	subscript three
+₄	subscript four
+₅	subscript five
+₆	subscript six
+₇	subscript seven
+₈	subscript eight
+₉	subscript nine
+₊	subscript plus sign
+₋	subscript minus
+₌	subscript equals sign
+₍	subscript left parenthesis
+₎	subscript right parenthesis
+ₐ	latin subscript small letter a
+ₑ	latin subscript small letter e
+ₒ	latin subscript small letter o
+ₓ	latin subscript small letter x
+ₔ	latin subscript small letter schwa
+ₕ	latin subscript small letter h
+ₖ	latin subscript small letter k
+ₗ	latin subscript small letter l
+ₘ	latin subscript small letter m
+ₙ	latin subscript small letter n
+ₚ	latin subscript small letter p
+ₛ	latin subscript small letter s
+ₜ	latin subscript small letter t
+@Fractions	½	8
+¼	vulgar fraction one quarter
+½	vulgar fraction one half
+¾	vulgar fraction three quarters
+⅐	vulgar fraction one seventh
+⅑	vulgar fraction one ninth
+⅒	vulgar fraction one tenth
+⅓	vulgar fraction one third
+⅔	vulgar fraction two thirds
+⅕	vulgar fraction one fifth
+⅖	vulgar fraction two fifths
+⅗	vulgar fraction three fifths
+⅘	vulgar fraction four fifths
+⅙	vulgar fraction one sixth
+⅚	vulgar fraction five sixths
+⅛	vulgar fraction one eighth
+⅜	vulgar fraction three eighths
+⅝	vulgar fraction five eighths
+⅞	vulgar fraction seven eighths
+⅟	fraction numerator one
+↉	vulgar fraction zero thirds
+@Typographic	§	8
+§	section sign
+¶	pilcrow sign
+©︎	copyright sign
+®︎	registered sign
+°	degree sign
+«	left-pointing double angle quotation mark
+»	right-pointing double angle quotation mark
+¡	inverted exclamation mark
+¿	inverted question mark
+·	middle dot
+‐	hyphen
+‑	non-breaking hyphen
+‒	figure dash
+–	en dash
+—	em dash
+―	horizontal bar
+‖	double vertical line
+‗	double low line
+‘	left single quotation mark
+’	right single quotation mark
+‚	single low-9 quotation mark
+‛	single high-reversed-9 quotation mark
+“	left double quotation mark
+”	right double quotation mark
+„	double low-9 quotation mark
+‟	double high-reversed-9 quotation mark
+†	dagger
+‡	double dagger
+•	bullet
+‣	triangular bullet
+․	one dot leader
+‥	two dot leader
+…	horizontal ellipsis
+‧	hyphenation point
+‰	per mille sign
+‱	per ten thousand sign
+′	prime
+″	double prime
+‴	triple prime
+‵	reversed prime
+‶	reversed double prime
+‷	reversed triple prime
+‸	caret
+‹	single left-pointing angle quotation mark
+›	single right-pointing angle quotation mark
+※	reference mark
+‼︎	double exclamation mark
+‽	interrobang
+‾	overline
+‿	undertie
+⁀	character tie
+⁁	caret insertion point
+⁂	asterism
+⁃	hyphen bullet
+⁄	fraction slash
+⁅	left square bracket with quill
+⁆	right square bracket with quill
+⁇	double question mark
+⁈	question exclamation mark
+⁉︎	exclamation question mark
+⁊	tironian sign et
+⁋	reversed pilcrow sign
+⁌	black leftwards bullet
+⁍	black rightwards bullet
+⁎	low asterisk
+⁏	reversed semicolon
+⁐	close up
+⁑	two asterisks aligned vertically
+⁒	commercial minus sign
+⁓	swung dash
+⁔	inverted undertie
+⁕	flower punctuation mark
+⁖	three dot punctuation
+⁗	quadruple prime
+⁘	four dot punctuation
+⁙	five dot punctuation
+⁚	two dot punctuation
+⁛	four dot mark
+⁜	dotted cross
+⁝	tricolon
+⁞	vertical four dots

@@ -82,6 +82,21 @@ class TailMergeTest {
     }
 
     @Test
+    fun aMergedStrokesTailWordPassesForeignAndNativeListWordsThatDoNotFit() {
+        val far = KineticaConstants.TAIL_HOLD_FIT_KW + 0.3f
+        val lead = c("Geburtstagsfeier", 0.05f, "de", d = far)
+        val rest = listOf(c("Gelegenheit", 0.049f, "de", d = far), c("relatively", 0.048f, "en", d = far),
+            c("figuratively", 0.047f, "en", d = far), c("rausgekriegt", 0.046f, "de", d = far))
+        val tails = listOf(c("Fernsehauftritt", 0.09f, "de", tail = true, d = 0.42f))
+        val m = join(merged(listOf(lead) + rest, lead), tails)
+        assertEquals(listOf("Geburtstagsfeier", "Fernsehauftritt"), m.candidates.take(2).map { it.word })
+        assertEquals("Geburtstagsfeier", m.tentative?.word)
+        // Tapped, the hold stands: a tap's distance is its slip charge.
+        val tapped = join(merged(listOf(lead) + rest, lead), tails, literal = "geburtstagsfeier")
+        assertEquals("Fernsehauftritt", tapped.candidates[5].word)
+    }
+
+    @Test
     fun aRescueOnlyListStaysPickOnlyWithTailWordsBesideIt() {
         val rescued = c("haus", 0.2f, "de", source = Source.RESCUE)
         val m = join(merged(listOf(rescued), null, "rescue-only"), listOf(c("hausen", 0.5f, "de", tail = true)))

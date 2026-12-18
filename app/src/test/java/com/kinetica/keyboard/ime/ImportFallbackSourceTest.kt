@@ -63,7 +63,8 @@ class ImportFallbackSourceTest {
         // The declaration and loadResident's call, which runs inside the guard.
         assertTrue("buildResident called outside the guard", builds == 2)
         // The tails too, and none for a language whose import is open.
-        assertTrue(body.contains("val tails = listOfNotNull(mainInputs, altInputs, extraInputs).filter { it.lang !in open }.mapNotNull(::loadTail)"))
+        assertTrue(body.contains("val lists = listOfNotNull(mainInputs, altInputs, extraInputs)"))
+        assertTrue(body.contains("val tails = lists.filter { it.lang !in open }.mapNotNull(::loadTail)"))
         assertTrue("loadTail called outside the guard", Regex("loadTail\\b").findAll(outside).count() == 1)
     }
 

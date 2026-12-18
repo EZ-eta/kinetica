@@ -99,6 +99,13 @@ data class EditorState(
     val teachesNothing: Boolean get() = privateMode || noLearning || raw
 
     /**
+     * True when a kept trail may stay up until the word ends. It spells the word longer than the
+     * 250 ms fade, so a field that teaches nothing fades it. The settings try field is ours and is
+     * where the switch is tried, so it keeps one unless it is private.
+     */
+    val keepsTrail: Boolean get() = !teachesNothing || (ownTryField && !privateMode && !raw)
+
+    /**
      * True when a correction may be offered after a commit.
      *
      * [privateMode] alone: the strip records nothing, it names the word on screen and the

@@ -179,6 +179,65 @@ class SymbolRowsTest {
         assertEquals(ids.toString(), ids.size, ids.toSet().size)
     }
 
+    // ------------------------------------------------------------------ the numbers row
+
+    private fun underNumbersRow(name: String): KeyboardLayout =
+        SymbolRows.withNumberRow(page(name), page("symbols2"))
+
+    /** Regression: with the numbers row on, the symbol pages filled the taller board, backspace half a row low. */
+    @Test
+    fun underTheNumbersRowTheSymbolPagesKeepTheLettersRows() {
+        val letters = LayoutMutations.withNumberRow(page("qwerty"))
+        fun rect(l: KeyboardLayout, id: String) = l.keys.single { it.id == id }.let { listOf(it.x, it.y, it.w, it.h) }
+        val letterH = letters.keys.first { it.isLetter }.h
+        for ((name, pageKey) in listOf("symbols" to "page2", "symbols2" to "page1")) {
+            val built = underNumbersRow(name)
+            val pairs = listOf("shift" to pageKey, "mode" to "abc") +
+                listOf("backspace", "comma", "space", "period", "enter").map { it to it }
+            for ((a, b) in pairs) {
+                val want = rect(letters, a)
+                val got = rect(built, b)
+                for (i in 0..3) assertEquals("$name $b against $a", want[i], got[i], 1e-5f)
+            }
+            for (k in built.keys) assertEquals("$name ${k.id} height", letterH, k.h, 1e-5f)
+            for (d in letters.keys.filter { LayoutMutations.isNumberRowKey(it) }) {
+                assertEquals("$name numbers row ${d.id}", rect(letters, d.id), rect(built, d.id))
+            }
+        }
+    }
+
+    @Test
+    fun pageOneHandsItsDigitsToTheNumbersRowAndTakesPageTwosTopRow() {
+        val one = underNumbersRow("symbols")
+        val digits = one.keys.filter { it.output.length == 1 && it.output[0].isDigit() }
+        assertTrue("digits on the numbers row only", digits.size == 10 && digits.all { LayoutMutations.isNumberRowKey(it) })
+        val borrowed = SymbolRows.edgeRows(page("symbols2")).first.map { it.output }
+        assertEquals(borrowed, SymbolRows.edgeRows(one).first.map { it.output })
+        val ids = one.keys.map { it.id }
+        assertEquals(ids.toString(), ids.size, ids.toSet().size)
+        // Page 2 loses nothing: its four rows under the numbers row.
+        val two = underNumbersRow("symbols2")
+        assertEquals(page("symbols2").keys.size + 10, two.keys.size)
+        assertEquals(SymbolRows.symbolsOf(page("symbols2")), SymbolRows.symbolsOf(two))
+    }
+
+    @Test
+    fun aPageOneTopRowThatIsNotDigitsStays() {
+        val edited = SymbolRows.apply(page("symbols"), 1, listOf("! ? ;", null, null))
+        val built = SymbolRows.withNumberRow(edited, page("symbols2"))
+        assertEquals(listOf("!", "?", ";"), SymbolRows.edgeRows(built).first.map { it.output })
+    }
+
+    @Test
+    fun theSymbolRowsAreReadUnderTheNumbersRow() {
+        val one = underNumbersRow("symbols")
+        val (top, lowest) = SymbolRows.edgeRows(one)
+        assertEquals(SymbolRows.edgeRows(page("symbols")).second.map { it.output }, lowest.map { it.output })
+        assertTrue("a symbol carries its list", SymbolRows.carriesList("symbols", top.first()))
+        assertFalse("a numbers row digit has its own", SymbolRows.carriesList("symbols", one.keys.first { LayoutMutations.isNumberRowKey(it) }))
+        assertFalse("the bottom row too", SymbolRows.carriesList("symbols", one.keys.single { it.id == "comma" }))
+    }
+
     // ------------------------------------------------------------------ fixture
 
     private fun layoutPath(name: String): Path {

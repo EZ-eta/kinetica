@@ -27,6 +27,7 @@ package com.kinetica.keyboard.settings
 import android.content.SharedPreferences
 import com.kinetica.keyboard.engine.Alphabet
 import com.kinetica.keyboard.engine.KineticaConstants
+import com.kinetica.keyboard.ime.SwipeTicks
 import com.kinetica.keyboard.ime.TriggerCase
 import com.kinetica.keyboard.ime.singleLetterDelayMs
 import com.kinetica.keyboard.keys.ActionRow
@@ -36,23 +37,29 @@ import com.kinetica.keyboard.keys.EditPage
 import com.kinetica.keyboard.keys.SpacebarCursorController
 import com.kinetica.keyboard.layout.LandscapeArrangement
 import com.kinetica.keyboard.layout.LayoutMode
+import com.kinetica.keyboard.layout.Posture
 import com.kinetica.keyboard.layout.LayoutTransforms
 import com.kinetica.keyboard.layout.SymbolRows
 import com.kinetica.keyboard.ui.BackdropFit
 import com.kinetica.keyboard.ui.BarMetrics
 import com.kinetica.keyboard.ui.EmojiTone
+import com.kinetica.keyboard.ui.ExtraCatalog
 import com.kinetica.keyboard.ui.Hsv
 import com.kinetica.keyboard.ui.KeyBorder
+import com.kinetica.keyboard.ui.Motion
 import com.kinetica.keyboard.ui.SwipeLook
+import com.kinetica.keyboard.ui.TrailGradient
 import com.kinetica.keyboard.ui.TrailLook
+import com.kinetica.keyboard.ui.TrailStyle
+import com.kinetica.keyboard.ui.Wind
 
 /**
  * Immutable snapshot of all preferences the keyboard consumes, rebuilt on any preference change
  * and pushed into the views. Views never read SharedPreferences directly.
  */
 data class KeyboardConfig(
+    /** The posture's own height, percent of the screen. */
     val heightPct: Int,
-    val heightPctLandscape: Int,
     val landscapeArrangement: LandscapeArrangement,
     /** The arrangement applies in portrait too on a wide screen (LandscapeArrangement.appliesTo). */
     val wideArrangement: Boolean,
@@ -87,6 +94,10 @@ data class KeyboardConfig(
     val keepTrail: Boolean,
     val vibration: Boolean,
     val vibrationIntensity: Int,
+    /** A tick per key a swipe crosses, its strength (percent) and the least gap between ticks (ms). */
+    val swipeTicks: Boolean = Prefs.DEFAULT_SWIPE_TICKS,
+    val swipeTickStrength: Int = SwipeTicks.DEFAULT_STRENGTH,
+    val swipeTickGapMs: Int = SwipeTicks.DEFAULT_GAP_MS,
     val trailBaseHue: Float,
     /** Saturation and value of the trail; the presets draw at the retired slider's. */
     val trailSaturation: Float,
@@ -108,6 +119,16 @@ data class KeyboardConfig(
     /** The night look is drawn: the look rows were read from their night twins ([LookSets]). */
     val nightLook: Boolean,
     val swipeLook: SwipeLook,
+    /** The Look > Motion switches. */
+    val motion: Motion = Motion(),
+    /** How the trail turns into [trailGradientColor] along it; a look key, twinned for night. */
+    val trailGradient: TrailGradient = TrailGradient.OFF,
+    /** The gradient's second colour, opaque ARGB. */
+    val trailGradientColor: Int = HexColor.colorOr(Prefs.DEFAULT_TRAIL_GRADIENT_HEX, 0),
+    /** How the trail is drawn; a look key, twinned for night. */
+    val trailStyle: TrailStyle = TrailStyle.CLASSIC,
+    /** The trail parts into colour channels with speed, in any style; twinned for night. */
+    val trailSplit: Boolean = false,
     val longPressMs: Long,
     /** The long-press menu opens at the lift of a hold, never while the thumb dwells. */
     val holdMenuOnLift: Boolean = Prefs.DEFAULT_HOLD_MENU_ON_LIFT,
@@ -137,8 +158,8 @@ data class KeyboardConfig(
     val backspaceCharSlide: Boolean,
     /** Travel per staged word of the backspace slide; lower is faster. */
     val backspaceStepDp: Float,
-    /** Backspace word slide stops at punctuation; see [Prefs.BACKSPACE_PUNCTUATION_STOPS]. */
-    val backspacePunctuationStops: Boolean,
+    /** Where the word slides stop; see [Prefs.WORD_SLIDE_STOPS]. */
+    val wordSlideStops: WordSlideStops,
     /** A backspace tap takes the word's last gesture back; see [Prefs.BACKSPACE_UNDO]. */
     val backspaceUndo: Boolean,
     /** Suggestion bar reserves its right edge for a retype button. */
@@ -151,6 +172,8 @@ data class KeyboardConfig(
     val sidePadDp: Int,
     /** How far the middle letter row spreads toward the edges, 0 to 100%. */
     val homeRowSpreadPct: Int,
+    /** The spaceless zone's share of the spacebar's layout width, percent, this posture's. */
+    val spacelessWidthPct: Int,
     /** Gap below the keyboard in dp; added height, not smaller keys. */
     val bottomPadDp: Int,
     /** Travel that moves the spacebar's cursor slide one step; lower is faster. */
@@ -161,8 +184,8 @@ data class KeyboardConfig(
     val badgesWhileAdjusting: Boolean,
     /** Spacebar cursor slide moves whole words instead of single characters. */
     val spacebarWordSlide: Boolean,
-    /** A held shift swaps the space and backspace slide steps; see [Prefs.SHIFT_SWAPS_SLIDES]. */
-    val shiftSwapsSlides: Boolean,
+    /** What a held shift does to the space and backspace slides; see [Prefs.SHIFT_SLIDE]. */
+    val shiftSlide: ShiftSlide,
     /** A shift tap re-cases the word the cursor is in, or the selection; see [Prefs.SHIFT_TAP_RECASES]. */
     val shiftTapRecases: Boolean = Prefs.DEFAULT_SHIFT_TAP_RECASES,
     /** Left 30% of the spacebar ends the word without writing a space. */
@@ -186,6 +209,10 @@ data class KeyboardConfig(
     val barMiddleCut: Boolean,
     /** Bold on the word space writes; the typed letters second. */
     val barSpaceBold: Boolean,
+    /** Emoji for the word in hand or the last commit, after the bar's words. */
+    val barEmoji: Boolean,
+    /** The last commit's emoji kept on the idle bar, beside the next words. */
+    val barEmojiKeep: Boolean,
     /** A password manager's inline pills in the bar's place (Android 11+), private fields too. */
     val autofillPills: Boolean,
     /** A mark on each bar word for what it is to the dictionaries. */
@@ -204,12 +231,16 @@ data class KeyboardConfig(
     val spaceChordWiggle: Boolean,
     /** How an expansion trigger's case is read. */
     val triggerCase: TriggerCase,
+    /** A missed expand offers to add its trigger. */
+    val expansionQuickAdd: Boolean,
     /** A block from the bar also deletes the word at the cursor. */
     val deleteOnBlock: Boolean,
     /** Enter runs the field's action unless the app asks for none (EnterBehavior). */
     val enterAction: Boolean,
     /** Enter: a tap writes a newline, a hold runs the field's action (EnterBehavior.holdAction). */
     val enterHoldSends: Boolean,
+    /** When Enter lets a tapped word's correction in; see [Prefs.ENTER_CORRECTS]. */
+    val enterCorrects: EnterCorrects,
     /** A new field opens on the letters page. */
     val lettersOnNewField: Boolean,
     /** A space on a symbol page goes back to the letters (lettersAfterSpace). */
@@ -299,6 +330,8 @@ data class KeyboardConfig(
     val symbolAlternates: Map<String, List<String>> = emptyMap(),
     /** The editing page's keys. */
     val editPage: EditPage = EditPage.DEFAULT,
+    /** Where kaomoji and text symbols show ([ExtraCatalog]); off hides the action and the key mode. */
+    val kaomoji: String = ExtraCatalog.OFF,
 ) {
     /** The recent-word columns are drawn: the word dropdowns take the bar instead while on. */
     val recentColumns: Boolean get() = recentWords && !wordDropdowns
@@ -308,50 +341,41 @@ data class KeyboardConfig(
         List(SymbolRows.ROWS) { symbolRowLines.getOrNull((page - 1) * SymbolRows.ROWS + it) }
 
     companion object {
+        /** The snapshot for the outer screen held [landscape]: every phone's two postures. */
+        fun from(stored: SharedPreferences, landscape: Boolean = false, systemNight: Boolean = false): KeyboardConfig =
+            from(stored, Posture.of(inner = false, sideways = landscape), landscape, systemNight)
+
         /**
-         * The snapshot for one orientation: in [landscape] the sizes in Prefs.LANDSCAPE_TWINS read
-         * landscape's copy, falling back to portrait's while it is not stored. With [systemNight]
-         * and the day and night looks on, the look rows are the night look's.
+         * The snapshot for one [posture]: its layout and sizes (Prefs.POSTURE_KEYS,
+         * Prefs.ARRANGEMENT_KEYS) read through PosturePrefs.effective. [landscape] is the
+         * landscape treatment (ScreenShape): the image cut and the bar's floor. With
+         * [systemNight] and the day and night looks on, the look rows are the night look's.
          */
-        fun from(stored: SharedPreferences, landscape: Boolean = false, systemNight: Boolean = false): KeyboardConfig {
+        fun from(
+            stored: SharedPreferences,
+            posture: Posture,
+            landscape: Boolean,
+            systemNight: Boolean = false,
+        ): KeyboardConfig {
             val nightLook = LookSets.nightDrawn(stored, systemNight)
             val prefs = LookSets.view(stored, nightLook)
-            fun sized(key: String): String {
-                val twin = Prefs.landscapeTwin(key)
-                return if (landscape && prefs.contains(twin)) twin else key
-            }
+            fun sizeOf(key: String): Int = PosturePrefs.intOf(prefs, key, posture)
             // Read once: the tap delay defaults to it and the retraction window to twice the tap
             // delay, so an untouched keyboard keeps the single-slider behaviour.
             val swipeDelay = prefs.getInt(
                 Prefs.AUTOSPACE_DELAY_MS, Prefs.DEFAULT_AUTOSPACE_DELAY_MS,
             ).coerceIn(Prefs.AUTOSPACE_DELAY_MIN_MS, Prefs.AUTOSPACE_DELAY_MAX_MS).toLong()
             return KeyboardConfig(
-            heightPct = prefs.getInt(Prefs.KEYBOARD_HEIGHT_PCT, Prefs.DEFAULT_HEIGHT_PCT)
-                .coerceIn(Prefs.MIN_HEIGHT_PCT, Prefs.MAX_HEIGHT_PCT),
-            heightPctLandscape = prefs.getInt(
-                Prefs.KEYBOARD_HEIGHT_PCT_LANDSCAPE, Prefs.DEFAULT_HEIGHT_PCT_LANDSCAPE,
-            ).coerceIn(Prefs.MIN_HEIGHT_PCT, Prefs.MAX_HEIGHT_PCT),
+            heightPct = sizeOf(Prefs.KEYBOARD_HEIGHT_PCT).coerceIn(Prefs.MIN_HEIGHT_PCT, Prefs.MAX_HEIGHT_PCT),
             landscapeArrangement = LandscapeArrangement.fromPref(
-                prefs.getString(Prefs.LANDSCAPE_ARRANGEMENT, Prefs.DEFAULT_LANDSCAPE_ARRANGEMENT),
+                PosturePrefs.stringOf(prefs, Prefs.LANDSCAPE_ARRANGEMENT, posture),
             ),
             wideArrangement = prefs.getBoolean(Prefs.WIDE_ARRANGEMENT, Prefs.DEFAULT_WIDE_ARRANGEMENT),
-            landscapeSplitGapPct = prefs.getInt(
-                Prefs.LANDSCAPE_SPLIT_GAP_PCT, Prefs.DEFAULT_LANDSCAPE_SPLIT_GAP_PCT,
-            ).coerceIn(0, Prefs.MAX_LANDSCAPE_SPLIT_GAP_PCT),
-            suggestionBarDp = prefs.getInt(
-                sized(Prefs.SUGGESTION_BAR_DP), Prefs.DEFAULT_SUGGESTION_BAR_DP,
-            ).coerceIn(BarMetrics.minDp(landscape).toInt(), BarMetrics.MAX_DP.toInt()),
-            dragHandleDp = KeyboardHeights.handleDp(
-                if (prefs.contains(sized(Prefs.DRAG_HANDLE_DP))) {
-                    prefs.getInt(sized(Prefs.DRAG_HANDLE_DP), KeyboardHeights.MAX_HANDLE_DP)
-                } else {
-                    null
-                },
-                legacyHandleOn = prefs.getBoolean(Prefs.DRAG_HANDLE, Prefs.DEFAULT_DRAG_HANDLE),
-            ),
-            layoutMode = LayoutMode.fromPref(
-                prefs.getString(Prefs.LAYOUT_MODE, Prefs.DEFAULT_LAYOUT_MODE),
-            ),
+            landscapeSplitGapPct = sizeOf(Prefs.LANDSCAPE_SPLIT_GAP_PCT).coerceIn(0, Prefs.MAX_LANDSCAPE_SPLIT_GAP_PCT),
+            suggestionBarDp = sizeOf(Prefs.SUGGESTION_BAR_DP)
+                .coerceIn(BarMetrics.minDp(landscape).toInt(), BarMetrics.MAX_DP.toInt()),
+            dragHandleDp = sizeOf(Prefs.DRAG_HANDLE_DP).coerceIn(0, KeyboardHeights.MAX_HANDLE_DP),
+            layoutMode = LayoutMode.fromPref(PosturePrefs.stringOf(prefs, Prefs.LAYOUT_MODE, posture)),
             keyArrangement = prefs.getString(
                 Prefs.KEY_ARRANGEMENT, Prefs.DEFAULT_KEY_ARRANGEMENT,
             ) ?: Prefs.DEFAULT_KEY_ARRANGEMENT,
@@ -394,6 +418,11 @@ data class KeyboardConfig(
             vibrationIntensity = prefs.getInt(
                 Prefs.VIBRATION_INTENSITY, Prefs.DEFAULT_VIBRATION_INTENSITY,
             ).coerceIn(1, 3),
+            swipeTicks = prefs.getBoolean(Prefs.SWIPE_TICKS, Prefs.DEFAULT_SWIPE_TICKS),
+            swipeTickStrength = prefs.getInt(Prefs.SWIPE_TICK_STRENGTH, SwipeTicks.DEFAULT_STRENGTH)
+                .coerceIn(SwipeTicks.STRENGTH_MIN, SwipeTicks.STRENGTH_MAX),
+            swipeTickGapMs = prefs.getInt(Prefs.SWIPE_TICK_GAP_MS, SwipeTicks.DEFAULT_GAP_MS)
+                .coerceIn(SwipeTicks.GAP_MIN_MS, SwipeTicks.GAP_MAX_MS),
             trailBaseHue = trailHue(prefs),
             trailSaturation = trailTone(prefs, Hsv::saturationOf, 0.85f),
             trailValue = trailTone(prefs, Hsv::valueOf, 1f),
@@ -402,6 +431,24 @@ data class KeyboardConfig(
             trailAlphaPct = prefs.getInt(Prefs.TRAIL_ALPHA, TrailLook.ALPHA_DEFAULT)
                 .coerceIn(TrailLook.ALPHA_MIN, TrailLook.ALPHA_MAX),
             swipeLook = SwipeLook.fromPref(prefs.getString(Prefs.SWIPE_LOOK, Prefs.DEFAULT_SWIPE_LOOK)),
+            trailGradient = TrailGradient.fromPref(prefs.getString(Prefs.TRAIL_GRADIENT, Prefs.DEFAULT_TRAIL_GRADIENT)),
+            trailGradientColor = HexColor.colorOr(
+                prefs.getString(Prefs.TRAIL_GRADIENT_HEX, null),
+                HexColor.colorOr(Prefs.DEFAULT_TRAIL_GRADIENT_HEX, 0),
+            ),
+            trailStyle = TrailStyle.fromPref(prefs.getString(Prefs.TRAIL_STYLE, Prefs.DEFAULT_TRAIL_STYLE)),
+            trailSplit = prefs.getBoolean(Prefs.TRAIL_SPLIT, Prefs.DEFAULT_TRAIL_SPLIT),
+            motion = Motion(
+                rings = prefs.getBoolean(Prefs.MOTION_RINGS, Prefs.DEFAULT_MOTION),
+                ringsOnKey = prefs.getString(Prefs.MOTION_RINGS_AT, Prefs.DEFAULT_MOTION_RINGS_AT) == Motion.RINGS_ON_KEY,
+                spring = prefs.getBoolean(Prefs.MOTION_SPRING, Prefs.DEFAULT_MOTION),
+                pill = prefs.getBoolean(Prefs.MOTION_PILL, Prefs.DEFAULT_MOTION),
+                wind = prefs.getBoolean(Prefs.MOTION_WIND, Prefs.DEFAULT_MOTION),
+                windStrength = prefs.getInt(Prefs.MOTION_WIND_STRENGTH, Wind.DEFAULT_STRENGTH)
+                    .coerceIn(Wind.MIN_STRENGTH, Wind.MAX_STRENGTH),
+                flight = prefs.getBoolean(Prefs.MOTION_FLIGHT, Prefs.DEFAULT_MOTION),
+                meter = prefs.getBoolean(Prefs.MOTION_METER, Prefs.DEFAULT_MOTION),
+            ),
             keyBorderDp = if (prefs.getBoolean(Prefs.KEY_BORDERS, Prefs.DEFAULT_KEY_BORDERS)) {
                 prefs.getInt(Prefs.KEY_BORDER_WIDTH, Prefs.DEFAULT_KEY_BORDER_WIDTH)
                     .coerceIn(KeyBorder.MIN_DP, KeyBorder.MAX_DP)
@@ -412,9 +459,7 @@ data class KeyboardConfig(
             backdropAlphaPct = prefs.getInt(Prefs.BACKDROP_ALPHA, BackdropFit.IMAGE_ALPHA_DEFAULT).coerceIn(0, 100),
             keyAlphaPct = prefs.getInt(Prefs.KEY_ALPHA, BackdropFit.KEY_ALPHA_DEFAULT)
                 .coerceIn(BackdropFit.KEY_ALPHA_MIN, 100),
-            backdropCrop = prefs.getString(
-                if (landscape) Prefs.BACKDROP_CROP_LANDSCAPE else Prefs.BACKDROP_CROP, "",
-            ) ?: "",
+            backdropCrop = BackdropCuts.of(prefs, posture, landscape),
             nightLook = nightLook,
             longPressMs = prefs.getInt(Prefs.LONG_PRESS_MS, Prefs.DEFAULT_LONG_PRESS_MS)
                 .coerceIn(Prefs.LONG_PRESS_MIN_MS, Prefs.LONG_PRESS_MAX_MS).toLong(),
@@ -466,17 +511,17 @@ data class KeyboardConfig(
             ),
             backspaceStepDp = prefs.getInt(Prefs.BACKSPACE_STEP_DP, Prefs.DEFAULT_BACKSPACE_STEP_DP)
                 .coerceIn(DeleteSpan.MIN_WORD_STEP_DP, DeleteSpan.MAX_WORD_STEP_DP).toFloat(),
-            backspacePunctuationStops = prefs.getBoolean(
-                Prefs.BACKSPACE_PUNCTUATION_STOPS, Prefs.DEFAULT_BACKSPACE_PUNCTUATION_STOPS,
-            ),
+            wordSlideStops = WordSlideStops.from(prefs.all),
             backspaceUndo = prefs.getBoolean(Prefs.BACKSPACE_UNDO, Prefs.DEFAULT_BACKSPACE_UNDO),
             retypeButton = prefs.getBoolean(Prefs.RETYPE_BUTTON, Prefs.DEFAULT_RETYPE_BUTTON),
             shortcutsButton = prefs.getBoolean(Prefs.SHORTCUTS_BUTTON, Prefs.DEFAULT_SHORTCUTS_BUTTON),
-            sidePadDp = prefs.getInt(sized(Prefs.SIDE_PAD_DP), Prefs.DEFAULT_SIDE_PAD_DP)
+            sidePadDp = sizeOf(Prefs.SIDE_PAD_DP)
                 .coerceIn(0, LayoutTransforms.MAX_SIDE_PAD_DP),
-            homeRowSpreadPct = prefs.getInt(sized(Prefs.HOME_ROW_SPREAD_PCT), Prefs.DEFAULT_HOME_ROW_SPREAD_PCT)
+            homeRowSpreadPct = sizeOf(Prefs.HOME_ROW_SPREAD_PCT)
                 .coerceIn(0, 100),
-            bottomPadDp = prefs.getInt(sized(Prefs.BOTTOM_PAD_DP), Prefs.DEFAULT_BOTTOM_PAD_DP)
+            spacelessWidthPct = sizeOf(Prefs.SPACELESS_WIDTH_PCT)
+                .coerceIn(LayoutTransforms.SPACELESS_MIN_PCT, LayoutTransforms.SPACELESS_MAX_PCT),
+            bottomPadDp = sizeOf(Prefs.BOTTOM_PAD_DP)
                 .coerceIn(0, LayoutTransforms.MAX_BOTTOM_PAD_DP),
             retypeButtonDp = BarMetrics.retypeDp(
                 prefs.getInt(Prefs.RETYPE_BUTTON_DP, Prefs.DEFAULT_RETYPE_BUTTON_DP),
@@ -495,7 +540,7 @@ data class KeyboardConfig(
             spacebarWordSlide = prefs.getBoolean(
                 Prefs.SPACEBAR_WORD_SLIDE, Prefs.DEFAULT_SPACEBAR_WORD_SLIDE,
             ),
-            shiftSwapsSlides = prefs.getBoolean(Prefs.SHIFT_SWAPS_SLIDES, Prefs.DEFAULT_SHIFT_SWAPS_SLIDES),
+            shiftSlide = ShiftSlide.from(prefs.all),
             shiftTapRecases = prefs.getBoolean(Prefs.SHIFT_TAP_RECASES, Prefs.DEFAULT_SHIFT_TAP_RECASES),
 
             spacelessSpace = prefs.getBoolean(
@@ -505,13 +550,15 @@ data class KeyboardConfig(
             noSpaceBefore = parseNoSpaceBefore(prefs.getString(Prefs.NO_SPACE_BEFORE, null)),
             spaceAfterMark = prefs.getBoolean(Prefs.SPACE_AFTER_MARK, Prefs.DEFAULT_SPACE_AFTER_MARK),
             autospaceTimer = prefs.getBoolean(Prefs.AUTOSPACE_TIMER, Prefs.DEFAULT_AUTOSPACE_TIMER),
-            barTextScale = BarMetrics.textScale(prefs.getInt(sized(Prefs.BAR_TEXT_PCT), BarMetrics.TEXT_PCT_DEFAULT)),
+            barTextScale = BarMetrics.textScale(sizeOf(Prefs.BAR_TEXT_PCT)),
             recentTextScale = BarMetrics.recentTextScale(
-                prefs.getInt(sized(Prefs.RECENT_TEXT_PCT), BarMetrics.RECENT_PCT_DEFAULT),
+                sizeOf(Prefs.RECENT_TEXT_PCT),
             ),
             barCompact = prefs.getBoolean(Prefs.BAR_COMPACT, Prefs.DEFAULT_BAR_COMPACT),
             barMiddleCut = prefs.getBoolean(Prefs.BAR_MIDDLE_CUT, Prefs.DEFAULT_BAR_MIDDLE_CUT),
             barSpaceBold = prefs.getBoolean(Prefs.BAR_SPACE_BOLD, Prefs.DEFAULT_BAR_SPACE_BOLD),
+            barEmoji = prefs.getBoolean(Prefs.BAR_EMOJI, Prefs.DEFAULT_BAR_EMOJI),
+            barEmojiKeep = prefs.getBoolean(Prefs.BAR_EMOJI_KEEP, Prefs.DEFAULT_BAR_EMOJI_KEEP),
             autofillPills = prefs.getBoolean(Prefs.AUTOFILL_PILLS, Prefs.DEFAULT_AUTOFILL_PILLS),
             barWordMarks = prefs.getBoolean(Prefs.BAR_WORD_MARKS, Prefs.DEFAULT_BAR_WORD_MARKS),
             barRareFirstPage = prefs.getBoolean(Prefs.BAR_RARE_FIRST_PAGE, Prefs.DEFAULT_BAR_RARE_FIRST_PAGE),
@@ -520,12 +567,14 @@ data class KeyboardConfig(
             chordLabels = prefs.getBoolean(Prefs.CHORD_LABELS, Prefs.DEFAULT_CHORD_LABELS),
             spaceChordWiggle = prefs.getBoolean(Prefs.SPACE_CHORD_WIGGLE, Prefs.DEFAULT_SPACE_CHORD_WIGGLE),
             triggerCase = TriggerCase.fromPref(prefs.getString(Prefs.TRIGGER_CASE, Prefs.DEFAULT_TRIGGER_CASE)),
+            expansionQuickAdd = prefs.getBoolean(Prefs.EXPANSION_QUICK_ADD, Prefs.DEFAULT_EXPANSION_QUICK_ADD),
             deleteOnBlock = prefs.getBoolean(Prefs.DELETE_ON_BLOCK, Prefs.DEFAULT_DELETE_ON_BLOCK),
             recentSwipeReversed = prefs.getBoolean(
                 Prefs.RECENT_SWIPE_REVERSED, Prefs.DEFAULT_RECENT_SWIPE_REVERSED,
             ),
             enterAction = prefs.getBoolean(Prefs.ENTER_ACTION, Prefs.DEFAULT_ENTER_ACTION),
             enterHoldSends = prefs.getBoolean(Prefs.ENTER_HOLD_SENDS, Prefs.DEFAULT_ENTER_HOLD_SENDS),
+            enterCorrects = EnterCorrects.fromPref(prefs.getString(Prefs.ENTER_CORRECTS, Prefs.DEFAULT_ENTER_CORRECTS)),
             lettersOnNewField = prefs.getBoolean(
                 Prefs.LETTERS_ON_NEW_FIELD, Prefs.DEFAULT_LETTERS_ON_NEW_FIELD,
             ),
@@ -615,16 +664,17 @@ data class KeyboardConfig(
             },
             symbolAlternates = symbolAlternatesFrom(prefs.all),
             editPage = EditPage.parse(prefs.getString(Prefs.EDIT_PAGE, null)),
+            kaomoji = ExtraCatalog.mode(prefs.getString(Prefs.KAOMOJI, Prefs.DEFAULT_KAOMOJI)),
         )
         }
 
         private val PUNCTUATION_MODES =
-            setOf("keep", "remove", "char", "text", "paste", "select_all", "emoji")
+            setOf("keep", "remove", "char", "text", "paste", "select_all", "emoji", "kaomoji")
 
         /**
          * A char/text mode without usable custom content degrades to "keep" (never a blank key),
-         * and so do unknown values from stale prefs. Shared by the comma and the period, which
-         * have the same seven modes and both default to "keep".
+         * and so do unknown values from stale prefs and a kaomoji key under off. Shared by the comma
+         * and the period, which have the same eight modes and both default to "keep".
          */
         private fun punctuationMode(
             prefs: SharedPreferences,
@@ -636,6 +686,9 @@ data class KeyboardConfig(
             return when {
                 (mode == "char" || mode == "text") &&
                     punctuationCustom(prefs, customKey).isEmpty() -> "keep"
+                // Under Kaomoji and symbols off the key would open nothing: the comma comes back.
+                mode == "kaomoji" &&
+                    !ExtraCatalog.offered(ExtraCatalog.mode(prefs.getString(Prefs.KAOMOJI, Prefs.DEFAULT_KAOMOJI))) -> "keep"
                 else -> mode
             }
         }
@@ -779,7 +832,7 @@ data class KeyboardConfig(
                 "cyan" -> 180f
                 "violet" -> 275f
                 "custom" -> Hsv.hueOf(trailCustom(prefs))
-                // Rainbow starts at 0 and TrailHue steps it per key; theme takes the accent instead.
+                // Both rainbows start at 0: TrailHue steps one per key, SharedHue by distance; theme takes the accent.
                 else -> 0f
             }
     }

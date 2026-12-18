@@ -526,4 +526,108 @@ class DeleteSpanTest {
             assertEquals("$g", "alpha\n", tailOf("alpha\n", staged(0, "alpha\n", 2, g)))
         }
     }
+
+    // ---- word slide stops: whole words, pieces, every mark -----------------
+
+    /** The steps one choice takes back from the end of [text], in the order they go. */
+    private fun backSteps(text: String, g: Granularity): List<String> {
+        val out = ArrayList<String>()
+        var end = text.length
+        while (end > 0) {
+            val n = DeleteSpan.back(text.substring(0, end), g)
+            if (n <= 0) break
+            out.add(text.substring(end - n, end))
+            end -= n
+        }
+        return out
+    }
+
+    /** The steps one choice takes forward from the start of [text]. */
+    private fun forwardSteps(text: String, g: Granularity): List<String> {
+        val out = ArrayList<String>()
+        var i = 0
+        while (i < text.length) {
+            val n = DeleteSpan.forward(text.substring(i), g)
+            if (n <= 0) break
+            out.add(text.substring(i, i + n))
+            i += n
+        }
+        return out
+    }
+
+    @Test
+    fun eachWordSlideStopOnQuotesBracketsAContractionAndALink() {
+        val w = Granularity.WORDS
+        val p = Granularity.PIECES
+        val m = Granularity.MARKS
+        val back = mapOf(
+            "\"word\"" to mapOf(w to listOf("\"word\""), p to listOf("\"word\""), m to listOf("\"", "word", "\"")),
+            "(word)" to mapOf(w to listOf("(word)"), p to listOf("(word)"), m to listOf(")", "word", "(")),
+            "'word'" to mapOf(w to listOf("'word'"), p to listOf("'word'"), m to listOf("'", "word", "'")),
+            "don't" to mapOf(w to listOf("don't"), p to listOf("don't"), m to listOf("don't")),
+            "example.com/path" to mapOf(
+                w to listOf("example.com/path"),
+                p to listOf("path", "com/", "example."),
+                m to listOf("path", "/", "com", ".", "example"),
+            ),
+        )
+        for ((text, byChoice) in back) {
+            for ((g, steps) in byChoice) {
+                assertEquals("$g back $text", steps, backSteps(text, g))
+                assertEquals("$g forward $text", steps.reversed(), forwardSteps(text, g))
+            }
+        }
+    }
+
+    @Test
+    fun everyMarkTakesEachMarkOfARunAlone() {
+        assertEquals(listOf(".", ".", ".", "wow"), backSteps("wow...", Granularity.MARKS))
+        assertEquals(listOf("/", "/", ":", "https"), backSteps("https://", Granularity.MARKS))
+        // The space after a step goes with it, as in the other walks.
+        assertEquals(listOf("\" ", "hi", "\"", "say "), backSteps("say \"hi\" ", Granularity.MARKS))
+        assertEquals(listOf("say", " \"", "hi", "\""), forwardSteps("say \"hi\"", Granularity.MARKS))
+    }
+
+    @Test
+    fun everyMarkKeepsAnEmojiWholeAndAnElisionTwoWords() {
+        val heart = "\u2764\uFE0F"
+        val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67"
+        assertEquals(listOf(heart, "word"), backSteps("word$heart", Granularity.MARKS))
+        assertEquals(listOf("word", heart), backSteps("${heart}word", Granularity.MARKS))
+        assertEquals(listOf(heart, "word"), forwardSteps("${heart}word", Granularity.MARKS))
+        assertEquals(listOf(family, "ok"), backSteps("ok$family", Granularity.MARKS))
+        assertEquals(listOf("ok", family), forwardSteps("ok$family", Granularity.MARKS))
+        assertEquals(listOf("altro", "'", "dell"), backSteps("dell'altro", Granularity.MARKS))
+        assertEquals(listOf("we're"), backSteps("we're", Granularity.MARKS))
+        assertEquals(listOf("caf\u00e9"), backSteps("caf\u00e9", Granularity.MARKS))
+    }
+
+    @Test
+    fun theForwardMarkStepLandsWhereTheBackStepDoes() {
+        val t = "see (example.com/path), don't\n\"stop\" \u2764\uFE0F"
+        val forward = ArrayList<Int>()
+        var i = 0
+        while (i < t.length) {
+            i += DeleteSpan.forward(t.substring(i), Granularity.MARKS)
+            forward.add(i)
+        }
+        val back = ArrayList<Int>()
+        var j = t.length
+        while (j > 0) {
+            j -= DeleteSpan.back(t.substring(0, j), Granularity.MARKS)
+            back.add(j)
+        }
+        // Forward lands after each step, back before its trailing spaces: the same stops.
+        val backEnds = back.filter { it > 0 }.map { start -> t.substring(0, start).trimEnd(' ').length }
+        assertEquals(backEnds.reversed(), forward.dropLast(1))
+        assertEquals(t.length, forward.last())
+    }
+
+    @Test
+    fun theStagedSlideWalksMarksAsItsOwnUnit() {
+        assertEquals("\"", tailOf("say \"hi\"", staged(0, "say \"hi\"", 1, Granularity.MARKS)))
+        assertEquals("hi\"", tailOf("say \"hi\"", staged(0, "say \"hi\"", 2, Granularity.MARKS)))
+        assertEquals("bravo", tailOf("alpha\n\nbravo", staged(0, "alpha\n\nbravo", 1, Granularity.MARKS)))
+        assertEquals("\n", tailOf("alpha\n\n", staged(0, "alpha\n\n", 1, Granularity.MARKS)))
+    }
 }

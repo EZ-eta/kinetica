@@ -36,7 +36,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.setPadding
-import androidx.preference.PreferenceManager
 import com.kinetica.keyboard.R
 import com.kinetica.keyboard.engine.TapCalibration
 import com.kinetica.keyboard.ime.CalibrationSession
@@ -179,8 +178,9 @@ class TapCalibrationActivity : AppCompatActivity(), CalibrationSession.Listener 
         field.clearFocus()
         run.visibility = View.GONE
         val r = record.run
-        val landscape = ScreenOrientation.landscape(resources.configuration, PreferenceManager.getDefaultSharedPreferences(this))
-        val orientation = getString(if (landscape) R.string.tap_calibration_landscape else R.string.tap_calibration_portrait)
+        // The record is the posture's (TapCalibrationStore.key): named by how the screen is held.
+        val sideways = ScreenOrientation.posture(resources.configuration).sideways
+        val orientation = getString(if (sideways) R.string.tap_calibration_landscape else R.string.tap_calibration_portrait)
         val verdict = if (record.state == CalibrationRecord.State.APPLIED) {
             getString(R.string.tap_calibration_applied, orientation)
         } else {

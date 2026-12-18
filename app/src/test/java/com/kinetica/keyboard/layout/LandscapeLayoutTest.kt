@@ -233,6 +233,49 @@ class LandscapeLayoutTest {
         assertTrue(LayoutTransforms.blockReference(LayoutTransforms.twinPad(asset("numpad")), twinned = true) != null)
     }
 
+    /** The spaceless zone's end on a qwerty board with its 0.25-0.75 spacebar, projected at [pct]. */
+    private fun zoneEnd(arrangement: LandscapeArrangement?, mode: LayoutMode = LayoutMode.FULL, pct: Int = 30, page: KeyboardLayout? = null): Pair<LayoutTransforms.Projection, Int> {
+        val space = Key("space", KeyType.SPACE, " ", " ", 0.25f, 0.75f, 0.5f, 0.25f)
+        val l = page ?: KeyboardLayout("qwerty", "en_US", qwerty() + space)
+        val p = LayoutTransforms.project(l, mode, arrangement, viewW, viewH, 0f, 30, density, pct)
+        return p to p.layout.keys.indexOfFirst { it.type == KeyType.SPACE }
+    }
+
+    @Test
+    fun theSpacelessZoneIsAShareOfTheSpacebarsLayoutWidth() {
+        // Upright, nothing moves: 30% of the bar as drawn, the old rule.
+        val (full, i) = zoneEnd(null)
+        assertEquals(full.edges[4 * i] + 0.30f * (full.edges[4 * i + 2] - full.edges[4 * i]), full.spaceless[i], 1e-2f)
+        // Split: layout 0.25 to 0.40 of the block, in the left half, where 30% of the bridged bar
+        // reached 0.1 B + 0.3 W and covered the left thumb's whole part at this 30% gap.
+        val (split, j) = zoneEnd(LandscapeArrangement.SPLIT)
+        val b = LayoutTransforms.splitBlockPx(viewW, 0f, 0.30f, 0.1f, LayoutTransforms.LANDSCAPE_MIN_KEY_DP * density)
+        assertEquals(0.25f * b, split.edges[4 * j], 1e-2f)
+        assertEquals(0.40f * b, split.spaceless[j], 1e-2f)
+        assertTrue(0.1f * b + 0.3f * viewW > 0.5f * b)
+        // The width setting moves it; past the middle it stops at the left half's edge.
+        assertEquals(0.30f * b, zoneEnd(LandscapeArrangement.SPLIT, pct = 10).first.spaceless[j], 1e-2f)
+        assertEquals(0.50f * b, zoneEnd(LandscapeArrangement.SPLIT, pct = 50).first.spaceless[j], 1e-2f)
+        assertEquals(0.50f * b, zoneEnd(LandscapeArrangement.SPLIT, pct = 90).first.spaceless[j], 1e-2f)
+        // Portrait split narrows the halves but not the bar: the zone stops where the left letters end.
+        val (narrow, k) = zoneEnd(null, LayoutMode.SPLIT, pct = 50)
+        val t = narrow.layout.keys.indexOfFirst { it.id == "t" }
+        assertEquals(narrow.edges[4 * t + 2], narrow.spaceless[k], 1e-2f)
+    }
+
+    @Test
+    fun aTwinnedPadsRightSpacebarHasNoZone() {
+        val pad = KeyboardLayout("numpad", "en_US", listOf(
+            Key("1", KeyType.CHAR, "1", "1", 0f, 0f, 0.5f, 0.75f),
+            Key("space", KeyType.SPACE, " ", " ", 0f, 0.75f, 1f, 0.25f),
+        ))
+        val p = LayoutTransforms.project(pad, LayoutMode.FULL, LandscapeArrangement.SPLIT, viewW, viewH, 0f, 30, density)
+        val spaces = p.layout.keys.indices.filter { p.layout.keys[it].type == KeyType.SPACE }
+        assertEquals(2, spaces.size)
+        assertTrue(!p.spaceless[spaces[0]].isNaN() && p.spaceless[spaces[0]] < p.edges[4 * spaces[0] + 2])
+        assertTrue(p.spaceless[spaces[1]].isNaN())
+    }
+
     @Test
     fun onlyTheLandscapeSplitTwinsTheNumpad() {
         assertTrue(LayoutTransforms.twinsPad("numpad", LayoutMode.FULL, LandscapeArrangement.SPLIT))
@@ -325,6 +368,24 @@ class LandscapeLayoutTest {
     private fun default(xml: String, key: String): String? =
         Regex("""android:key="$key"[^>]*?android:defaultValue="([^"]+)"""", RegexOption.DOT_MATCHES_ALL)
             .find(xml)?.groupValues?.get(1)
+
+    @Test
+    fun aWholePageBesideTheCentredBlockKeepsTheLettersHeightUnderASideMargin() {
+        // Found by the screen matrix on each posture's own sizes: with a side margin the numpad and
+        // the editing page were scaled to 97.8% of the board, the letters drawn full height.
+        val pad = 24f * density
+        val letters = LayoutTransforms.project(asset("qwerty"), LayoutMode.FULL, LandscapeArrangement.CENTERED, viewW, viewH, pad, 30, density)
+        val bottom = (0 until letters.layout.keys.size).maxOf { letters.edges[4 * it + 3] }
+        val pages = listOf(asset("numpad"), com.kinetica.keyboard.keys.EditPage.parse(null).layout())
+        for (page in pages) {
+            val p = LayoutTransforms.project(page, LayoutMode.FULL, LandscapeArrangement.CENTERED, viewW, viewH, pad, 30, density)
+            val keys = p.layout.keys.indices
+            assertEquals(page.name, bottom, keys.maxOf { p.edges[4 * it + 3] }, 0.5f)
+            // Still inside the margin on both sides.
+            assertTrue(page.name, keys.minOf { p.edges[4 * it] } >= pad - 0.5f)
+            assertTrue(page.name, keys.maxOf { p.edges[4 * it + 2] } <= viewW - pad + 0.5f)
+        }
+    }
 
     @Test
     fun theSettingsOfferEveryArrangementAndShipTheCodeDefaults() {

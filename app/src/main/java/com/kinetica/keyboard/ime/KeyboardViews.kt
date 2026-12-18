@@ -27,17 +27,20 @@ package com.kinetica.keyboard.ime
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
 import android.util.Log
 import android.util.TypedValue
 import android.view.WindowManager
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.preference.PreferenceManager
 import com.kinetica.keyboard.R
+import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.keys.ActionRow
 import com.kinetica.keyboard.keys.EdgeSwipeBindings
 import com.kinetica.keyboard.layout.KeyboardLayout
 import com.kinetica.keyboard.layout.LandscapeArrangement
 import com.kinetica.keyboard.layout.LayoutLoader
+import com.kinetica.keyboard.layout.LayoutMutations
 import com.kinetica.keyboard.layout.SymbolRows
 import com.kinetica.keyboard.settings.KeyboardHeights
 import com.kinetica.keyboard.settings.LanguageMode
@@ -46,8 +49,9 @@ import com.kinetica.keyboard.settings.ScreenOrientation
 import com.kinetica.keyboard.ui.BackdropCrop
 import com.kinetica.keyboard.ui.BackdropFit
 import com.kinetica.keyboard.ui.EmojiAssets
+import com.kinetica.keyboard.ui.EmojiCatalog
 import com.kinetica.keyboard.ui.EmojiPickerView
-import com.kinetica.keyboard.ui.EmojiRecents
+import com.kinetica.keyboard.ui.ExtraCatalog
 import com.kinetica.keyboard.ui.Hsv
 import com.kinetica.keyboard.ui.KeyboardTheme
 
@@ -94,6 +98,14 @@ internal class KeyboardViews(private val ime: KineticaIME) {
      * letter's.
      */
     fun symbolLayout(name: String): KeyboardLayout {
+        val built = symbolPage(name)
+        if (!ime.config.numberRow) return built
+        // The numbers row as the letters carry it, the user's lists on its digits included.
+        val digitLists = ime.config.letterAlternates.mapValues { (_, list) -> list.map(AlphaLayouts::cell) }
+        return LayoutMutations.withNumberRowLists(SymbolRows.withNumberRow(built, symbolPage(SYMBOLS2)), digitLists)
+    }
+
+    private fun symbolPage(name: String): KeyboardLayout {
         val page = if (name == SYMBOLS2) 2 else 1
         val rows = SymbolRows.apply(layoutFor(name), page, ime.config.symbolRows(page))
         val lists = ime.config.symbolAlternates.mapValues { (_, list) -> list.map(AlphaLayouts::cell) }
@@ -103,40 +115,98 @@ internal class KeyboardViews(private val ime: KineticaIME) {
     /** The editing page as the settings hold it. */
     fun editPageLayout(): KeyboardLayout = ime.config.editPage.layout()
 
-    fun openEmojiPicker() {
+    /**
+     * The emoji pane. [tab] names a tab to land on: the action under Keys > Kaomoji and symbols >
+     * Tabs lands on Kaomoji.
+     */
+    fun openEmojiPicker(tab: String? = null) {
         val container = ime.containerView ?: return
         ime.emojiSearch.close("emoji")
         ime.clips.close("emoji")
+        hidePane(ime.kaomojiPicker)
         ime.autospace.cancel()
         ime.commit.finalizePendingWord()
+        val mode = ime.config.kaomoji
         // Built lazily and guarded: a throw from the picker's construction on this key path
         // kills the service. An optional panel that does not open is the right failure.
-        val picker = ime.emojiPicker ?: try {
-            EmojiPickerView(
-                ime,
-                emojiAssets,
-                onEmoji = { ime.learner.recordEmojiUse(it); ime.commitTracked(it) },
-                onBackspace = { ime.backspace.onKey() },
-                onClose = { closeEmojiPicker() },
-                onSearch = { ime.emojiSearch.open("pane") },
-            ).also { ime.emojiPicker = it }
-        } catch (e: RuntimeException) {
-            Log.w(KineticaIME.TAG, "emoji picker unavailable", e)
-            return
-        }
-        // Built lazily, so it misses the applyViewConfig that ran at startup.
-        picker.theme = KeyboardTheme.resolve(
-            ime, ime.config.themeMode, ime.config.themeColor, ime.config.themeBrightness,
+        val picker = ime.emojiPicker ?: buildPane(emojiAssets.catalog.groups, ExtraCatalog.Pane.EMOJI)
+            ?.also { ime.emojiPicker = it } ?: return
+        preparePane(picker)
+        picker.extras = ExtraCatalog.emojiPaneTabs(
+            mode,
+            emojiAssets.kaomoji.folded(ime.getString(R.string.kaomoji_tab), KAOMOJI_TAB_ICON),
+            emojiAssets.symbols.folded(ime.getString(R.string.symbols_tab), SYMBOLS_TAB_ICON),
         )
-        picker.tone = ime.config.emojiTone
         // On open, not on every pick: the panel stays up while the user taps, and
         // re-ordering the first tab under a moving finger would shift the next cell.
-        picker.recents = EmojiRecents.ordered(ime.learner.emojiUses.values)
+        picker.recents = ExtraCatalog.recents(ime.learner.emojiUses.values, mode, ExtraCatalog.Pane.EMOJI, emojiAssets::isExtra)
+        tab?.let { picker.showTab(it) }
         container.showEmojiPicker(picker, dpToPx(KeyboardHeights.emojiSearchDp(ime.config.suggestionBarDp)))
     }
 
+    /**
+     * The kaomoji and symbols, where Keys > Kaomoji and symbols puts them: the emoji pane's
+     * Kaomoji tab, or their own pane. Off opens nothing: the action and the key mode are hidden
+     * there, so only a binding stored before the switch reaches this.
+     */
+    fun openKaomojiPane(src: String) {
+        val mode = ime.config.kaomoji
+        DecodeTrace.log { "  kaomoji pane open src=$src mode=$mode recents=${ime.learner.emojiUses.size} " +
+            "kaomoji=${emojiAssets.kaomoji.entries.size} symbols=${emojiAssets.symbols.entries.size}" }
+        when (ExtraCatalog.opens(mode)) {
+            ExtraCatalog.Opens.NOTHING -> return
+            ExtraCatalog.Opens.EMOJI_PANE_TAB -> {
+                openEmojiPicker(tab = ime.getString(R.string.kaomoji_tab))
+                return
+            }
+            ExtraCatalog.Opens.OWN_PANE -> Unit
+        }
+        val container = ime.containerView ?: return
+        ime.emojiSearch.close("kaomoji")
+        ime.clips.close("kaomoji")
+        hidePane(ime.emojiPicker)
+        ime.autospace.cancel()
+        ime.commit.finalizePendingWord()
+        val pane = ime.kaomojiPicker
+            ?: buildPane(emojiAssets.kaomoji.groups + emojiAssets.symbols.groups, ExtraCatalog.Pane.OWN)
+                ?.also { ime.kaomojiPicker = it } ?: return
+        preparePane(pane)
+        pane.recents = ExtraCatalog.recents(ime.learner.emojiUses.values, mode, ExtraCatalog.Pane.OWN, emojiAssets::isExtra)
+        container.showEmojiPicker(pane, dpToPx(KeyboardHeights.emojiSearchDp(ime.config.suggestionBarDp)))
+    }
+
+    private fun buildPane(groups: List<EmojiCatalog.Group>, pane: ExtraCatalog.Pane): EmojiPickerView? = try {
+        EmojiPickerView(
+            ime,
+            emojiAssets,
+            groups,
+            // A kaomoji is text: no tone, no space of the keyboard's; the picks table is shared.
+            onEmoji = { ime.learner.recordEmojiUse(it); ime.commitTracked(it) },
+            onBackspace = { ime.backspace.onKey() },
+            onClose = { closeEmojiPicker() },
+            onSearch = { ime.emojiSearch.open(if (pane == ExtraCatalog.Pane.OWN) "kaomoji" else "pane", ExtraCatalog.scope(pane, ime.config.kaomoji)) },
+        )
+    } catch (e: RuntimeException) {
+        Log.w(KineticaIME.TAG, "emoji picker unavailable", e)
+        null
+    }
+
+    /** Built lazily, so a pane misses the applyViewConfig that ran at startup. */
+    private fun preparePane(pane: EmojiPickerView) {
+        pane.theme = KeyboardTheme.resolve(
+            ime, ime.config.themeMode, ime.config.themeColor, ime.config.themeBrightness,
+        )
+        pane.tone = ime.config.emojiTone
+    }
+
+    private fun hidePane(pane: EmojiPickerView?) {
+        if (pane?.visibility == android.view.View.VISIBLE) ime.containerView?.hideEmojiPicker(pane)
+    }
+
+    /** Closes either pane: every close site of the emoji pane covers the kaomoji pane too. */
     fun closeEmojiPicker() {
         ime.containerView?.hideEmojiPicker(ime.emojiPicker)
+        ime.containerView?.hideEmojiPicker(ime.kaomojiPicker)
     }
 
     fun layoutFor(name: String): KeyboardLayout =
@@ -160,7 +230,8 @@ internal class KeyboardViews(private val ime: KineticaIME) {
     fun persistHeightPct(px: Int) {
         val letterPx = KeyboardHeights.letterPx(px, ime.config.numberRow)
         val pct = KeyboardHeights.pctFor(letterPx, ime.resources.displayMetrics.heightPixels)
-        val key = if (isLandscape()) Prefs.KEYBOARD_HEIGHT_PCT_LANDSCAPE else Prefs.KEYBOARD_HEIGHT_PCT
+        // The posture shown owns the height: a drag on the large screen leaves the outer one.
+        val key = Prefs.postureKey(Prefs.KEYBOARD_HEIGHT_PCT, ime.posture)
         PreferenceManager.getDefaultSharedPreferences(ime)
             .edit().putInt(key, pct).apply()
     }
@@ -169,18 +240,24 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         ime.resources.configuration, PreferenceManager.getDefaultSharedPreferences(ime),
     )
 
+    /** The phone's animator duration scale into the keys: read per field and on each change ([KineticaIME]'s observer). */
+    fun applyAnimatorScale() {
+        val kv = ime.keyboardView ?: return
+        kv.animatorScale = Settings.Global.getFloat(ime.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    }
+
     /** Pushes the current [config] and editor-derived flags into the views. */
     fun applyViewConfig() {
         val kv = ime.keyboardView ?: return
         kv.zenMode = ime.config.zenMode
+        applyAnimatorScale()
         // A swipe trail visually leaks what was typed, so a password field never draws
         // one. A no-learning field does: the trail shows the user their own thumb and is
         // gone in 250 ms. In peck mode swipes do nothing, so a trail would advertise a
         // gesture that has no effect.
         kv.trailsEnabled = !ime.editorState.privateMode && !ime.config.peckMode
-        // A kept trail spells the word until it ends, longer than the 250 ms that makes a trail
-        // harmless in a no-learning field, so there it fades as usual.
-        kv.keepTrail = ime.config.keepTrail && !ime.editorState.teachesNothing
+        // A kept trail spells the word until it ends: the field's own rule says where it may.
+        kv.keepTrail = ime.config.keepTrail && ime.editorState.keepsTrail
         kv.apostropheStrokes = ime.config.apostropheStrokes
         // Per field: the key names the action enter will run, and its hold offers a newline
         // whenever enter itself will not write one.
@@ -198,6 +275,7 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         ime.containerView?.applyTheme(theme)
         ime.emojiPicker?.theme = theme
         ime.emojiPicker?.tone = ime.config.emojiTone
+        ime.kaomojiPicker?.theme = theme
         backdrop.refresh(ime.config.backdropStamp, ime.config.nightLook) { applyBackdrop() }
         applyBackdrop()
         applyNavigationBarColor(theme)
@@ -205,11 +283,17 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         kv.trailBaseHue =
             if (ime.config.trailColorMode == "theme") theme.accentHue else ime.config.trailBaseHue
         kv.trailCycles = ime.config.trailColorMode == "rainbow"
+        kv.trailShared = ime.config.trailColorMode == "shared"
         kv.setTrailTone(ime.config.trailSaturation, ime.config.trailValue)
         kv.trailWidthDp = ime.config.trailWidthDp
         kv.trailAlphaPct = ime.config.trailAlphaPct
         kv.keyBorderDp = ime.config.keyBorderDp
         kv.swipeLook = ime.config.swipeLook
+        kv.motion = ime.config.motion
+        kv.trailGradient = ime.config.trailGradient
+        kv.trailGradientColor = ime.config.trailGradientColor
+        kv.trailStyle = ime.config.trailStyle
+        kv.trailSplit = ime.config.trailSplit
         kv.longPressMs = ime.config.longPressMs
         kv.holdMenuOnLift = ime.config.holdMenuOnLift
         kv.chordArmMs = ime.config.chordArmMs
@@ -226,11 +310,12 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         kv.autospaceDot = ime.config.autospace
         kv.backspaceCharSlide = ime.config.backspaceCharSlide
         kv.backspaceStepDp = ime.config.backspaceStepDp
-        kv.backspacePunctuationStops = ime.config.backspacePunctuationStops
+        kv.wordSlideUnit = ime.config.wordSlideStops.granularity
         kv.spacebarStepDp = ime.config.spacebarStepDp
         kv.spacebarWordSlide = ime.config.spacebarWordSlide
-        kv.shiftSwapsSlides = ime.config.shiftSwapsSlides
+        kv.shiftSlide = ime.config.shiftSlide
 
+        kv.spacelessWidthPct = ime.config.spacelessWidthPct
         kv.spacelessSpace = ime.config.spacelessSpace
         kv.doubleSpacePeriod = ime.config.doubleSpacePeriod
         kv.editFromMenu = ime.config.editFromMenu
@@ -264,9 +349,11 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         // languages on both surfaces alike.
         ime.commands.barActions = ActionRow.resolve(
             ime.config.barActions, ime.config.enabledLanguages.size, ActionRow.ALL.size, ime.config.barActionOrder,
+            kaomoji = ExtraCatalog.offered(ime.config.kaomoji),
         )
         ime.commands.menuActions = ActionRow.resolve(
             ime.config.menuActions, ime.config.enabledLanguages.size, ActionRow.ALL.size, ime.config.menuActionOrder,
+            kaomoji = ExtraCatalog.offered(ime.config.kaomoji),
         )
         ime.suggestionBar?.actions = ime.commands.barActions.map { ActionRow.glyph(it) }
         kv.modeMenuCells = ime.commands.menuActions.map { ActionRow.glyph(it) }
@@ -355,7 +442,7 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         KeyboardHeights.targetPx(
             ime.resources.displayMetrics.heightPixels,
             ime.resources.displayMetrics.density,
-            if (isLandscape()) ime.config.heightPctLandscape else ime.config.heightPct,
+            ime.config.heightPct,
         ),
     )
 
@@ -374,6 +461,30 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         EnterBehavior.Label.NEXT -> ime.getString(R.string.enter_label_next)
         EnterBehavior.Label.DONE -> ime.getString(R.string.enter_label_done)
         EnterBehavior.Label.PREVIOUS -> ime.getString(R.string.enter_label_previous)
+    }
+
+    val swipeTicks = SwipeTicks()
+
+    /** A swipe crossed into a new key at [now]: one short tick, unless inside the gap or off. */
+    fun tickForSwipeKey(now: Long) {
+        if (!ime.config.swipeTicks) return
+        swipeTicks.gapMs = ime.config.swipeTickGapMs
+        if (!swipeTicks.fires(now)) return
+        val v = vibrator ?: return
+        if (!v.hasVibrator()) return
+        val amplitude = if (v.hasAmplitudeControl()) {
+            SwipeTicks.amplitude(ime.config.swipeTickStrength)
+        } else {
+            VibrationEffect.DEFAULT_AMPLITUDE
+        }
+        v.vibrate(VibrationEffect.createOneShot(SwipeTicks.TICK_MS, amplitude))
+    }
+
+    /** The DEV trace's count of a stroke's ticks, at its lift; nothing with the switch off. */
+    fun traceSwipeTicks() {
+        if (!ime.config.swipeTicks || !swipeTicks.counted) return
+        DecodeTrace.log { "  ticks fired=${swipeTicks.fired} held=${swipeTicks.held} gap=${swipeTicks.gapMs}" }
+        swipeTicks.takeCounts()
     }
 
     fun vibrateForKeyPress() {
@@ -397,5 +508,9 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         /** The symbol pages' layout names, the bundled files' and the shown layout's. */
         const val SYMBOLS = "symbols"
         const val SYMBOLS2 = "symbols2"
+
+        /** The folded tabs' icons under Keys > Kaomoji and symbols > Tabs. */
+        const val KAOMOJI_TAB_ICON = "(^‿^)"
+        const val SYMBOLS_TAB_ICON = "→"
     }
 }

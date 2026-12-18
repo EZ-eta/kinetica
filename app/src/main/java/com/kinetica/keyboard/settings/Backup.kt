@@ -83,8 +83,19 @@ object Backup {
     /**
      * The background image as stored (JPEG) and its portrait and landscape cuts, as the prefs
      * hold them. One record, base64 on one line: an older build skips it and restores the rest.
+     * The large screen's two cuts ride a line of their own (`<tag>_inner`), so a build that reads
+     * four fields still restores the image.
      */
-    class Backdrop(val jpeg: ByteArray, val crop: String, val cropLandscape: String)
+    class Backdrop(
+        val jpeg: ByteArray,
+        val crop: String,
+        val cropLandscape: String,
+        val cropInner: String = "",
+        val cropInnerLandscape: String = "",
+    ) {
+        /** Each posture's cut, in [Prefs.BACKDROP_CROPS] order. */
+        val cuts: List<String> get() = listOf(crop, cropLandscape, cropInner, cropInnerLandscape)
+    }
 
     data class Data(
         val prefs: List<Pref> = emptyList(),
@@ -113,14 +124,21 @@ object Backup {
      * ([Backdrop]), and a restore of it writes a new stamp. The night look's the same. Nor does
      * the setup's progress, which belongs to the install, nor the clipboard history switch: an
      * import never starts keeping copies on another phone. Nor the tap calibration switch: the
-     * calibration stays on the phone it was made on.
+     * calibration stays on the phone it was made on. Nor the daily backup's switch, folder and run
+     * marks: a restored folder grant would not hold, and every day's diff would carry yesterday's run.
      */
     fun carried(key: String): Boolean = key !in NOT_CARRIED
 
-    private val IMAGE_KEYS = listOf(Prefs.BACKDROP, Prefs.BACKDROP_CROP, Prefs.BACKDROP_CROP_LANDSCAPE)
+    private val IMAGE_KEYS = listOf(Prefs.BACKDROP) + Prefs.BACKDROP_CROPS
+
+    /** The daily backup's switch, folder and run marks. Before [NOT_CARRIED], which reads it at init. */
+    private val DAILY_KEYS = listOf(
+        Prefs.DAILY_BACKUP, Prefs.DAILY_BACKUP_PHRASES, Prefs.DAILY_BACKUP_TREE,
+        Prefs.DAILY_BACKUP_LAST, Prefs.DAILY_BACKUP_TRIED, Prefs.DAILY_BACKUP_FAILURE,
+    )
 
     private val NOT_CARRIED = (IMAGE_KEYS + IMAGE_KEYS.map(Prefs::nightTwin) + Prefs.SETUP_STEP + Prefs.SETUP_DONE +
-        Prefs.CLIP_HISTORY + Prefs.TAP_CALIBRATION).toSet()
+        Prefs.CLIP_HISTORY + Prefs.TAP_CALIBRATION + DAILY_KEYS).toSet()
 
     /** True when [s] can survive a round trip: no separator, no newline. */
     fun encodable(s: String): Boolean = s.none { it == '\t' || it == '\n' || it == '\r' }
@@ -207,6 +225,11 @@ object Backup {
         for ((tag, b) in listOf("backdrop" to data.backdrop, "backdrop_night" to data.backdropNight)) {
             if (b != null && encodable(b.crop) && encodable(b.cropLandscape) && b.jpeg.isNotEmpty()) {
                 yield("$tag\t${b.crop}\t${b.cropLandscape}\t${Base64.getEncoder().encodeToString(b.jpeg)}")
+                if ((b.cropInner.isNotEmpty() || b.cropInnerLandscape.isNotEmpty()) &&
+                    encodable(b.cropInner) && encodable(b.cropInnerLandscape)
+                ) {
+                    yield("${tag}$INNER_TAG\t${b.cropInner}\t${b.cropInnerLandscape}")
+                }
             }
         }
     }
@@ -262,6 +285,8 @@ object Backup {
         val capitals = ArrayList<Capital>()
         var backdrop: Backdrop? = null
         var backdropNight: Backdrop? = null
+        var innerCuts: List<String>? = null
+        var innerCutsNight: List<String>? = null
         var skipped = 0
         while (it.hasNext()) {
             val line = it.next()
@@ -286,12 +311,17 @@ object Backup {
                 "wcase" -> parseCapital(f)?.also { c -> capitals.add(c) } != null
                 "backdrop" -> parseBackdrop(f)?.also { b -> backdrop = b } != null
                 "backdrop_night" -> parseBackdrop(f)?.also { b -> backdropNight = b } != null
+                "backdrop$INNER_TAG" -> (f.size == 3).also { if (it) innerCuts = f.subList(1, 3) }
+                "backdrop_night$INNER_TAG" -> (f.size == 3).also { if (it) innerCutsNight = f.subList(1, 3) }
                 else -> false
             }
             if (!ok) skipped++
         }
         return Result.Ok(
-            Data(prefs, words, blocked, chords, expansions, phrases, base, capitals, backdrop, backdropNight),
+            Data(
+                prefs, words, blocked, chords, expansions, phrases, base, capitals,
+                withInner(backdrop, innerCuts), withInner(backdropNight, innerCutsNight),
+            ),
             skipped,
         )
     }
@@ -329,6 +359,13 @@ object Backup {
         val votes = f[4].toIntOrNull() ?: return null
         return Capital(f[1], f[2], f[3], votes)
     }
+
+    /** The large screen's cuts, read from their own line, joined to the image they belong to. */
+    private fun withInner(b: Backdrop?, inner: List<String>?): Backdrop? =
+        if (b == null || inner == null) b else Backdrop(b.jpeg, b.crop, b.cropLandscape, inner[0], inner[1])
+
+    /** Added to an image record's tag for the line holding the large screen's two cuts. */
+    private const val INNER_TAG = "_inner"
 
     private fun parseBackdrop(f: List<String>): Backdrop? {
         if (f.size != 4 || f[3].isEmpty()) return null

@@ -14,6 +14,11 @@
         <item>Medio-scuro</item>
         <item>Scuro</item>
     </string-array>
+    <string-array name="kaomoji_entries">
+        <item>No (solo emoji)</item>
+        <item>Schede nel pannello emoji</item>
+        <item>Pannello proprio</item>
+    </string-array>
     <string-array name="landscape_arrangement_entries">
         <item>Divisa ai bordi</item>
         <item>Centrata</item>
@@ -32,8 +37,32 @@
         <item>Tasti che si illuminano</item>
         <item>Entrambi</item>
     </string-array>
+    <string-array name="trail_gradient_entries">
+        <item>Spenta</item>
+        <item>Lungo la scia</item>
+        <item>Secondo la velocità</item>
+        <item>Un colore per pollice</item>
+    </string-array>
+    <string-array name="feel_entries">
+        <item>Standard</item>
+        <item>Calma</item>
+        <item>Rapida</item>
+        <item>Vivace</item>
+    </string-array>
+    <string-array name="feel_summaries">
+        <item>Come esce la tastiera: spazio a 300 ms, una vibrazione per tasto, niente si muove</item>
+        <item>Lo spazio aspetta di più, vibrazione leggera, niente si muove</item>
+        <item>Lo spazio arriva prima, un tocco leggero per tasto attraversato, un cerchio per tocco</item>
+        <item>Ogni movimento, la scia a fosfori, i tocchi e il misuratore di ritmo</item>
+    </string-array>
+    <string-array name="trail_style_entries">
+        <item>Classica</item>
+        <item>Fascio di fosfori</item>
+        <item>Onda</item>
+    </string-array>
     <string-array name="trail_color_entries">
         <item>Arcobaleno</item>
+        <item>Arcobaleno condiviso</item>
         <item>Rosso</item>
         <item>Arancione</item>
         <item>Verde</item>
@@ -73,10 +102,33 @@
         <item>Aggiunte di recente</item>
         <item>Usate di recente</item>
     </string-array>
+    <string-array name="dict_blocked_order_entries">
+        <item>Dalla A alla Z</item>
+        <item>Bloccate di recente</item>
+    </string-array>
     <string-array name="reinforce_entries">
         <item>Piccolo (+1)</item>
         <item>Medio (+5)</item>
         <item>Grande (+10)</item>
+    </string-array>
+    <string-array name="enter_corrects_entries">
+        <item>Sempre</item>
+        <item>Solo andando a capo</item>
+        <item>Mai</item>
+    </string-array>
+    <string-array name="motion_rings_at_entries">
+        <item>Dove si trova il pollice</item>
+        <item>Sul tasto</item>
+    </string-array>
+    <string-array name="shift_slide_entries">
+        <item>Niente</item>
+        <item>Inverti il passo</item>
+        <item>Seleziona il testo</item>
+    </string-array>
+    <string-array name="word_slide_stops_entries">
+        <item>Parole intere</item>
+        <item>Pezzi</item>
+        <item>Ogni segno</item>
     </string-array>
     <string-array name="language_mode_entries">
         <item>Una lingua alla volta</item>
@@ -111,6 +163,7 @@
         <item>Incolla</item>
         <item>Seleziona tutto</item>
         <item>Selettore emoji</item>
+        <item>Kaomoji e simboli</item>
     </string-array>
     <string-array name="trigger_case_entries">
         <item>Esatte: l\'abbreviazione come è scritta</item>
@@ -125,6 +178,7 @@
         <item>Incolla</item>
         <item>Seleziona tutto</item>
         <item>Selettore emoji</item>
+        <item>Kaomoji e simboli</item>
     </string-array>
     <string-array name="autocorrect_entries">
         <item>Spenta</item>

@@ -57,9 +57,9 @@ class SpacebarCursorController(
     var flipped = false
 
     /**
-     * Whether the left [SPACELESS_FRACTION] of the key ends the word without a space.
+     * Whether the key's left part, up to the edge [onDown] is given, ends the word without a space.
      *
-     * Off by default: it spends a third of the spacebar's tap area.
+     * Off by default: it spends part of the spacebar's tap area.
      */
     var spacelessZone = false
 
@@ -98,17 +98,16 @@ class SpacebarCursorController(
     }
 
     /**
-     * [keyLeft] and [keyWidth] are the spacebar's own rect, in the same coordinates as
-     * [x]. Zero width means the caller does not know it, and then no touch is ever in the zone,
-     * as with an unconfigured controller.
+     * [zoneRight] is where the spaceless zone ends, in the same coordinates as [x]
+     * (LayoutTransforms.Projection.spaceless). NaN means none: no touch is ever in the zone, as
+     * with an unconfigured controller.
      */
-    fun onDown(x: Float, keyLeft: Float = 0f, keyWidth: Float = 0f, y: Float = 0f) {
+    fun onDown(x: Float, zoneRight: Float = Float.NaN, y: Float = 0f) {
         startX = x
         startY = y
         anchorX = x
         cursorMode = false
-        inSpacelessZone =
-            spacelessZone && keyWidth > 0f && x < keyLeft + keyWidth * SPACELESS_FRACTION
+        inSpacelessZone = spacelessZone && x < zoneRight
     }
 
     fun onMove(x: Float, y: Float = startY) {
@@ -160,13 +159,6 @@ class SpacebarCursorController(
     companion object {
         const val ENTER_SLIDE_DP = 8f
 
-        /**
-         * Share of the spacebar, from the left, that is the spaceless zone.
-         *
-         * 0.30, the figure the feature was requested with. Not swept: the cost is tap area, not
-         * accuracy, and only use on a device can price that.
-         */
-        const val SPACELESS_FRACTION = 0.30f
         const val DEFAULT_STEP_DP = 20f
         const val MAX_STEP_DP = 60f
 

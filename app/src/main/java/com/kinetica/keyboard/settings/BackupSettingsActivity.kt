@@ -24,12 +24,15 @@
 
 package com.kinetica.keyboard.settings
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.text.format.Formatter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -38,12 +41,15 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.view.setPadding
 import androidx.preference.PreferenceManager
 import com.kinetica.keyboard.R
 import com.kinetica.keyboard.data.KineticaDb
 import java.io.IOException
 import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -65,6 +71,11 @@ class BackupSettingsActivity : AppCompatActivity() {
     private val pickBackup =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) importBackup(uri)
+        }
+    private val pickFolder =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) keepFolder(uri) else if (dailyTree() == null) setDaily(false)
+            refresh()
         }
 
     /** Ticked in the export dialog; phrases ride only when it is. */
@@ -148,7 +159,181 @@ class BackupSettingsActivity : AppCompatActivity() {
                 },
             )
         }
+        addDailySection(pad)
+    }
+
+    // ------------------------------------------------------------- daily backup
+
+    private val prefs by lazy { PreferenceManager.getDefaultSharedPreferences(this) }
+
+    /** The picked folder, or null; a grant revoked since shows as a failure after the next run. */
+    private fun dailyTree(): Uri? =
+        prefs.getString(Prefs.DAILY_BACKUP_TREE, "").orEmpty().takeIf { it.isNotEmpty() }?.let(Uri::parse)
+
+    /** On or off; either way the next field opening checks again, so a new folder fills at once. */
+    private fun setDaily(on: Boolean) {
+        prefs.edit()
+            .putBoolean(Prefs.DAILY_BACKUP, on)
+            .remove(Prefs.DAILY_BACKUP_LAST)
+            .remove(Prefs.DAILY_BACKUP_TRIED)
+            .putString(Prefs.DAILY_BACKUP_FAILURE, "")
+            .apply()
+    }
+
+    /** Keeps the grant across reboots and lets the last folder's go; a refused grant keeps nothing. */
+    private fun keepFolder(uri: Uri) {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        try {
+            contentResolver.takePersistableUriPermission(uri, flags)
+        } catch (e: SecurityException) {
+            Toast.makeText(this, R.string.backup_daily_folder_failed, Toast.LENGTH_LONG).show()
+            if (dailyTree() == null) setDaily(false)
+            return
         }
+        val old = dailyTree()
+        if (old != null && old != uri) {
+            try {
+                contentResolver.releasePersistableUriPermission(old, flags)
+            } catch (e: SecurityException) {
+                // Already gone: nothing to let go.
+            }
+        }
+        prefs.edit().putString(Prefs.DAILY_BACKUP_TREE, uri.toString()).apply()
+        setDaily(true)
+    }
+
+    /** The folder's path as the picker named it (`primary:Documents/Kinetica`), its volume dropped. */
+    private fun folderLabel(tree: Uri): String = try {
+        DocumentsContract.getTreeDocumentId(tree).substringAfter(':').ifEmpty { tree.toString() }
+    } catch (e: IllegalArgumentException) {
+        tree.toString()
+    }
+
+    private fun stamp(ms: Long): String = java.text.DateFormat.getDateTimeInstance(
+        java.text.DateFormat.SHORT, java.text.DateFormat.SHORT,
+    ).format(java.util.Date(ms))
+
+    private fun addDailySection(pad: Int) {
+        container.addView(
+            TextView(this).apply {
+                text = getString(R.string.backup_daily_heading)
+                setPadding(0, pad * 4, 0, 0)
+                textSize = 16f
+            },
+        )
+        container.addView(
+            TextView(this).apply {
+                text = getString(R.string.backup_daily_note)
+                setPadding(0, pad / 2, 0, 0)
+                textSize = 13f
+            },
+        )
+        val on = prefs.getBoolean(Prefs.DAILY_BACKUP, Prefs.DEFAULT_DAILY_BACKUP)
+        val tree = dailyTree()
+        container.addView(
+            SwitchCompat(this).apply {
+                text = getString(R.string.backup_daily_switch)
+                isChecked = on
+                setPadding(0, pad, 0, pad)
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked && dailyTree() == null) {
+                        pickFolder.launch(null)
+                    } else {
+                        setDaily(checked)
+                        refresh()
+                    }
+                }
+            },
+        )
+        container.addView(
+            Button(this).apply {
+                text = if (tree == null) {
+                    getString(R.string.backup_daily_pick_folder)
+                } else {
+                    getString(R.string.backup_daily_folder, folderLabel(tree))
+                }
+                setOnClickListener { pickFolder.launch(tree) }
+            },
+        )
+        container.addView(
+            CheckBox(this).apply {
+                text = getString(R.string.backup_daily_phrases)
+                isChecked = prefs.getBoolean(Prefs.DAILY_BACKUP_PHRASES, Prefs.DEFAULT_DAILY_BACKUP_PHRASES)
+                setOnCheckedChangeListener { _, checked ->
+                    prefs.edit().putBoolean(Prefs.DAILY_BACKUP_PHRASES, checked).apply()
+                }
+            },
+        )
+        val failure = prefs.getString(Prefs.DAILY_BACKUP_FAILURE, "").orEmpty()
+        val last = prefs.getLong(Prefs.DAILY_BACKUP_LAST, 0L)
+        val status = when {
+            !on -> null
+            failure.isNotEmpty() -> getString(
+                R.string.backup_daily_failed,
+                stamp(prefs.getLong(Prefs.DAILY_BACKUP_TRIED, 0L)),
+                getString(failureRes(failure)),
+            )
+            last > 0L -> getString(R.string.backup_daily_last, stamp(last))
+            else -> getString(R.string.backup_daily_waiting)
+        }
+        if (status != null) {
+            container.addView(
+                TextView(this).apply {
+                    text = status
+                    setPadding(0, pad / 2, 0, pad / 2)
+                    textSize = 13f
+                },
+            )
+        }
+        if (tree != null) {
+            container.addView(
+                Button(this).apply {
+                    text = getString(R.string.backup_daily_restore)
+                    isEnabled = !BackupRun.progress.running
+                    setOnClickListener { pickDay(tree) }
+                },
+            )
+        }
+    }
+
+    private fun failureRes(code: String): Int = when (code) {
+        DailyBackupRunner.NO_FOLDER -> R.string.backup_daily_failed_folder
+        DailyBackupRunner.NO_ACCESS -> R.string.backup_daily_failed_access
+        DailyBackupRunner.NO_WRITE -> R.string.backup_daily_failed_write
+        else -> R.string.backup_daily_failed_other
+    }
+
+    /** The days the folder rebuilds, newest first, read off the main thread; a pick asks merge or replace. */
+    private fun pickDay(tree: Uri) {
+        io.execute {
+            val days = try {
+                DailyBackup.days(TreeFolder(this, tree))
+            } catch (e: IOException) {
+                null
+            } catch (e: RuntimeException) {
+                null
+            }
+            main.post {
+                if (isDestroyed) return@post
+                when {
+                    days == null -> Toast.makeText(this, R.string.backup_daily_restore_failed, Toast.LENGTH_LONG).show()
+                    days.isEmpty() -> Toast.makeText(this, R.string.backup_daily_no_days, Toast.LENGTH_LONG).show()
+                    else -> {
+                        val fmt = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
+                        AlertDialog.Builder(this)
+                            .setTitle(R.string.backup_daily_restore_title)
+                            .setItems(days.map { it.format(fmt) }.toTypedArray()) { _, i ->
+                                askMergeOrReplace { replace ->
+                                    if (BackupRun.start(this, BackupRun.Source.Daily(tree, days[i]), replace)) showProgress()
+                                }
+                            }
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show()
+                    }
+                }
+            }
+        }
+    }
 
     // ------------------------------------------------------- whole-keyboard backup
 
@@ -228,15 +413,16 @@ class BackupSettingsActivity : AppCompatActivity() {
     }
 
     private fun importBackup(uri: Uri) {
+        askMergeOrReplace { replace -> runBackupImport(uri, replace) }
+    }
+
+    /** The one question every restore asks, a file's or a day's. */
+    private fun askMergeOrReplace(then: (replace: Boolean) -> Unit) {
         AlertDialog.Builder(this)
             .setTitle(R.string.backup_import)
             .setMessage(R.string.backup_import_message)
-            .setPositiveButton(R.string.dict_personal_import_merge) { _, _ ->
-                runBackupImport(uri, replace = false)
-            }
-            .setNegativeButton(R.string.dict_personal_import_replace) { _, _ ->
-                runBackupImport(uri, replace = true)
-            }
+            .setPositiveButton(R.string.dict_personal_import_merge) { _, _ -> then(false) }
+            .setNegativeButton(R.string.dict_personal_import_replace) { _, _ -> then(true) }
             .setNeutralButton(android.R.string.cancel, null)
             .show()
     }

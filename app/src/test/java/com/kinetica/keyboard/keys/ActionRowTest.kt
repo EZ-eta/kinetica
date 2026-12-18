@@ -177,7 +177,8 @@ class ActionRowTest {
     @Test
     fun everyOtherActionIsAlwaysAvailable() {
         for (a in ActionRow.ALL) {
-            if (a == EditorAction.NEXT_LANGUAGE) continue
+            // The language switch needs two languages; the kaomoji action, Kaomoji and symbols on.
+            if (a == EditorAction.NEXT_LANGUAGE || a == EditorAction.KAOMOJI) continue
             assertTrue(a.name, ActionRow.available(a, enabledLanguages = 1))
         }
     }

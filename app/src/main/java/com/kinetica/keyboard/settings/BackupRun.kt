@@ -34,10 +34,12 @@ import androidx.preference.PreferenceManager
 import com.kinetica.keyboard.R
 import com.kinetica.keyboard.data.DictionaryStore
 import com.kinetica.keyboard.data.KineticaDb
+import com.kinetica.keyboard.engine.DictionaryLoader
 import com.kinetica.keyboard.engine.KineticaConstants
 import com.kinetica.keyboard.ui.BackdropCrop
 import java.io.File
 import java.io.IOException
+import java.time.LocalDate
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -54,6 +56,9 @@ object BackupRun {
 
         /** The pre-import copy. Never snapshots itself: that would spend the only undo on the undo. */
         object Snapshot : Source()
+
+        /** A day of the daily backup, its chain replayed from the picked folder. */
+        data class Daily(val tree: Uri, val day: LocalDate) : Source()
     }
 
     /** Read by the screen about ten times a second to draw the dialog. */
@@ -79,8 +84,11 @@ object BackupRun {
         return true
     }
 
-    private fun failedRes(source: Source): Int =
-        if (source is Source.Snapshot) R.string.backup_restore_failed else R.string.dict_import_failed
+    private fun failedRes(source: Source): Int = when (source) {
+        is Source.Snapshot -> R.string.backup_restore_failed
+        is Source.Daily -> R.string.backup_daily_restore_failed
+        is Source.Document -> R.string.dict_import_failed
+    }
 
     private fun run(app: Context, source: Source, replace: Boolean) {
         val result = when (source) {
@@ -88,16 +96,21 @@ object BackupRun {
                 Backup.decode(it.lineSequence())
             } ?: throw IOException("cannot open ${source.uri}")
             Source.Snapshot -> snapshotFile(app).bufferedReader().use { Backup.decode(it.lineSequence()) }
+            is Source.Daily -> DailyBackup.restore(TreeFolder(app, source.tree), source.day)
         }
         when (result) {
-            is Backup.Result.NotABackup -> fail(app, R.string.backup_import_not_backup)
+            // For a day, no chain rebuilt it: the folder changed since the list was read.
+            is Backup.Result.NotABackup ->
+                fail(app, if (source is Source.Daily) failedRes(source) else R.string.backup_import_not_backup)
             is Backup.Result.TooNew -> fail(app, R.string.backup_import_too_new)
             is Backup.Result.Ok -> {
                 if (source !is Source.Snapshot) {
                     progress.phase(BackupProgress.Phase.SAVING)
                     writeSnapshot(app)
                 }
-                apply(app, result.data, replace)
+                // Daily files carry pairs only under their tick: a day without them leaves the pairs in use.
+                val clearPairs = replace && (source !is Source.Daily || result.data.phrases.isNotEmpty())
+                apply(app, result.data, replace, clearPairs)
                 // Only a backup that carries an image touches the one in use, look by look.
                 fun restored(b: Backup.Backdrop?, night: Boolean): Backup.Backdrop? = b?.let {
                     try {
@@ -136,7 +149,7 @@ object BackupRun {
      * Every table in one transaction, so a kill half way rolls the whole import back and a
      * replace never leaves the dictionaries emptied.
      */
-    private fun apply(app: Context, data: Backup.Data, replace: Boolean) {
+    private fun apply(app: Context, data: Backup.Data, replace: Boolean, clearPairs: Boolean) {
         val db = KineticaDb.get(app)
         val now = System.currentTimeMillis()
         progress.writing(BackupProgress.recordCount(data))
@@ -144,7 +157,10 @@ object BackupRun {
             if (replace) {
                 for (lang in Prefs.ALL_LANGUAGES) {
                     db.userWords().clearLanguage(lang)
-                    db.userBigrams().clearLanguage(lang)
+                    if (clearPairs) {
+                        db.userBigrams().clearLanguage(lang)
+                        db.nextPasses().clearLanguage(lang)
+                    }
                 }
             }
             for (w in data.words) {
@@ -161,8 +177,7 @@ object BackupRun {
             }
             // After the words: a capital lands on the row its word has just written.
             for (c in data.capitals) {
-                val votes = c.votes.coerceIn(KineticaConstants.CASE_VOTES_LOW, KineticaConstants.CASE_VOTES_HIGH)
-                db.userWords().setCase(c.word, c.lang, c.display, votes)
+                db.userWords().setCase(c.word, c.lang, c.display, DictionaryLoader.storedCaseVotes(c.votes))
             }
             for (c in data.chords) {
                 db.chordShortcuts().assign(c.chord, c.expansion)
@@ -208,7 +223,8 @@ object BackupRun {
             // A new stamp makes the keyboard read the file again; a cut it cannot parse is
             // dropped, and the keyboard then fits the whole image.
             e.putString(k(Prefs.BACKDROP), System.currentTimeMillis().toString())
-            for ((key, cut) in listOf(Prefs.BACKDROP_CROP to b.crop, Prefs.BACKDROP_CROP_LANDSCAPE to b.cropLandscape)) {
+            // A cut the backup lacks (a large screen's, from before large screens kept their own) is dropped: it framed the old image.
+            for ((key, cut) in Prefs.BACKDROP_CROPS.zip(b.cuts)) {
                 if (BackdropCrop.parse(cut) != null) e.putString(k(key), cut) else e.remove(k(key))
             }
         }
@@ -216,6 +232,8 @@ object BackupRun {
         // A backup from before the language choice brings the two old switches back, one from
         // before the typed colours the hue sliders.
         LanguageMode.migrate(p)
+        WordSlideStops.migrate(p)
+        ShiftSlide.migrate(p)
         ColorPrefs.migrate(p)
         OrientationPrefs.migrate(p)
         p.edit()
@@ -309,7 +327,8 @@ object BackupRun {
         fun image(night: Boolean): Backup.Backdrop? = if (withImage && BackdropStore.isSet(context, p, night)) {
             val look = LookSets.view(p, night)
             BackdropStore.bytes(context, night)?.let {
-                Backup.Backdrop(it, look.getString(Prefs.BACKDROP_CROP, "") ?: "", look.getString(Prefs.BACKDROP_CROP_LANDSCAPE, "") ?: "")
+                val cuts = Prefs.BACKDROP_CROPS.map { k -> look.getString(k, "") ?: "" }
+                Backup.Backdrop(it, cuts[0], cuts[1], cuts[2], cuts[3])
             }
         } else {
             null

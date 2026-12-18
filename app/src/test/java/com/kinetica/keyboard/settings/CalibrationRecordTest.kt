@@ -28,6 +28,7 @@ import com.kinetica.keyboard.engine.TapCalibration
 import com.kinetica.keyboard.engine.TapCalibration.LabelledTap
 import com.kinetica.keyboard.engine.TestData
 import com.kinetica.keyboard.engine.models.StreamId
+import com.kinetica.keyboard.layout.Posture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,6 +50,29 @@ class CalibrationRecordTest {
             CalibrationRecord.State.APPLIED, 1_765_000_000_000L, TapCalibration.Board.of(g, 61.5f), fit,
             CalibrationRecord.Run(192, 180, 186, 1, 7, 84, 108, 0.05f, -0.03f, 0.02f, 0.24f), tally,
         )
+    }
+
+    @Test
+    fun eachPostureKeepsItsOwnRecordAndALargeScreenTakesItsOldOneOnce() {
+        // The outer screen keeps the keys every record had: nothing moves on a phone.
+        assertEquals("portrait", TapCalibrationStore.key(Posture.OUTER_UPRIGHT))
+        assertEquals("landscape", TapCalibrationStore.key(Posture.OUTER_SIDEWAYS))
+        assertEquals(4, Posture.values().map(TapCalibrationStore::key).toSet().size)
+        val old = record().encode()
+        // A tablet's fit, made before postures, stored by the landscape rule: its large screen takes it.
+        val tablet = EditablePrefs(mapOf("portrait" to old))
+        assertEquals(1_765_000_000_000L, TapCalibrationStore.read(tablet, Posture.INNER_UPRIGHT, landscape = false)?.madeAt)
+        assertEquals(old, tablet.values["inner_portrait"])
+        // A square screen upright was read as landscape: its record was the landscape one.
+        val square = EditablePrefs(mapOf("landscape" to old))
+        assertTrue(TapCalibrationStore.read(square, Posture.INNER_UPRIGHT, landscape = true) != null)
+        assertEquals(null, TapCalibrationStore.read(EditablePrefs(mapOf("landscape" to old)), Posture.INNER_UPRIGHT, landscape = false))
+        // Once copied, each is its own: a new outer run leaves the large screen's alone.
+        tablet.edit().putString("portrait", "new").apply()
+        assertEquals(old, tablet.values["inner_portrait"])
+        assertTrue(TapCalibrationStore.read(tablet, Posture.INNER_UPRIGHT, landscape = false) != null)
+        // The outer screen never borrows the large screen's.
+        assertEquals(null, TapCalibrationStore.read(EditablePrefs(mapOf("inner_landscape" to old)), Posture.OUTER_SIDEWAYS, landscape = true))
     }
 
     @Test

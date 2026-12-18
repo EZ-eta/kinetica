@@ -27,6 +27,7 @@ package com.kinetica.keyboard.ime
 import android.os.SystemClock
 import android.util.Log
 import com.kinetica.keyboard.data.KineticaDb
+import com.kinetica.keyboard.engine.AccentFolder
 import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.KineticaConstants
 import com.kinetica.keyboard.engine.WordPredictor
@@ -57,6 +58,22 @@ internal class BarContents(private val ime: KineticaIME) {
 
     /** What the idle bar is offering as next-word predictions; empty when it offers none. */
     var barPredictions: List<WordPredictor.NextWord> = emptyList()
+
+    /**
+     * The first next word the bar last offered, kept past the gesture that clears [barPredictions]:
+     * the commit after it says whether it was taken ([passStep]). One commit reads it, then it goes.
+     */
+    private var nextOffer: NextOffer? = null
+
+    /** [nextOffer] for the commit being learned; cleared, so one offer is judged once. */
+    fun takeOffer(): NextOffer? = nextOffer.also { nextOffer = null }
+
+    /** The offer behind [found], and its DEV line's first scores. */
+    private fun offered(prev: String, found: List<WordPredictor.NextWord>): String {
+        val first = found.first()
+        nextOffer = NextOffer(AccentFolder.fold(prev.lowercase()), AccentFolder.fold(first.word.lowercase()), first.language)
+        return found.take(3).joinToString(",") { "${it.word}:${"%.2f".format(java.util.Locale.ROOT, it.score)}" }
+    }
 
     /** The last few commits and what each beat, for the recent-words bar. */
     val recentWords = RecentWords(RECENT_WORDS_KEPT)
@@ -127,7 +144,7 @@ internal class BarContents(private val ime: KineticaIME) {
         // or a cursor moved elsewhere. The words before it are the ones to offer.
         if (aligned.isEmpty()) {
             val after = ime.ich.textAfterCursor(1)
-            val found = wordsBefore(
+            val found = seedableWords(
                 before,
                 ime.wordState.tentativeLength,
                 RECENT_WORDS_KEPT,
@@ -174,7 +191,8 @@ internal class BarContents(private val ime: KineticaIME) {
         }
         if (jobs.isEmpty()) return
         ime.onDecodeThread({
-            jobs.map { (e, taps, context) -> e to p.decode(taps, context).map { it.word } }
+            // Muted: these are no gesture's decode, and the corpus tools read every block as one.
+            DecodeTrace.quiet { jobs.map { (e, taps, context) -> e to p.decode(taps, context).map { it.word } } }
         }) { results ->
             var filled = false
             for ((e, words) in results) if (recentWords.fillAlternatives(e, words)) filled = true
@@ -380,6 +398,7 @@ internal class BarContents(private val ime: KineticaIME) {
                 barPredictions = emptyList()
                 if (quiet) bar.clearSuggestions()
             }
+            if (quiet) offerKeptEmoji()
             return
         }
         val prev = previousWordForPrediction(ime.ich.textBeforeCursor(PREDICT_TAIL_CHARS))
@@ -389,17 +408,23 @@ internal class BarContents(private val ime: KineticaIME) {
         // Against what the bar shows now: it can be cleared behind these predictions' back.
         if (found.isNotEmpty() && bar.showsWords(shown)) {
             barPredictions = found
+            // Still on screen: the offer stands for the next commit, a refresh or not.
+            if (prev != null) offered(prev, found)
+            offerKeptEmoji()
             return
         }
         barPredictions = found
         if (found.isEmpty()) {
             bar.clearSuggestions()
+            offerKeptEmoji()
             return
         }
         ime.wordState.candidateLanguages = found.filter { it.language.isNotEmpty() }
             .associate { it.word.lowercase() to it.language }
         bar.setSuggestions(shown.map { barSuggestion(it) })
-        DecodeTrace.log { "  predict next prev=$prev n=${found.size} first=${found.first().word}" }
+        offerKeptEmoji()
+        val top = offered(prev ?: return, found)
+        DecodeTrace.log { "  predict next prev=$prev n=${found.size} first=${found.first().word} top=$top" }
     }
 
     /**
@@ -430,6 +455,7 @@ internal class BarContents(private val ime: KineticaIME) {
                 besideShown = false
                 barPredictions = emptyList()
                 bar.showCorrection(stripOptions.map { barSuggestion(it) }, stripOptions.indexOf(stripWord).coerceAtLeast(0))
+                offerStripEmoji()
             }
             return false
         }
@@ -439,8 +465,10 @@ internal class BarContents(private val ime: KineticaIME) {
         ime.wordState.candidateLanguages = found.filter { it.language.isNotEmpty() }
             .associate { it.word.lowercase() to it.language }
         bar.showCorrectionBeside(zones.map { barSuggestion(it) }, shown.map { barSuggestion(it) })
+        offerStripEmoji()
+        val top = prev?.let { offered(it, found) }
         DecodeTrace.log {
-            "  predict next beside=${zones.joinToString("|")} prev=$prev n=${found.size} first=${found.first().word}"
+            "  predict next beside=${zones.joinToString("|")} prev=$prev n=${found.size} first=${found.first().word} top=$top"
         }
         return true
     }
@@ -490,6 +518,37 @@ internal class BarContents(private val ime: KineticaIME) {
         val bold = if (spaceBold) boldIndex(words, spaceWord()) else 0
         ime.suggestionBar?.setSuggestions(words.map { barSuggestion(it) }, bold)
         updateBarWordPending()
+        // After the words are up, so the lift-to-bar time does not count it.
+        val ws = ime.wordState
+        offerEmoji(emojiWordInHand(words.firstOrNull(), ws.midWordOffer != null || ime.expansions.choice != null || ws.keptBar != null))
+    }
+
+    /** The strip's emoji: for the word the last commit wrote, while the strip is up. */
+    fun offerStripEmoji() = offerEmoji(ime.lastCommit.stripWord)
+
+    /**
+     * The last commit's emoji on the idle bar, with Keep the emoji after the word on. Called after
+     * the next words are up; with nothing to keep the bar is left as it is.
+     */
+    private fun offerKeptEmoji() {
+        if (!ime.config.barEmojiKeep) return
+        val inHand = ime.wordState.tentativeLength > 0 || ime.composer?.hasPendingWord == true
+        if (inHand) return
+        val word = ime.lastCommit.retypeWord
+        val before = word?.let { ime.ich.textBeforeCursor(it.length + KineticaIME.COMMIT_TAIL_CHARS) }
+        // Null clears the cells: a kept word no longer last before the cursor offers nothing.
+        offerEmoji(keptEmojiWord(true, word, false, before), kept = true)
+    }
+
+    /** Emoji cells for [word] after the bar's words ([BarEmoji]); none clears them. */
+    private fun offerEmoji(word: String?, kept: Boolean = false) {
+        val bar = ime.suggestionBar ?: return
+        val offers = emojiOffered(ime.config.barEmoji, ime.editorState.privateMode, ime.editorState.raw, ime.emojiSearch.active)
+        val cells = ime.barEmoji.offer(word, offers)
+        // A refresh offers the kept cells again: the line marks cells going up, not every refresh.
+        val changed = cells != bar.emoji
+        bar.emoji = cells
+        if (changed && cells.isNotEmpty()) DecodeTrace.log { "  bar emoji word=$word n=${cells.size}${if (kept) " kept" else ""}" }
     }
 
     /**

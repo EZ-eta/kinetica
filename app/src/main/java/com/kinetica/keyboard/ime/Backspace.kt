@@ -288,6 +288,21 @@ internal class Backspace(private val ime: KineticaIME) {
         forgetStaged()
     }
 
+    /**
+     * The slide lifted after a step under a selecting shift: nothing is deleted, and what it marked
+     * stays selected, as the highlight already shows it. Returned to nothing, the user's own
+     * selection comes back, as on a cancel.
+     */
+    fun keepStagedSelected() {
+        val s = steps ?: return
+        if (stepsHidden || s.span <= 0 || stageAnchor < 0) {
+            clearStaged()
+            return
+        }
+        DecodeTrace.log { "  backspace stage kept selected chars=${s.span}" }
+        forgetStaged()
+    }
+
     private fun forgetStaged() {
         steps = null
         stepsHidden = false
@@ -319,13 +334,22 @@ internal class Backspace(private val ime: KineticaIME) {
             // The span is highlighted by now. What goes is the editor's live selection, and
             // only when it is the staged text: a selection moved meanwhile is left alone.
             val live = ime.ich.selectedText()?.toString()
-            if (!stagedStillSelected(live, staged, if (placeholder) selectedPart else 0)) {
+            val tail = if (placeholder) selectedPart else 0
+            if (!stagedStillSelected(live, staged, tail) &&
+                !stagedTailSelected(live, staged, tail, ime.ich.liveSelection()?.second, anchor)
+            ) {
                 // Nothing is deleted, so the highlight this slide put up must not outlive it:
                 // some editors (OnePlus Notes) report another selection while still showing it.
                 ime.ich.setSelection(anchor, anchor)
                 ime.expectAt(anchor)
                 DecodeTrace.log { "  backspace stage stale span=$span live=${live?.length} collapsed=$anchor" }
                 return
+            }
+            if (live != null && live.length < staged.length) {
+                DecodeTrace.log {
+                    val head = staged.take(staged.length - live.length).map { "U+%04X".format(it.code) }
+                    "  backspace stage clamped span=$span live=${live.length} kept=${head.joinToString(",")}"
+                }
             }
             ime.ich.deleteLiveSelection()
             ime.selectionLedger.expectAny(SystemClock.uptimeMillis())

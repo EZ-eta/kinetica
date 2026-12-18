@@ -24,6 +24,9 @@
 
 package com.kinetica.keyboard.settings
 
+import com.kinetica.keyboard.layout.LayoutTransforms
+import com.kinetica.keyboard.layout.Posture
+
 /** Single source of truth for SharedPreferences keys and defaults. */
 object Prefs {
     const val KEYBOARD_HEIGHT_PCT = "pref_keyboard_height_pct"
@@ -37,7 +40,10 @@ object Prefs {
     /** A wide screen held upright (an unfolded phone) uses the landscape arrangement too. */
     const val WIDE_ARRANGEMENT = "pref_wide_arrangement"
 
-    /** A big near-square screen held upright (an unfolded foldable) takes the landscape sizes. */
+    /**
+     * A big near-square screen held upright (an unfolded foldable) is treated as landscape: the
+     * image cut, the bar's floor, and the sizes its first visit starts from (Posture.nearest).
+     */
     const val SQUARE_AS_LANDSCAPE = "pref_square_as_landscape"
 
     /** How far apart the split halves sit, percent of the width. */
@@ -234,13 +240,61 @@ object Prefs {
     const val ZEN_MODE = "pref_zen_mode"
     /** The swipe trail stays until its word ends instead of fading behind the thumb. */
     const val KEEP_TRAIL = "pref_keep_trail"
+
+    /** Look > Motion: tap circles ([com.kinetica.keyboard.ui.TapRings]). */
+    const val MOTION_RINGS = "pref_motion_rings"
+
+    /** Where a tap's circle grows from: `touch`, where the thumb lifted; `key`, the key's centre. */
+    const val MOTION_RINGS_AT = "pref_motion_rings_at"
+
+    /** Look > Motion: the key press spring ([com.kinetica.keyboard.ui.KeySprings]). */
+    const val MOTION_SPRING = "pref_motion_spring"
+
+    /** Look > Motion: the touch pill ([com.kinetica.keyboard.ui.TouchPills]). */
+    const val MOTION_PILL = "pref_motion_pill"
+
+    /** Look > Motion: wind after a swipe ([com.kinetica.keyboard.ui.Wind]). */
+    const val MOTION_WIND = "pref_motion_wind"
+
+    /** The wind's strength, percent; [com.kinetica.keyboard.ui.Wind.STRENGTH_AT_GAIN_ONE] draws the vc153 gust. */
+    const val MOTION_WIND_STRENGTH = "pref_motion_wind_strength"
+
+    /** Look > Motion: the written word flying into the bar ([com.kinetica.keyboard.ui.WordFlight]). */
+    const val MOTION_FLIGHT = "pref_motion_flight"
+
+    /** Look > Motion: the rhythm meter on the spacebar ([com.kinetica.keyboard.ui.RhythmMeter]). */
+    const val MOTION_METER = "pref_motion_meter"
+
+    /** Every Look > Motion switch, in the screen's order. */
+    val MOTION_KEYS: List<String> = listOf(MOTION_RINGS, MOTION_SPRING, MOTION_PILL, MOTION_WIND, MOTION_FLIGHT, MOTION_METER)
+
+    /** The Motion screen's rows in order: each switch, then its own settings. */
+    val MOTION_ROWS: List<String> = listOf(
+        MOTION_RINGS, MOTION_RINGS_AT, MOTION_SPRING, MOTION_PILL, MOTION_WIND, MOTION_WIND_STRENGTH, MOTION_FLIGHT, MOTION_METER,
+    )
     const val VIBRATION = "pref_vibration"
     const val VIBRATION_INTENSITY = "pref_vibration_intensity"
+    /** A tick for each key a swipe crosses ([com.kinetica.keyboard.ime.SwipeTicks]); not under Vibration. */
+    const val SWIPE_TICKS = "pref_swipe_ticks"
+    /** The tick's strength, percent of the motor's amplitude. */
+    const val SWIPE_TICK_STRENGTH = "pref_swipe_tick_strength"
+    /** The least time between two ticks, ms. */
+    const val SWIPE_TICK_GAP_MS = "pref_swipe_tick_gap_ms"
+    /** The feel last picked on the home screen ([FeelPreset]); absent when none is in force. */
+    const val FEEL = "pref_feel"
     const val TRAIL_COLOR = "pref_trail_color"
     /** The retired custom-trail hue slider, read only to migrate ([ColorPrefs.migrate]). */
     const val TRAIL_COLOR_CUSTOM_HUE = "pref_trail_color_custom_hue"
     /** The custom trail colour, `#RRGGBB`. */
     const val TRAIL_COLOR_HEX = "pref_trail_color_hex"
+    /** off | length | speed | thumbs ([com.kinetica.keyboard.ui.TrailGradient]). */
+    const val TRAIL_GRADIENT = "pref_trail_gradient"
+    /** The gradient's second colour, `#RRGGBB`. */
+    const val TRAIL_GRADIENT_HEX = "pref_trail_gradient_hex"
+    /** classic | phosphor | wave ([com.kinetica.keyboard.ui.TrailStyle]). */
+    const val TRAIL_STYLE = "pref_trail_style"
+    /** The trail split into red and blue copies by speed ([com.kinetica.keyboard.ui.ChannelSplit]). */
+    const val TRAIL_SPLIT = "pref_trail_split"
     /** A fresh trail's width, dp ([com.kinetica.keyboard.ui.TrailLook]). */
     const val TRAIL_WIDTH = "pref_trail_width"
     /** The trail's opacity, percent ([com.kinetica.keyboard.ui.TrailLook]). */
@@ -264,6 +318,15 @@ object Prefs {
     const val BACKDROP_CROP = "pref_backdrop_crop"
     /** The image's cut for landscape. */
     const val BACKDROP_CROP_LANDSCAPE = "pref_backdrop_crop_landscape"
+    /** The large screen's cuts: its keyboard has its own shape each way up. */
+    const val BACKDROP_CROP_INNER = "pref_backdrop_crop_inner"
+    const val BACKDROP_CROP_INNER_LANDSCAPE = "pref_backdrop_crop_inner_landscape"
+
+    /** One cut per posture, each under [BACKDROP_CROP] plus the posture's suffix. */
+    val BACKDROP_CROPS: List<String> =
+        listOf(BACKDROP_CROP, BACKDROP_CROP_LANDSCAPE, BACKDROP_CROP_INNER, BACKDROP_CROP_INNER_LANDSCAPE)
+
+    fun backdropCropKey(posture: Posture): String = BACKDROP_CROP + posture.suffix
 
     /** Two looks, day and night; the night one is drawn while the phone is in its dark theme. */
     const val LOOK_SETS = "pref_look_sets"
@@ -313,6 +376,8 @@ object Prefs {
     const val EMOJI_KEY = "pref_emoji_key"
     /** The skin tone of emoji that take one, by name (`EmojiTone.NAMES`); none is the yellow default. */
     const val EMOJI_TONE = "pref_emoji_tone"
+    /** Kaomoji and text symbols: off, tabs in the emoji pane, or a pane of their own (`ExtraCatalog`). */
+    const val KAOMOJI = "pref_kaomoji"
     /**
      * Put the digit or symbol ahead of the accents in a letter key's alternates.
      *
@@ -423,12 +488,14 @@ object Prefs {
      */
     const val BACKSPACE_STEP_DP = "pref_backspace_step_dp"
 
-    /**
-     * The backspace word slide stops at punctuation, so a link or a path goes a piece at a time
-     * instead of whole. Off by default: in prose a word with its comma is the expected unit, and
-     * that does not change, but `l'altro` and `e.g.` take two steps.
-     */
+    /** The old "Word slides stop at punctuation" switch, read only to migrate ([WordSlideStops.migrate]). */
     const val BACKSPACE_PUNCTUATION_STOPS = "pref_backspace_punctuation_stops"
+
+    /**
+     * Where the backspace and spacebar word slides stop: `words`, `pieces` or `marks`
+     * ([WordSlideStops]). Whole words by default: in prose a word with its comma is the expected unit.
+     */
+    const val WORD_SLIDE_STOPS = "pref_word_slide_stops"
 
     /**
      * A tap on backspace while a word is in progress takes back its last tap or swipe, and the bar
@@ -475,12 +542,15 @@ object Prefs {
      */
     const val SPACEBAR_WORD_SLIDE = "pref_spacebar_word_slide"
 
-    /**
-     * While shift is held, the space and backspace slides step the other way: letters for words,
-     * words for letters. Coarse and fine in one slide. Off by default: a held shift opens the case
-     * menu.
-     */
+    /** The old "Hold shift to swap the slide step" switch, read only to migrate ([ShiftSlide.migrate]). */
     const val SHIFT_SWAPS_SLIDES = "pref_shift_swaps_slides"
+
+    /**
+     * What a held shift does to the space and backspace slides: `off`, `step` (letters for words,
+     * words for letters, coarse and fine in one slide) or `select` ([ShiftSlide]). Off by default:
+     * a held shift opens the case menu.
+     */
+    const val SHIFT_SLIDE = "pref_shift_slide"
 
     /** A shift tap inside a word or on a selection cycles it lower, Title, UPPER. */
     const val SHIFT_TAP_RECASES = "pref_shift_tap_recases"
@@ -526,6 +596,9 @@ object Prefs {
     /** How an expansion trigger's case is read: exact | ignore | carry (TriggerCase). */
     const val TRIGGER_CASE = "pref_trigger_case"
 
+    /** A missed expand offers an Add cell on the bar, which opens the editor on that trigger. */
+    const val EXPANSION_QUICK_ADD = "pref_expansion_quick_add"
+
     /** A recent-word column swaps the other way: an up swipe brings the word above. */
     const val RECENT_SWIPE_REVERSED = "pref_recent_swipe_reversed"
 
@@ -537,6 +610,12 @@ object Prefs {
 
     /** Bold marks the word space will write, and the typed letters sit second on the bar. */
     const val BAR_SPACE_BOLD = "pref_bar_space_bold"
+
+    /** One or two emoji after the bar's words, for a word that is one of their whole keywords. */
+    const val BAR_EMOJI = "pref_bar_emoji"
+
+    /** The last commit's emoji stay beside the next words until the next word starts. */
+    const val BAR_EMOJI_KEEP = "pref_bar_emoji_keep"
 
     /** A password manager's inline pills take the bar's place, Android 11 and later. */
     const val AUTOFILL_PILLS = "pref_autofill_pills"
@@ -564,6 +643,12 @@ object Prefs {
     const val ENTER_HOLD_SENDS = "pref_enter_hold_sends"
 
     /**
+     * When Enter lets a tapped word's correction in: `always`, `newline` or `never` ([EnterCorrects]).
+     * Always by default, as before the choice.
+     */
+    const val ENTER_CORRECTS = "pref_enter_corrects"
+
+    /**
      * The comma key types `@` in an email field and `/` in a web address; in both, the period's
      * menu opens on domain endings.
      */
@@ -587,6 +672,28 @@ object Prefs {
 
     /** Not a setting: the row that clears the clipboard history. */
     const val CLIP_CLEAR = "pref_clip_clear"
+
+    /**
+     * Daily backup: a weekly full and daily diffs written into a folder the user picked, when a field
+     * opens a day after the last run. Off by default. Never carried, nor the five below: an import
+     * would start writing on a phone with no folder picked.
+     */
+    const val DAILY_BACKUP = "pref_daily_backup"
+
+    /** The daily files carry learned word pairs too, the export's own question asked once. */
+    const val DAILY_BACKUP_PHRASES = "pref_daily_backup_phrases"
+
+    /** The picked folder, a document tree URI with a persisted read and write grant. */
+    const val DAILY_BACKUP_TREE = "pref_daily_backup_tree"
+
+    /** Not a setting: when the last daily run finished, in ms. */
+    const val DAILY_BACKUP_LAST = "pref_daily_backup_last"
+
+    /** Not a setting: when the last daily run began, in ms; after the last finish it marks a failure. */
+    const val DAILY_BACKUP_TRIED = "pref_daily_backup_tried"
+
+    /** Not a setting: why the last daily run failed ([DailyBackupRunner] codes), empty when it did not. */
+    const val DAILY_BACKUP_FAILURE = "pref_daily_backup_failure"
 
     /** A field that takes only numbers opens on the number pad. */
     const val NUMPAD_FOR_NUMBERS = "pref_numpad_for_numbers"
@@ -710,6 +817,12 @@ object Prefs {
     const val HOME_ROW_SPREAD_PCT = "pref_home_row_spread"
 
     /**
+     * The spaceless zone's share of the spacebar's layout width, in percent. Per posture: a
+     * split board's left thumb asked for a narrower one than upright.
+     */
+    const val SPACELESS_WIDTH_PCT = "pref_spaceless_width_pct"
+
+    /**
      * Gap below the keyboard in dp. Adds height instead of shrinking keys.
      */
     const val BOTTOM_PAD_DP = "pref_bottom_pad_dp"
@@ -725,6 +838,27 @@ object Prefs {
     const val LANDSCAPE_SUFFIX = "_landscape"
 
     fun landscapeTwin(key: String): String = key + LANDSCAPE_SUFFIX
+
+    /**
+     * What each posture keeps a copy of, under its key plus the posture's suffix (Posture). The
+     * height's landscape copy is already [KEYBOARD_HEIGHT_PCT_LANDSCAPE], so no key is renamed.
+     */
+    val POSTURE_KEYS: List<String> = listOf(KEYBOARD_HEIGHT_PCT, LAYOUT_MODE) + LANDSCAPE_TWINS + SPACELESS_WIDTH_PCT
+
+    /**
+     * Arranged only sideways or on a large screen: the outer screen's are the keys themselves,
+     * since held upright it never arranges, and the large screen's take its suffix.
+     */
+    val ARRANGEMENT_KEYS: List<String> = listOf(LANDSCAPE_ARRANGEMENT, LANDSCAPE_SPLIT_GAP_PCT)
+
+    /** Where [posture] stores [key], one of [POSTURE_KEYS] or [ARRANGEMENT_KEYS]. */
+    fun postureKey(key: String, posture: Posture): String =
+        if (key in ARRANGEMENT_KEYS && !posture.inner) key else key + posture.suffix
+
+    /** Set once a large-screen posture has been shown and filled from its nearest (PosturePrefs). */
+    const val POSTURE_SEEN = "pref_posture_seen"
+
+    fun postureSeenKey(posture: Posture): String = POSTURE_SEEN + posture.suffix
 
     /**
      * Peck-type mode: swipes and predictions off, taps commit literally, for text the engine would
@@ -754,8 +888,8 @@ object Prefs {
      */
     val NIGHT_TWINS: List<String> = listOf(
         THEME_MODE, THEME_BRIGHTNESS, THEME_COLOR_HEX,
-        BACKDROP, BACKDROP_CROP, BACKDROP_CROP_LANDSCAPE, BACKDROP_ALPHA, KEY_ALPHA,
-        SWIPE_LOOK, TRAIL_COLOR, TRAIL_COLOR_HEX, TRAIL_WIDTH, TRAIL_ALPHA, KEY_BORDERS, KEY_BORDER_WIDTH,
+        BACKDROP, BACKDROP_CROP, BACKDROP_CROP_LANDSCAPE, BACKDROP_CROP_INNER, BACKDROP_CROP_INNER_LANDSCAPE,
+        BACKDROP_ALPHA, KEY_ALPHA, SWIPE_LOOK, TRAIL_COLOR, TRAIL_COLOR_HEX, TRAIL_GRADIENT, TRAIL_GRADIENT_HEX, TRAIL_STYLE, TRAIL_SPLIT, TRAIL_WIDTH, TRAIL_ALPHA, KEY_BORDERS, KEY_BORDER_WIDTH,
     )
     const val NIGHT_SUFFIX = "_night"
 
@@ -826,12 +960,24 @@ object Prefs {
     const val DEFAULT_AUTOSPACE_TAPPED_WORDS = false
     const val DEFAULT_ZEN = false
     const val DEFAULT_KEEP_TRAIL = false
+    // Off: motion is an extra, and an upgrade draws as before.
+    const val DEFAULT_MOTION = false
+    const val DEFAULT_MOTION_RINGS_AT = "touch"
     const val DEFAULT_VIBRATION = true
     const val DEFAULT_VIBRATION_INTENSITY = 2
+    // Off: an upgrade feels as before.
+    const val DEFAULT_SWIPE_TICKS = false
     const val DEFAULT_TRAIL_COLOR = "rainbow"
     /** Hue 200, as the retired slider drew it. */
     const val DEFAULT_TRAIL_COLOR_HEX = "#26B7FF"
     const val DEFAULT_SWIPE_LOOK = "trail"
+    // Off: an upgrade draws the trail in one colour, as before.
+    const val DEFAULT_TRAIL_GRADIENT = "off"
+    /** A pink far from the default cyan, so a first try shows the gradient. */
+    const val DEFAULT_TRAIL_GRADIENT_HEX = "#FF4FA3"
+    // Classic: an upgrade draws the trail as before.
+    const val DEFAULT_TRAIL_STYLE = "classic"
+    const val DEFAULT_TRAIL_SPLIT = false
     // Off: an upgrade draws the keys as before.
     const val DEFAULT_KEY_BORDERS = false
     const val DEFAULT_KEY_BORDER_WIDTH = 1
@@ -858,6 +1004,7 @@ object Prefs {
     const val DEFAULT_REINFORCE_INCREMENT = "medium"
     const val DEFAULT_EMOJI_KEY = false
     const val DEFAULT_EMOJI_TONE = "none"
+    const val DEFAULT_KAOMOJI = "off"
     const val DEFAULT_NUMBER_PRIORITY = true
 
     /** Full width, the mode the one-handed toggle leaves and returns to. */
@@ -867,7 +1014,7 @@ object Prefs {
     const val DEFAULT_ALTERNATE_SWIPES = true
     const val DEFAULT_BACKSPACE_CHAR_SLIDE = false
     const val DEFAULT_BACKSPACE_STEP_DP = 40
-    const val DEFAULT_BACKSPACE_PUNCTUATION_STOPS = false
+    const val DEFAULT_WORD_SLIDE_STOPS = "words"
     const val DEFAULT_BACKSPACE_UNDO = false
     const val DEFAULT_RETYPE_BUTTON = false
     const val DEFAULT_SHORTCUTS_BUTTON = false
@@ -876,7 +1023,7 @@ object Prefs {
     // A cleaner bar: the rank shows only on the word being slid.
     const val DEFAULT_BADGES_WHILE_ADJUSTING = true
     const val DEFAULT_SPACEBAR_WORD_SLIDE = false
-    const val DEFAULT_SHIFT_SWAPS_SLIDES = false
+    const val DEFAULT_SHIFT_SLIDE = "off"
     const val DEFAULT_SHIFT_TAP_RECASES = false
 
     const val DEFAULT_SPACELESS_SPACE = false
@@ -903,6 +1050,7 @@ object Prefs {
 
     /** Exact: every stored expansion keeps the meaning it was written with. */
     const val DEFAULT_TRIGGER_CASE = "exact"
+    const val DEFAULT_EXPANSION_QUICK_ADD = false
 
     /** Off: down for the word above is how a list scrolls under a thumb. */
     const val DEFAULT_RECENT_SWIPE_REVERSED = false
@@ -915,6 +1063,12 @@ object Prefs {
 
     /** Off: the typed letters stay last, so a sloppy typist's first page holds the decodes. */
     const val DEFAULT_BAR_SPACE_BOLD = false
+
+    /** Off: emoji cells take width from the words, so they are asked for, not imposed. */
+    const val DEFAULT_BAR_EMOJI = false
+
+    /** Off: under autospace the cells go with the word, as they did before the switch. */
+    const val DEFAULT_BAR_EMOJI_KEEP = false
 
     /** On: without it a password manager falls back to its own dropdown, or shows nothing. */
     const val DEFAULT_AUTOFILL_PILLS = true
@@ -939,12 +1093,15 @@ object Prefs {
 
     /** Off: a hold to send is a habit some chat users want and most never asked for. */
     const val DEFAULT_ENTER_HOLD_SENDS = false
+    const val DEFAULT_ENTER_CORRECTS = "always"
 
     /** On: a comma is never part of an address, and the key keeps it in its menu. */
     const val DEFAULT_FIELD_KEYS = true
     const val DEFAULT_CLEAN_LINKS_ON_PASTE = false
     const val DEFAULT_CLIP_HISTORY = false
     const val DEFAULT_CLIP_SHORT = false
+    const val DEFAULT_DAILY_BACKUP = false
+    const val DEFAULT_DAILY_BACKUP_PHRASES = false
 
     /** The phone's format: what the date action wrote before the choice existed. */
     const val DEFAULT_DATE_STYLE = "system"
@@ -992,8 +1149,14 @@ object Prefs {
     const val DEFAULT_THEME_COLOR_HEX = "#475DFF"
 
     /** The default of a typed-colour key. */
-    fun colorHexDefault(key: String?): String =
-        if (key != null && dayKey(key) == TRAIL_COLOR_HEX) DEFAULT_TRAIL_COLOR_HEX else DEFAULT_THEME_COLOR_HEX
+    /** The typed-colour rows, each with its own default ([colorHexDefault]). */
+    val COLOR_HEX_KEYS: Set<String> = setOf(THEME_COLOR_HEX, TRAIL_COLOR_HEX, TRAIL_GRADIENT_HEX)
+
+    fun colorHexDefault(key: String?): String = when (key?.let(::dayKey)) {
+        TRAIL_COLOR_HEX -> DEFAULT_TRAIL_COLOR_HEX
+        TRAIL_GRADIENT_HEX -> DEFAULT_TRAIL_GRADIENT_HEX
+        else -> DEFAULT_THEME_COLOR_HEX
+    }
     const val DEFAULT_THEME_BRIGHTNESS = "dark"
     const val DEFAULT_SYNC_SYSTEM_LANGUAGE = true
     const val DEFAULT_BRITISH_SPELLING = false
@@ -1007,6 +1170,7 @@ object Prefs {
     const val DEFAULT_SIDE_PAD_DP = 0
     // Opt-in: 0 keeps QWERTY's half-key indent, the geometry every capture was typed on.
     const val DEFAULT_HOME_ROW_SPREAD_PCT = 0
+    const val DEFAULT_SPACELESS_WIDTH_PCT = LayoutTransforms.SPACELESS_DEFAULT_PCT
     const val DEFAULT_BOTTOM_PAD_DP = 0
     const val DEFAULT_PECK_MODE = false
 

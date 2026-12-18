@@ -24,6 +24,8 @@
 
 package com.kinetica.keyboard.settings
 
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -32,9 +34,11 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -91,6 +95,7 @@ class ExpansionSettingsActivity : AppCompatActivity() {
             },
         )
         root.addView(triggerCaseRow(pad))
+        root.addView(quickAddRow(pad))
         root.addView(
             EditText(this).apply {
                 hint = getString(R.string.expansion_filter_hint)
@@ -108,11 +113,11 @@ class ExpansionSettingsActivity : AppCompatActivity() {
             },
         )
         // Under the filter, not below the list, so with hundreds of rows adding one needs no
-        // scroll (#19).
+        // scroll (#19). The filter's text, when it would save as a trigger, starts the new one.
         root.addView(
             Button(this).apply {
                 text = getString(R.string.expansion_add)
-                setOnClickListener { showEditor(existing = null) }
+                setOnClickListener { showEditor(existing = null, prefill = ExpansionRows.addPrefill(query, MAX_TRIGGER_CHARS)) }
             },
         )
         emptyHint = TextView(this).apply {
@@ -123,7 +128,10 @@ class ExpansionSettingsActivity : AppCompatActivity() {
         listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(listContainer)
         setContentView(ScrollView(this).apply { addView(root) })
-        refresh()
+        // Opened from a missed expand: the editor on that trigger once the rows are read, so a
+        // save sees every target already stored.
+        val adding = intent.getStringExtra(EXTRA_ADD_TRIGGER)?.takeIf { savedInstanceState == null }
+        refresh { adding?.let { showEditor(existing = null, prefill = ExpansionRows.addPrefill(it, MAX_TRIGGER_CHARS)) } }
     }
 
     override fun onSupportNavigateUp(): Boolean {
@@ -171,15 +179,37 @@ class ExpansionSettingsActivity : AppCompatActivity() {
         }
     }
 
+    /** A missed expand offers to add its trigger from the bar; off by default. */
+    private fun quickAddRow(pad: Int): LinearLayout {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val box = CheckBox(this).apply {
+            setText(R.string.pref_expansion_quick_add_title)
+            isChecked = prefs.getBoolean(Prefs.EXPANSION_QUICK_ADD, Prefs.DEFAULT_EXPANSION_QUICK_ADD)
+            setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean(Prefs.EXPANSION_QUICK_ADD, on).apply() }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, pad)
+            addView(box)
+            addView(
+                TextView(context).apply {
+                    setText(R.string.pref_expansion_quick_add_summary)
+                    textSize = 13f
+                },
+            )
+        }
+    }
+
     private fun dao() = KineticaDb.get(this).expansions()
 
-    private fun refresh() {
+    private fun refresh(then: (() -> Unit)? = null) {
         io.execute {
             val all = ExpansionRows.sortedForDisplay(dao().all())
             main.post {
                 if (!isDestroyed) {
                     rows = all
                     render()
+                    then?.invoke()
                 }
             }
         }
@@ -256,7 +286,11 @@ class ExpansionSettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun showEditor(existing: Expansion?) {
+    /**
+     * The editor for [existing], or a new expansion; [prefill] a new one's trigger, and then the
+     * cursor starts in the target, the field left to fill.
+     */
+    private fun showEditor(existing: Expansion?, prefill: String? = null) {
         val pad = (16 * resources.displayMetrics.density).toInt()
         val trigger = EditText(this).apply {
             hint = getString(R.string.expansion_trigger_hint)
@@ -264,11 +298,11 @@ class ExpansionSettingsActivity : AppCompatActivity() {
             isSingleLine = true
             // Tells Kinetica this field holds one token, so it writes no automatic space here.
             privateImeOptions = EditorState.ONE_TOKEN_OPTION
-            setText(existing?.trigger.orEmpty())
+            setText(existing?.trigger ?: prefill.orEmpty())
         }
         // What the expansion does, from ShortcutKinds, shared with the chord and edge-swipe editors
         // (#19: text, Ctrl + a key, or an action), minus the actions an expansion must not fire.
-        val kinds = ShortcutKinds.expansions
+        val kinds = KaomojiOffer.shortcutKinds(ShortcutKinds.expansions, KaomojiOffer.mode(PreferenceManager.getDefaultSharedPreferences(this)), existing?.target)
         val (wasAt, wasField) = ShortcutKinds.decodeIn(kinds, existing?.target)
         val wasKind = kinds[wasAt]
         val target = EditText(this).apply {
@@ -334,6 +368,10 @@ class ExpansionSettingsActivity : AppCompatActivity() {
                     if (problem == ExpansionRows.TriggerProblem.SPACES) View.VISIBLE else View.GONE
             }
             showProblem(onSave = false)
+            if (existing == null && prefill != null && target.visibility == View.VISIBLE) {
+                target.requestFocus()
+                target.setSelection(target.text.length)
+            }
             trigger.addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) = showProblem(onSave = false)
 
@@ -376,11 +414,21 @@ class ExpansionSettingsActivity : AppCompatActivity() {
                 }
             }
         }
+        // The keyboard up on the target, so a prefilled trigger goes straight to typing.
+        if (existing == null && prefill != null) {
+            dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        }
         dialog.show()
     }
 
-    private companion object {
+    companion object {
         /** Characters of a target shown on a list row before it is elided. */
-        const val PREVIEW_CHARS = 40
+        private const val PREVIEW_CHARS = 40
+
+        const val EXTRA_ADD_TRIGGER = "com.kinetica.keyboard.extra.ADD_TRIGGER"
+
+        /** The screen with a new expansion's editor open on [trigger]. */
+        fun addIntent(context: Context, trigger: String): Intent =
+            Intent(context, ExpansionSettingsActivity::class.java).putExtra(EXTRA_ADD_TRIGGER, trigger)
     }
 }

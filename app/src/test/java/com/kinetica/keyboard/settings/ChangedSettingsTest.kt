@@ -89,4 +89,36 @@ class ChangedSettingsTest {
         val tree = listOf(entry("a"), entry("a"))
         assertEquals(1, ChangedSettings.changed(tree, mapOf("a" to 1), mapOf("a" to 2)).size)
     }
+
+    @Test
+    fun aRowAFeelSetSaysSo() {
+        val stored = FeelPreset.LIVELY.values + (Prefs.FEEL to "lively") + (Prefs.AUTOSPACE_DELAY_MS to 350)
+        assertTrue(ChangedSettings.setByFeel(Prefs.MOTION_WIND, stored, FeelPreset.LIVELY))
+        assertFalse("changed after the pick", ChangedSettings.setByFeel(Prefs.AUTOSPACE_DELAY_MS, stored, FeelPreset.LIVELY))
+        assertFalse("not a feel's key", ChangedSettings.setByFeel(Prefs.TRAIL_WIDTH, stored, FeelPreset.LIVELY))
+        assertFalse("no pick", ChangedSettings.setByFeel(Prefs.MOTION_WIND, stored, null))
+    }
+
+    @Test
+    fun aRowResetGoesBackToTheFeelPicked() {
+        val defaults = mapOf<String, Any?>(Prefs.AUTOSPACE_DELAY_MS to 300, Prefs.TRAIL_WIDTH to 10)
+        val w = ChangedSettings.resetWrites(listOf(Prefs.AUTOSPACE_DELAY_MS, Prefs.TRAIL_WIDTH), defaults, FeelPreset.SWIFT)
+        assertEquals("back to the feel", 200, w[Prefs.AUTOSPACE_DELAY_MS])
+        assertEquals("outside it, the default", 10, w[Prefs.TRAIL_WIDTH])
+        assertEquals(setOf(Prefs.AUTOSPACE_DELAY_MS, Prefs.TRAIL_WIDTH), w.keys)
+        val none = ChangedSettings.resetWrites(listOf(Prefs.AUTOSPACE_DELAY_MS), defaults, null)
+        assertEquals(300, none[Prefs.AUTOSPACE_DELAY_MS])
+    }
+
+    @Test
+    fun theFeelRowAndResetAllReturnTheKeyboardAsItShips() {
+        val defaults = mapOf<String, Any?>(Prefs.AUTOSPACE_DELAY_MS to 300, Prefs.TRAIL_WIDTH to 10)
+        val feelRow = ChangedSettings.resetWrites(listOf(Prefs.FEEL), defaults, FeelPreset.LIVELY)
+        assertTrue("the pick forgotten", feelRow.containsKey(Prefs.FEEL) && feelRow[Prefs.FEEL] == null)
+        for ((k, v) in FeelPreset.STANDARD.values) assertEquals(k, v, feelRow[k])
+        val all = ChangedSettings.resetWrites(listOf(Prefs.AUTOSPACE_DELAY_MS, Prefs.FEEL, Prefs.TRAIL_WIDTH), defaults, FeelPreset.LIVELY)
+        assertEquals(300, all[Prefs.AUTOSPACE_DELAY_MS])
+        assertEquals(10, all[Prefs.TRAIL_WIDTH])
+        assertEquals("classic", all[Prefs.TRAIL_STYLE])
+    }
 }

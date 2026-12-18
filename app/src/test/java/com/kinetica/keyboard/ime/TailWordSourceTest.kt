@@ -43,7 +43,7 @@ class TailWordSourceTest {
 
     @Test
     fun theTailIsAskedByAutospaceTheReopenAndFollowsFilingOnly() {
-        assertEquals(mapOf("Autospace.kt" to 1, "WordReopen.kt" to 1), callers())
+        assertEquals(mapOf("AutospaceRules.kt" to 1, "WordReopen.kt" to 1), callers())
         val bytes = sources.associate { s -> s.name to Regex("tailFrequencyByte\\(").findAll(s.text).count() }.filterValues { it > 0 }
         assertEquals(mapOf("ResidentDictionaries.kt" to 1), bytes)
         // The rule lives in heldByResidents, tested in TailFilingTest.
@@ -53,11 +53,21 @@ class TailWordSourceTest {
 
     @Test
     fun autospaceReadsTheTailAsItReadsTheList() {
+        val rules = ImeSources.declaring("internal fun typedWordInAnyList(").text
+        assertTrue(rules.contains("lists.any { it.isWord(literal) || it.holdsInTail(literal, ignoringCase = false) }"))
+        // Both tapped-word sites through the one helper, over every resident list.
         val auto = ImeSources.declaring("internal class Autospace(").text
-        assertTrue(auto.contains("p.isWord(literal) || p.holdsInTail(literal, ignoringCase = false)"))
-        // Both tapped-word sites through the one helper.
-        assertEquals(2, Regex("literalIsWord = ime\\.residents\\.predictor\\?\\.let \\{ p -> isTypedWord\\(p, ").findAll(auto).count())
-        assertEquals(0, Regex("literalIsWord = ime\\.residents\\.predictor\\?\\.isWord\\(").findAll(auto).count())
+        assertEquals(2, Regex("literalIsWord = typedWordInAnyList\\(ime\\.residents\\.lists\\(\\), ").findAll(auto).count())
+        assertEquals(0, Regex("literalIsWord = ime\\.residents\\.predictor").findAll(auto).count())
+    }
+
+    @Test
+    fun aTailLeftOutUnderAnImportIsNamedInTheTrace() {
+        // The vc153 gate's three-language steps ran with no German tail and nothing said why.
+        val residents = ImeSources.declaring("internal class ResidentDictionaries").text
+        assertTrue(residents.contains("val untailed = lists.map { it.lang }.filter { it in open && \"\$it\$TAIL_SUFFIX\" in shippedTails }"))
+        assertTrue(residents.contains("lists.filter { it.lang !in open }.mapNotNull(::loadTail)"))
+        assertTrue(residents.contains("(if (built.untailed.isEmpty()) \"\" else \" import=\${built.untailed.joinToString(\",\")}\")"))
     }
 
     @Test

@@ -54,6 +54,7 @@ class LearnedWordAddTest {
             rows[word to lang]?.let { rows[word to lang] = it.copy(frequency = maxOf(0, it.frequency + amount), updatedAt = now) }
         }
         override fun storedCount(word: String, lang: String): Int? = rows[word to lang]?.frequency
+        override fun rowFor(word: String, lang: String): UserWord? = rows[word to lang]
         override fun setCase(word: String, lang: String, display: String?, votes: Int) {
             rows[word to lang]?.let { rows[word to lang] = it.copy(display = display, caseVotes = votes) }
         }
@@ -133,7 +134,8 @@ class LearnedWordAddTest {
         LearnedWordAdd.write(dao, "it", add("pippo", "5"), now = 2L)
         val row = dao.rows.getValue("pippo" to "it")
         assertEquals("Pippo", row.display)
-        assertEquals(KineticaConstants.LEARNED_CAPITAL_MIN_VOTES, row.caseVotes)
+        // Typed with its capital here: set by hand, so locked against votes.
+        assertEquals(KineticaConstants.CASE_VOTES_LOCKED, row.caseVotes)
         assertEquals(5, row.frequency)
     }
 }

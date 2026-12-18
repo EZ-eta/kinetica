@@ -114,11 +114,20 @@ class BackspaceSlideTest {
     @Test
     fun punctuationStopsFollowTheWordMode() {
         val u = BackspaceSlide()
-        u.stopsAtPunctuation = true
+        u.wordUnit = Granularity.PIECES
         assertEquals(Granularity.PIECES, u.granularity)
         u.flipped = true
         assertEquals(Granularity.CHARS, u.granularity)
         u.charMode = true
         assertEquals("words under shift keep the stops", Granularity.PIECES, u.granularity)
+    }
+
+    @Test
+    fun everyMarkIsAWordUnitAndCharsStillWin() {
+        val u = BackspaceSlide()
+        u.wordUnit = Granularity.MARKS
+        assertEquals(Granularity.MARKS, u.granularity)
+        u.charMode = true
+        assertEquals(Granularity.CHARS, u.granularity)
     }
 }

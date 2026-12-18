@@ -15,7 +15,7 @@ sono	2005178
 ho	1823350
 si	1772472
 ha	1662783
-ma	1650203
+ma	1650248
 lo	1507340
 cosa	1462858
 con	1440540
@@ -115,7 +115,7 @@ sto	290409
 andare	289404
 ad	287858
 po	282817
-loro	278369
+loro	278390
 devo	277618
 quel	275369
 forse	270956
@@ -132,7 +132,7 @@ cose	248094
 sul	246230
 quanto	244964
 puoi	244689
-fuori	244593
+fuori	244546
 anni	244312
 cui	242757
 andiamo	239851
@@ -244,7 +244,7 @@ forza	122800
 tutte	121576
 pensi	120588
 signora	120368
-faccio	119853
+faccio	119843
 nome	119807
 avuto	119366
 problema	119026
@@ -255,7 +255,7 @@ tutta	117856
 preso	117634
 nulla	117293
 nostra	116902
-donna	116734
+donna	116773
 stare	116354
 basta	115835
 insieme	115108
@@ -274,7 +274,7 @@ sarà	211402
 tuoi	107623
 capito	107460
 notte	107292
-volte	106818
+volte	106812
 testa	106617
 serve	106161
 tesoro	106015
@@ -305,13 +305,13 @@ pronto	94258
 meno	93373
 dovuto	93267
 avanti	91453
-capisco	91340
+capisco	91382
 secondo	90669
 venire	90399
 polizia	90196
 lì	89911
 avrebbe	88617
-stanno	88338
+stanno	88329
 mentre	87853
 letto	87334
 fino	87029
@@ -331,7 +331,7 @@ amore	83502
 nei	83338
 ucciso	83264
 state	82920
-piano	82812
+piano	82815
 macchina	82522
 trovare	82166
 comunque	82046
@@ -340,7 +340,7 @@ giorni	81066
 nemmeno	81033
 mano	80423
 presto	80233
-stati	79916
+stati	79929
 merda	79692
 far	79591
 bambino	79508
@@ -350,7 +350,7 @@ tornare	78980
 quelle	78978
 primo	78747
 vostro	78512
-neanche	78191
+neanche	78190
 sera	77766
 giro	77718
 morte	77648
@@ -439,7 +439,7 @@ quelli	61732
 dovremmo	61640
 lasciato	61632
 ascolta	61486
-difficile	61280
+difficile	61272
 auto	61008
 chiamato	60982
 ciò	139802
@@ -484,7 +484,7 @@ stia	55698
 capire	55475
 potuto	55442
 cinque	55436
-strano	55293
+strano	55292
 tue	54912
 andando	54736
 donne	54728
@@ -594,7 +594,7 @@ cercare	41201
 pistola	41140
 potremmo	41100
 re	40945
-mandato	40909
+mandato	40926
 puttana	40856
 negli	40700
 inizio	40562
@@ -664,7 +664,7 @@ scelta	36337
 voluto	36256
 portare	36248
 assolutamente	36177
-molte	36038
+molte	36003
 chiedo	35957
 torna	35930
 scoperto	35881
@@ -806,7 +806,7 @@ s	28200
 chiami	28183
 vecchia	28158
 detective	28116
-metti	28027
+metti	28034
 grado	28004
 vanno	27995
 nave	27941
@@ -814,7 +814,7 @@ iniziato	27923
 informazioni	27859
 libero	27782
 stronzo	27765
-grandi	27717
+grandi	27707
 pezzo	27684
 segreto	27664
 colpo	27658
@@ -939,7 +939,7 @@ bisogna	23987
 impossibile	23949
 cioè	64685
 studio	23860
-stessi	23853
+stessi	23846
 arma	23819
 conosce	23781
 uscita	23763
@@ -1022,7 +1022,7 @@ uh	21636
 poliziotto	21583
 scappare	21561
 fronte	21511
-vinto	21508
+vinto	21501
 averlo	21473
 tranquillo	21383
 silenzio	21326
@@ -1325,7 +1325,7 @@ biglietto	15846
 pazza	15827
 ufficiale	15822
 vorresti	15817
-vincere	15815
+vincere	15805
 gambe	15803
 pressione	15803
 farle	15798
@@ -1426,7 +1426,7 @@ comando	14540
 chiedi	14531
 arte	14528
 meta	14519
-discorso	14508
+discorso	14510
 nove	14467
 segnale	14463
 perfetta	14463
@@ -1675,7 +1675,7 @@ ognuno	12006
 robert	12005
 debole	11999
 risultati	11993
-ridicolo	11992
+ridicolo	11991
 sii	11988
 vaffanculo	11984
 andarci	11981
@@ -1702,7 +1702,7 @@ gatto	11856
 suona	11839
 troviamo	11831
 brian	11829
-estate	11827
+estate	11825
 scomparsa	11812
 fargli	11810
 risposto	11810
@@ -2579,7 +2579,7 @@ risolto	7233
 sporco	7231
 pari	7230
 passate	7230
-sentirti	7229
+sentirti	7222
 voti	7215
 passando	7212
 complimenti	7210
@@ -2874,7 +2874,7 @@ difficili	6383
 crediamo	6381
 jeremy	6377
 maschera	6375
-visione	6372
+visione	6374
 cominciamo	6371
 nata	6371
 jo	6369
@@ -3123,7 +3123,7 @@ poveri	5800
 divertendo	5798
 raggio	5795
 scientifica	5786
-marty	5785
+marty	5784
 raggiunto	5783
 resistenza	5783
 partecipare	5783
@@ -3152,7 +3152,7 @@ doug	5733
 fredda	5733
 adatto	5726
 prime	5724
-dille	5722
+dille	5723
 strane	5721
 brillante	5710
 potevamo	5710
@@ -3169,7 +3169,7 @@ harvey	5697
 dì	5693
 eva	5691
 chiacchiere	5679
-figura	5677
+figura	5678
 scoprirlo	5676
 maledetta	5674
 deserto	5672
@@ -3860,12 +3860,12 @@ civili	4425
 flotta	4422
 uccidi	4422
 rivedere	4421
-ahi	4416
+ahi	4415
 spostare	4414
 imbecille	4413
 attaccare	4413
 allenamento	4413
-paghi	4411
+paghi	4412
 sodo	4410
 massima	4409
 lewis	4407
@@ -3955,7 +3955,7 @@ carrie	4309
 white	4308
 vicolo	4308
 capacità	8138
-noto	4305
+noto	4306
 patente	4301
 riuscirai	4300
 villa	4300
@@ -4777,7 +4777,7 @@ dog	3423
 cartella	3423
 sorridere	3422
 indica	3422
-sbirro	3420
+sbirro	3421
 partite	3416
 lance	3415
 discorsi	3415

@@ -24,7 +24,7 @@ do	4419883
 i'm	4410169
 was	4401531
 no	4374975
-not	4262227
+not	4262273
 be	4210868
 are	4203821
 don	4158644
@@ -146,7 +146,7 @@ i've	668289
 there's	666943
 help	666286
 first	656387
-into	655727
+into	655747
 anything	640206
 still	639540
 find	626520
@@ -330,7 +330,7 @@ wife	254038
 days	253171
 guess	250320
 how's	249683
-tomorrow	248731
+tomorrow	248729
 matter	247812
 meet	247466
 bring	247343
@@ -527,7 +527,7 @@ high	140078
 wow	139593
 couple	138996
 half	138527
-died	138420
+died	138432
 cool	138139
 free	137598
 either	137448
@@ -559,7 +559,7 @@ along	128220
 hate	128153
 food	127657
 outside	127251
-light	126657
+light	126603
 l	126518
 needs	126398
 dog	125769
@@ -586,8 +586,8 @@ lose	118712
 king	118230
 plan	118129
 dinner	117970
-sighs	117418
-sort	117265
+sighs	117410
+sort	117267
 leaving	117050
 shouldn	117029
 running	116973
@@ -671,7 +671,7 @@ sex	96431
 would've	96396
 lie	95930
 evening	95321
-master	95131
+master	95152
 known	95125
 dream	95089
 write	94964
@@ -819,7 +819,7 @@ film	71407
 month	71163
 lying	71098
 unless	70979
-train	70975
+train	70974
 seven	70968
 wear	70955
 clothes	70929
@@ -1076,7 +1076,7 @@ appreciate	51258
 cat	51175
 shop	50976
 driving	50866
-congratulations	50852
+congratulations	50847
 wrote	50800
 village	50792
 quit	50649
@@ -1428,7 +1428,7 @@ whoever	36535
 cook	36531
 walked	36528
 papers	36502
-justice	36481
+justice	36499
 hall	36354
 commander	36345
 drug	36316
@@ -1443,7 +1443,7 @@ flying	36023
 dick	35996
 rose	35942
 knowing	35876
-clearly	35837
+clearly	35845
 hat	35828
 agreed	35752
 johnny	35735
@@ -1681,7 +1681,7 @@ base	29547
 matters	29539
 lift	29528
 lab	29504
-command	29479
+command	29488
 proof	29430
 cream	29378
 selling	29357
@@ -1711,7 +1711,7 @@ ours	28853
 bucks	28842
 kevin	28773
 mister	28739
-ugly	28713
+ugly	28720
 ryan	28655
 focus	28619
 dan	28601
@@ -1774,7 +1774,7 @@ staff	27397
 lines	27383
 unit	27376
 fan	27372
-gentleman	27345
+gentleman	27308
 introduce	27302
 fate	27299
 split	27273
@@ -1869,7 +1869,7 @@ brian	25604
 who'll	25568
 trade	25560
 journey	25518
-stomach	25500
+stomach	25505
 changes	25456
 details	25451
 thoughts	25436
@@ -2054,7 +2054,7 @@ delicious	22901
 particular	22890
 proper	22889
 rome	22884
-belongs	22870
+belongs	22874
 attacked	22868
 bath	22866
 hired	22838
@@ -2294,7 +2294,7 @@ stronger	19713
 rate	19700
 deeply	19685
 scream	19681
-desert	19676
+desert	19666
 vehicle	19664
 illegal	19658
 pulling	19630
@@ -2339,7 +2339,7 @@ friendship	19225
 desperate	19211
 flower	19199
 dramatic	19189
-refuse	19168
+refuse	19188
 solve	19166
 theme	19163
 loving	19152
@@ -2355,7 +2355,7 @@ junior	19055
 hunting	19043
 silent	19042
 thou	19007
-egg	19000
+egg	19002
 germany	18972
 punch	18951
 africa	18950
@@ -2506,7 +2506,7 @@ mass	17516
 alien	17513
 trapped	17495
 helps	17480
-route	17471
+route	17472
 defend	17469
 trace	17465
 nasty	17464
@@ -2785,7 +2785,7 @@ hunter	15097
 latest	15091
 hurting	15089
 swing	15079
-capital	15073
+capital	15076
 counting	15069
 drew	15068
 dirt	15061
@@ -2932,7 +2932,7 @@ collection	14008
 oliver	13994
 wilson	13994
 accent	13993
-believes	13988
+believes	13985
 decisions	13978
 embarrassed	13972
 mobile	13970
@@ -2972,7 +2972,7 @@ steven	13772
 lane	13771
 blast	13764
 wounded	13763
-anytime	13761
+anytime	13762
 partners	13760
 ages	13759
 charlotte	13759
@@ -3051,7 +3051,7 @@ classic	13308
 selfish	13305
 skull	13299
 frankie	13299
-shown	13295
+shown	13298
 bat	13294
 survived	13293
 print	13293
@@ -3205,7 +3205,7 @@ chip	12537
 chffffff	12527
 surveillance	12526
 carlos	12522
-vampire	12503
+vampire	12502
 routine	12497
 uses	12485
 michelle	12482
@@ -3262,7 +3262,7 @@ ian	12239
 pet	12235
 cage	12231
 digging	12218
-spain	12201
+spain	12200
 seats	12199
 awkward	12197
 cleaned	12182
@@ -3882,7 +3882,7 @@ sang	9686
 gimme	9685
 plates	9684
 shoulders	9683
-burnt	9677
+burnt	9678
 recorded	9676
 upper	9674
 counts	9673
@@ -4047,7 +4047,7 @@ motel	9233
 rumbling	9232
 cinema	9230
 fond	9227
-halfway	9225
+halfway	9223
 rifle	9221
 reception	9216
 statue	9214
@@ -5226,7 +5226,7 @@ ranger	6492
 celebrity	6491
 sniffles	6491
 stores	6488
-aha	6485
+aha	6484
 intentions	6482
 plague	6480
 farmers	6480
@@ -5501,7 +5501,7 @@ bowling	6056
 buttons	6055
 confusion	6054
 thud	6046
-hooker	6044
+hooker	6042
 ruining	6041
 dreadful	6041
 collecting	6036
@@ -6744,7 +6744,7 @@ vest	4557
 approached	4557
 mechanic	4555
 mumbai	4553
-arizona	4551
+arizona	4552
 legendary	4550
 delayed	4549
 resolve	4548

@@ -38,6 +38,7 @@ import com.kinetica.keyboard.settings.KeyboardHeights
 import com.kinetica.keyboard.ui.EmojiRecents
 import com.kinetica.keyboard.ui.EmojiSearch
 import com.kinetica.keyboard.ui.EmojiSearchView
+import com.kinetica.keyboard.ui.ExtraCatalog
 import com.kinetica.keyboard.ui.KeyboardTheme
 
 /**
@@ -50,6 +51,9 @@ internal class EmojiSearchMode(private val ime: KineticaIME) {
     private val query = EmojiQuery()
     private var view: EmojiSearchView? = null
     private var results: List<String> = emptyList()
+
+    /** What this search reads: the emoji, both sets, or kaomoji and symbols alone (the own pane's). */
+    private var scope = ExtraCatalog.Scope.EMOJI
 
     // A swiped word ends on the pause that would autospace it in the field.
     private var wordEndPending = false
@@ -71,8 +75,9 @@ internal class EmojiSearchMode(private val ime: KineticaIME) {
         query.clear()
     }
 
-    fun open(src: String) {
+    fun open(src: String, scope: ExtraCatalog.Scope = ExtraCatalog.scope(ExtraCatalog.Pane.EMOJI, ime.config.kaomoji)) {
         if (active) return
+        this.scope = scope
         val container = ime.containerView ?: return
         ime.clips.close("search")
         ime.views.closeEmojiPicker()
@@ -92,10 +97,12 @@ internal class EmojiSearchMode(private val ime: KineticaIME) {
         }
         v.theme = KeyboardTheme.resolve(ime, ime.config.themeMode, ime.config.themeColor, ime.config.themeBrightness)
         v.overBackdrop = ime.views.backdrop.bitmap != null
+        val kaomoji = ime.views.emojiAssets.kaomoji
+        v.wide = if (scope.extra) { ch -> ch in kaomoji.texts } else { _ -> false }
         container.showEmojiSearch(v, ime.views.dpToPx(KeyboardHeights.emojiSearchDp(ime.config.suggestionBarDp)))
         active = true
         query.clear()
-        DecodeTrace.log { "  emoji search open src=$src recents=${ime.learner.emojiUses.size}" }
+        DecodeTrace.log { "  emoji search open src=$src scope=${scope.name.lowercase()} recents=${ime.learner.emojiUses.size}" }
         refresh()
     }
 
@@ -181,6 +188,9 @@ internal class EmojiSearchMode(private val ime: KineticaIME) {
             KeyType.CHAR -> if (key.output == LayoutMutations.EMOJI_ALTERNATE) {
                 close("emoji")
                 ime.views.openEmojiPicker()
+            } else if (key.output == LayoutMutations.ACTION_KAOMOJI) {
+                close("kaomoji")
+                ime.views.openKaomojiPane("key")
             } else if (key.output.codePoints().allMatch { Character.isLetterOrDigit(it) }) {
                 type(key.output)
             }
@@ -242,20 +252,31 @@ internal class EmojiSearchMode(private val ime: KineticaIME) {
         ime.commitTracked(ch)
     }
 
-    /** An empty query shows the frequently used emoji, the pane's first tab, then the catalog's first. */
+    /**
+     * An empty query shows the pane's frequently used tab, then its set's first; a typed one
+     * ranks the scope's sets on one score.
+     */
     private fun refresh() {
         val v = view ?: return
         val assets = ime.views.emojiAssets
         val uses = ime.learner.emojiUses.values
         val tone = ime.config.emojiTone
+        val mode = ime.config.kaomoji
         results = if (query.text.isBlank()) {
-            val recents = EmojiRecents.ordered(uses).filter { assets.canDraw(it) }
+            val pane = if (scope == ExtraCatalog.Scope.EXTRA) ExtraCatalog.Pane.OWN else ExtraCatalog.Pane.EMOJI
+            val recents = ExtraCatalog.recents(uses, mode, pane, assets::isExtra).filter { assets.canDraw(it) }
+            val head = if (scope.emoji) assets.catalog.entries else assets.kaomoji.entries
             // Twice the strip: enough to fill it whichever recents the catalog's head repeats.
-            EmojiRecents.strip(recents, assets.catalog.entries.take(2 * EmojiRecents.MAX).map { assets.shown(it, tone) })
+            EmojiRecents.strip(recents, head.take(2 * EmojiRecents.MAX).map { assets.shown(it, tone) })
         } else {
-            val langs = (ime.config.enabledLanguages + ENGLISH).distinct().map { assets.words(it) }
+            val sources = ArrayList<EmojiSearch.Source>()
+            if (scope.emoji) {
+                val langs = (ime.config.enabledLanguages + ENGLISH).distinct().map { assets.words(it) }
+                sources.add(EmojiSearch.Source(assets.catalog.entries, langs))
+            }
+            if (scope.extra) sources.addAll(assets.extraSources)
             EmojiSearch.rank(
-                query.text, assets.catalog.entries, langs, uses.associate { it.emoji to it.count },
+                query.text, sources, uses.associate { it.emoji to it.count },
                 shown = { assets.shown(it, tone) },
             ).map { assets.shown(it, tone) }
         }

@@ -32,7 +32,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * The v8 upgrade dates every learned word. Room needs a device to run a migration, so the
+ * The v8 upgrade dates every learned word, and v9 adds the next-word passes. Room needs a device to run a migration, so the
  * schema's four promises are read off the source: the version, the registered step, a column whose
  * default matches the entity's (Room's check fails the open otherwise), and the seeding.
  */
@@ -49,8 +49,9 @@ class UserWordMigrationSourceTest {
     private val db = source("KineticaDb.kt")
 
     @Test
-    fun theSchemaIsVersionEightWithTheStepRegistered() {
-        assertTrue(db.contains("version = 8,"))
+    fun theV8StepStaysRegistered() {
+        val version = Regex("""version = (\d+),""").find(db)!!.groupValues[1].toInt()
+        assertTrue("version $version", version >= 8)
         assertTrue(db.contains("Migration(7, 8)"))
         val registered = db.substringAfter(".addMigrations(").substringBefore(")")
         assertTrue(registered, registered.contains("MIGRATION_7_8"))
@@ -60,6 +61,27 @@ class UserWordMigrationSourceTest {
     fun theColumnMatchesTheEntity() {
         assertTrue(db.contains("ALTER TABLE user_words ADD COLUMN addedAt INTEGER NOT NULL DEFAULT 0"))
         assertTrue(source("UserWord.kt").contains("@ColumnInfo(defaultValue = \"0\") val addedAt: Long = 0"))
+    }
+
+    @Test
+    fun theSchemaIsVersionNineWithThePassTable() {
+        assertTrue(db.contains("version = 9,"))
+        assertTrue(db.contains("Migration(8, 9)"))
+        val registered = db.substringAfter(".addMigrations(").substringBefore(")")
+        assertTrue(registered, registered.contains("MIGRATION_8_9"))
+        val step = db.substringAfter("Migration(8, 9)").substringBefore("fun get(")
+        // Every column the entity declares, in Room's types, or the open fails its check.
+        val sql = step.replace(Regex("\"\\s*\\+\\s*\""), "")
+        assertTrue(
+            sql,
+            sql.contains(
+                "CREATE TABLE IF NOT EXISTS next_passes (prev TEXT NOT NULL, next TEXT NOT NULL, lang TEXT NOT NULL, " +
+                    "passes INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(prev, next, lang))",
+            ),
+        )
+        val entity = source("NextPass.kt")
+        assertTrue(entity.contains("primaryKeys = [\"prev\", \"next\", \"lang\"]"))
+        assertTrue(db.contains("NextPass::class"))
     }
 
     @Test

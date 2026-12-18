@@ -45,16 +45,22 @@ class LearnedCapitalLoaderTest {
     private fun spellings(d: LoadedDictionary, key: String): List<String> =
         d.forms[d.trie.nodeFor(key)]?.map { it.display } ?: listOf(key)
 
+    // `dennis` and `mark` are list rows held lowercase: a capital leads them at the list's bar.
+    private val bar = KineticaConstants.LEARNED_CAPITAL_LIST_MIN_VOTES
+
     @Test
     fun aSettledCapitalLeadsItsWord() {
-        val d = load(listOf("dennis" to 2000), mapOf("dennis" to LearnedCase("Dennis", 2)))
+        val d = load(listOf("dennis" to 2000), mapOf("dennis" to LearnedCase("Dennis", bar)))
         assertEquals("Dennis", spellings(d, "dennis").first())
+        // Short of the bar, two votes: offered behind the lowercase, not leading it.
+        val two = load(listOf("dennis" to 2000), mapOf("dennis" to LearnedCase("Dennis", 2)))
+        assertEquals(listOf("dennis", "Dennis"), spellings(two, "dennis"))
     }
 
     @Test
     fun theLowercaseWordStaysOfferedBehindIt() {
         // `mark` is a word as well as a name: the user's capital leads it and does not replace it.
-        val d = load(listOf("mark" to 3000), mapOf("mark" to LearnedCase("Mark", 2)))
+        val d = load(listOf("mark" to 3000), mapOf("mark" to LearnedCase("Mark", bar)))
         assertEquals(listOf("Mark", "mark"), spellings(d, "mark"))
     }
 

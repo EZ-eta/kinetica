@@ -34,20 +34,21 @@ import android.widget.TextView
 import com.kinetica.keyboard.R
 
 /**
- * Basic emoji picker: category tabs over a scrollable grid, from the bundled set in
- * [EmojiAssets] (no network, ever). Swapped in place of the KeyboardView by InputContainerView
- * while open.
+ * Basic emoji picker: category tabs over a scrollable grid, from a bundled set in [EmojiAssets]
+ * (no network, ever). Swapped in place of the KeyboardView by InputContainerView while open. The
+ * emoji pane and the kaomoji pane are two of these, on [groups] of their own set.
  */
 class EmojiPickerView(
     context: Context,
     private val assets: EmojiAssets,
+    groups: List<EmojiCatalog.Group>,
     private val onEmoji: (String) -> Unit,
     private val onBackspace: () -> Unit,
     private val onClose: () -> Unit,
     private val onSearch: () -> Unit,
 ) : LinearLayout(context) {
 
-    private val categories: List<EmojiCatalog.Group>
+    private val categories: List<EmojiCatalog.Group> = groups
     private val gridScroll = ScrollView(context)
     private val density = resources.displayMetrics.density
     private val tabs = LinearLayout(context).apply { orientation = HORIZONTAL }
@@ -68,6 +69,23 @@ class EmojiPickerView(
     private val byChar = HashMap<String, EmojiCatalog.Entry>()
     private var recentEntries: List<EmojiCatalog.Entry> = emptyList()
     private var recentGroup: EmojiCatalog.Group? = null
+
+    /** Each entry's grid width, so a recent kaomoji keeps its wide cell. */
+    private val columnsOf = HashMap<String, Int>()
+
+    /**
+     * Tabs after the set's own: the kaomoji and symbols tabs under Keys > Kaomoji and symbols >
+     * Tabs. Pushed when the pane opens, as [recents].
+     */
+    var extras: List<EmojiCatalog.Group> = emptyList()
+        set(value) {
+            if (field == value) return
+            for (g in field) grids.remove(g)
+            field = value
+            index(value)
+            rebuildTabs()
+            if (panels().isNotEmpty()) showCategory(shownCategory.coerceIn(0, panels().size - 1))
+        }
 
     /**
      * The emoji this user picks most, best first, from [EmojiRecents].
@@ -103,6 +121,7 @@ class EmojiPickerView(
             .map { byChar[it] ?: EmojiCatalog.Entry(it, "", -1) }
             .distinctBy { assets.shown(it, tone) }
         recentGroup?.let { grids.remove(it) }
+        recentColumns = recentEntries.minOfOrNull { columnsOf[it.ch] ?: EmojiCatalog.COLUMNS } ?: EmojiCatalog.COLUMNS
         recentGroup = null
         rebuildTabs()
         if (panels().isNotEmpty()) showCategory(shownCategory.coerceIn(0, panels().size - 1))
@@ -120,10 +139,18 @@ class EmojiPickerView(
             invalidate()
         }
 
+    private var recentColumns = EmojiCatalog.COLUMNS
+
+    private fun index(groups: List<EmojiCatalog.Group>) {
+        for (g in groups) for (e in g.entries) {
+            byChar.putIfAbsent(e.ch, e)
+            columnsOf.putIfAbsent(e.ch, g.columns)
+        }
+    }
+
     init {
         orientation = VERTICAL
-        categories = assets.catalog.groups
-        for (e in assets.catalog.entries) byChar.putIfAbsent(e.ch, e)
+        index(categories)
 
         rebuildTabs()
         addView(
@@ -162,11 +189,17 @@ class EmojiPickerView(
      * asset's categories. Recomputed, not stored, so the tab index and the list always agree.
      */
     private fun panels(): List<EmojiCatalog.Group> {
-        if (recentEntries.isEmpty()) return categories
+        if (recentEntries.isEmpty()) return categories + extras
         val recent = recentGroup
-            ?: EmojiCatalog.Group(context.getString(R.string.emoji_recent), RECENT_ICON, recentEntries)
+            ?: EmojiCatalog.Group(context.getString(R.string.emoji_recent), RECENT_ICON, recentEntries, recentColumns)
                 .also { recentGroup = it }
-        return listOf(recent) + categories
+        return listOf(recent) + categories + extras
+    }
+
+    /** Shows the tab named [name], if there is one: the action lands on the Kaomoji tab. */
+    fun showTab(name: String) {
+        val i = panels().indexOfFirst { it.name == name }
+        if (i >= 0) showCategory(i)
     }
 
     private fun rebuildTabs() {
@@ -176,7 +209,8 @@ class EmojiPickerView(
             val tab = TextView(context).apply {
                 text = cat.icon
                 contentDescription = cat.name
-                textSize = 22f
+                // A kaomoji icon runs five characters wide: smaller, so the strip still shows several.
+                textSize = if (cat.columns < EmojiCatalog.COLUMNS) 14f else 22f
                 gravity = Gravity.CENTER
                 setPadding(dp(10), dp(6), dp(10), dp(6))
                 setTextColor(theme.keyText)
@@ -226,7 +260,9 @@ class EmojiPickerView(
 
     private fun buildGrid(shown: EmojiCatalog.Group): LinearLayout {
         val grid = LinearLayout(context).apply { orientation = VERTICAL }
-        val perRow = COLUMNS
+        val perRow = shown.columns
+        // Kaomoji run wide: three to a row, in text a size a row of them fits.
+        val size = if (perRow < EmojiCatalog.COLUMNS) 18f else 26f
         var row: LinearLayout? = null
         for ((i, entry) in shown.entries.withIndex()) {
             val ch = assets.shown(entry, tone)
@@ -237,7 +273,8 @@ class EmojiPickerView(
             row?.addView(
                 TextView(context).apply {
                     text = ch
-                    textSize = 26f
+                    textSize = size
+                    maxLines = 1
                     gravity = Gravity.CENTER
                     setPadding(0, dp(6), 0, dp(6))
                     setTextColor(theme.keyText)
@@ -257,8 +294,6 @@ class EmojiPickerView(
     }
 
     private companion object {
-        const val COLUMNS = 8
-
         /** Marks the frequently-used tab. A star, not a clock: it is ordered by
          *  how often an emoji is used, not by when it last was. */
         const val RECENT_ICON = "\u2605"

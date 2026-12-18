@@ -47,6 +47,10 @@ interface BlockedWordDao {
     @Query("SELECT DISTINCT word FROM blocked_words")
     fun allWords(): List<String>
 
+    /** 1 when [word] is blocked in [lang], else 0: the word sheet reads it. */
+    @Query("SELECT COUNT(*) FROM blocked_words WHERE word = :word AND lang = :lang")
+    fun blockedCount(word: String, lang: String): Int
+
     @Query("SELECT COUNT(*) FROM blocked_words WHERE lang = :lang")
     fun countForLanguage(lang: String): Int
 }

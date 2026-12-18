@@ -24,13 +24,16 @@
 
 package com.kinetica.keyboard.ime
 
+import android.content.Intent
 import android.util.Log
+import com.kinetica.keyboard.R
 import com.kinetica.keyboard.data.KineticaDb
 import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.keys.ChordKey
 import com.kinetica.keyboard.settings.ActionLabels
 import com.kinetica.keyboard.settings.ChordDefaults
 import com.kinetica.keyboard.settings.ExpansionRows
+import com.kinetica.keyboard.settings.ExpansionSettingsActivity
 import com.kinetica.keyboard.ui.SuggestionBarView
 
 /**
@@ -61,6 +64,8 @@ internal class Expansions(private val ime: KineticaIME) {
         val stored: String,
         val targets: List<String>,
         val shown: List<String>,
+        /** The one cell offers to add [trigger] (a missed expand): a pick opens the editor on it. */
+        val adds: Boolean = false,
     )
 
     var choice: ExpansionChoice? = null
@@ -123,6 +128,7 @@ internal class Expansions(private val ime: KineticaIME) {
             // user learns the feature, and inserting something is the worse answer.
             DecodeTrace.log { "  expandify miss trigger=${found.trigger}" }
             ime.views.vibrateForKeyPress()
+            quickAddTrigger(found.trigger, ime.config.expansionQuickAdd, ime.editorState.privateMode)?.let(::offerAdd)
             return
         }
         if (targets.size > 1) {
@@ -151,6 +157,17 @@ internal class Expansions(private val ime: KineticaIME) {
         DecodeTrace.log { "  expandify offer trigger=$trigger n=${targets.size}" }
     }
 
+    /**
+     * One cell offering to add [trigger], held as a choice so the bar keeps it as it keeps
+     * targets, until a pick or the next key.
+     */
+    private fun offerAdd(trigger: String) {
+        val shown = listOf(ime.getString(R.string.expansion_quick_add, trigger))
+        choice = ExpansionChoice(trigger, trigger, emptyList(), shown, adds = true)
+        ime.suggestionBar?.setSuggestions(shown.map { SuggestionBarView.Suggestion(it, 0) })
+        DecodeTrace.log { "  expandify add offer trigger=$trigger" }
+    }
+
     /** A pick from [offerExpansions]: applied only while the editor still ends in the trigger. */
     fun pickExpansion(choice: ExpansionChoice, index: Int) {
         val before = ime.ich.textBeforeCursor(MAX_TRIGGER_CHARS + 2) ?: ""
@@ -160,7 +177,23 @@ internal class Expansions(private val ime: KineticaIME) {
             DecodeTrace.log { "  expandify pick refused trigger=${choice.trigger}" }
             return
         }
+        if (choice.adds) {
+            openAdd(choice.trigger)
+            return
+        }
         applyExpansion(found, before, choice.targets[index], choice.stored)
+    }
+
+    /** The expansions screen with a new one's editor on [trigger]; the trigger stays written. */
+    private fun openAdd(trigger: String) {
+        DecodeTrace.log { "  expandify add open trigger=$trigger" }
+        ime.requestHideSelf(0)
+        ime.startActivity(
+            ExpansionSettingsActivity.addIntent(ime, trigger).apply {
+                // A service context has no activity task to attach to.
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            },
+        )
     }
 
     /**

@@ -36,13 +36,15 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.preference.PreferenceManager
 import com.kinetica.keyboard.R
+import com.kinetica.keyboard.layout.Posture
 import com.kinetica.keyboard.ui.BackdropCrop
 import com.kinetica.keyboard.ui.BackdropCropView
 
 /**
  * Where the picked image is fitted to the keyboard: a frame of the portrait keyboard's shape and
- * one of the landscape keyboard's, each moved and pinched over the image. Save keeps both cuts
- * and, after a new pick, makes the pending image the one in use; leaving any other way drops it.
+ * one of the landscape keyboard's, on the screen in hand, each moved and pinched over the image.
+ * Save keeps both cuts, the other screen's left alone, and, after a new pick, makes the
+ * pending image the one in use; leaving any other way drops it.
  */
 class BackdropCropActivity : AppCompatActivity() {
 
@@ -71,14 +73,20 @@ class BackdropCropActivity : AppCompatActivity() {
             return
         }
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val inHand = ScreenOrientation.enter(resources.configuration, prefs)
+        inner = inHand.inner
         for (i in listOf(PORTRAIT, LANDSCAPE)) {
-            // A new image opens on its centre; an adjustment on the cut already chosen.
-            val stored = if (pending) null else BackdropCrop.parse(LookSets.view(prefs, night).getString(CUT_KEYS[i], ""))
-            frames[i] = savedInstanceState?.getFloatArray(CUT_KEYS[i])
+            // A new image opens on its centre; an adjustment on the cut the keyboard draws now.
+            val posture = Posture.of(inner, sideways = i == LANDSCAPE)
+            val drawn = BackdropCuts.of(
+                LookSets.view(prefs, night), posture,
+                ScreenOrientation.landscapeHeld(resources.configuration, prefs, posture.sideways),
+            )
+            val stored = if (pending) null else BackdropCrop.parse(drawn)
+            frames[i] = savedInstanceState?.getFloatArray(STATE_KEYS[i])
                 ?: BackdropCrop.opening(stored, image.width, image.height, keyboardAspect(i == LANDSCAPE))
         }
-        shown = savedInstanceState?.getInt(SHOWN_KEY)
-            ?: if (ScreenOrientation.landscape(resources.configuration, prefs)) LANDSCAPE else PORTRAIT
+        shown = savedInstanceState?.getInt(SHOWN_KEY) ?: if (inHand.sideways) LANDSCAPE else PORTRAIT
 
         crop = BackdropCropView(this, image).apply { frame = frames[shown]!! }
         val pad = (16 * resources.displayMetrics.density).toInt()
@@ -133,7 +141,8 @@ class BackdropCropActivity : AppCompatActivity() {
         }
         val e = PreferenceManager.getDefaultSharedPreferences(this).edit()
         for (i in listOf(PORTRAIT, LANDSCAPE)) {
-            e.putString(look(CUT_KEYS[i]), BackdropCrop.format(BackdropCrop.fractionOf(frames[i]!!, w, h)))
+            val key = Prefs.backdropCropKey(Posture.of(inner, sideways = i == LANDSCAPE))
+            e.putString(look(key), BackdropCrop.format(BackdropCrop.fractionOf(frames[i]!!, w, h)))
         }
         // A new file needs a new stamp for the keyboard to read it; a new cut alone does not.
         if (pending) e.putString(look(Prefs.BACKDROP), System.currentTimeMillis().toString())
@@ -148,19 +157,23 @@ class BackdropCropActivity : AppCompatActivity() {
      * own shape if a later resize changes it.
      */
     private fun keyboardAspect(landscape: Boolean): Float {
+        // The screen in hand, held each way: a large screen's own sizes, not the outer screen's.
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         val dm = resources.displayMetrics
         val short = minOf(dm.widthPixels, dm.heightPixels)
         val long = maxOf(dm.widthPixels, dm.heightPixels)
-        val config = KeyboardConfig.from(prefs, landscape)
+        val config = KeyboardConfig.from(prefs, Posture.of(inner, landscape), landscape)
         val w = if (landscape) long else short
         val h = if (landscape) short else long
-        val pct = if (landscape) config.heightPctLandscape else config.heightPct
+        val pct = config.heightPct
         val board = KeyboardHeights.boardPx(KeyboardHeights.targetPx(h, dm.density, pct), config.numberRow)
         val chrome = (KeyboardHeights.barDp(config.suggestionBarDp, config.recentColumns) +
             config.dragHandleDp + config.bottomPadDp) * dm.density
         return w / (board + chrome).coerceAtLeast(1f)
     }
+
+    /** The screen in hand is a large one (Posture.inner). */
+    private var inner = false
 
     /** [key] in the look this screen edits. */
     private fun look(key: String): String = if (night) Prefs.nightTwin(key) else key
@@ -169,7 +182,7 @@ class BackdropCropActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         if (!::crop.isInitialized) return
         frames[shown] = crop.frame
-        for (i in listOf(PORTRAIT, LANDSCAPE)) frames[i]?.let { outState.putFloatArray(CUT_KEYS[i], it) }
+        for (i in listOf(PORTRAIT, LANDSCAPE)) frames[i]?.let { outState.putFloatArray(STATE_KEYS[i], it) }
         outState.putInt(SHOWN_KEY, shown)
     }
 
@@ -195,6 +208,6 @@ class BackdropCropActivity : AppCompatActivity() {
         private const val PORTRAIT_ID = 1
         private const val LANDSCAPE_ID = 2
         private const val SHOWN_KEY = "shown"
-        private val CUT_KEYS = arrayOf(Prefs.BACKDROP_CROP, Prefs.BACKDROP_CROP_LANDSCAPE)
+        private val STATE_KEYS = arrayOf("frame_portrait", "frame_landscape")
     }
 }

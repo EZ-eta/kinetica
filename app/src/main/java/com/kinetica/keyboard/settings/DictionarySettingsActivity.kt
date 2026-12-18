@@ -28,18 +28,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
-import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ListView
-import android.widget.AdapterView
 import android.widget.ScrollView
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,6 +42,7 @@ import com.kinetica.keyboard.R
 import com.kinetica.keyboard.data.DictionaryStore
 import com.kinetica.keyboard.data.ImportGuard
 import com.kinetica.keyboard.data.KineticaDb
+import com.kinetica.keyboard.engine.DictionaryLoader
 import com.kinetica.keyboard.engine.DictionaryMerger
 import com.kinetica.keyboard.engine.KineticaConstants
 import java.io.IOException
@@ -76,6 +68,11 @@ class DictionarySettingsActivity : AppCompatActivity() {
 
     /** The learned-words list's order, kept while this screen is open: a review reopens it often. */
     private var personalOrder = PersonalWordRows.Order.MOST_USED
+
+    /** The block list's order, kept the same way. */
+    private var blockedOrder = WordListRows.BlockedOrder.A_TO_Z
+
+    private val writes by lazy { WordWrites(this, io) }
     private lateinit var container: LinearLayout
     private var pendingLang = "en"
 
@@ -124,9 +121,13 @@ class DictionarySettingsActivity : AppCompatActivity() {
     /** The run end this screen last drew: a restore on the Backup screen changes these counts. */
     private var seenEnd = BackupRun.progress.ended
 
+    /** The dictionary generation this screen last drew: the word sheet writes behind it. */
+    private var seenGeneration = -1
+
     override fun onStart() {
         super.onStart()
-        if (seenEnd != BackupRun.progress.ended) {
+        val generation = prefs().getInt(Prefs.DICT_GENERATION, 0)
+        if (seenEnd != BackupRun.progress.ended || (seenGeneration >= 0 && seenGeneration != generation)) {
             seenEnd = BackupRun.progress.ended
             refresh()
         }
@@ -143,10 +144,7 @@ class DictionarySettingsActivity : AppCompatActivity() {
         prefs().getString(Prefs.LANGUAGE, Prefs.DEFAULT_LANGUAGE) ?: Prefs.DEFAULT_LANGUAGE
 
     /** Signals the IME that stored dictionary data changed. */
-    private fun bumpGeneration() {
-        val p = prefs()
-        p.edit().putInt(Prefs.DICT_GENERATION, p.getInt(Prefs.DICT_GENERATION, 0) + 1).apply()
-    }
+    private fun bumpGeneration() = writes.bumpGeneration()
 
     /** The same, for the expansion table, which reloads on its own counter. */
     private fun bumpExpansionGeneration() {
@@ -164,12 +162,16 @@ class DictionarySettingsActivity : AppCompatActivity() {
         val updatedAt: Long?,
         val hasOverride: Boolean,
         val personalWords: Int,
+        /** [personalWords] split: in no list or tail, and list words reweighted. */
+        val newWords: Int,
+        val reweightedWords: Int,
         val blockedWords: Int,
         /** Why the import is not in use; the base line then reads the bundled list. */
         val importFailure: ImportGuard.Failure? = null,
     )
 
     private fun refresh() {
+        seenGeneration = prefs().getInt(Prefs.DICT_GENERATION, 0)
         io.execute {
             val states = langs.map { (lang, label) ->
                 val info = DictionaryStore.readInfo(this, lang)
@@ -197,9 +199,11 @@ class DictionarySettingsActivity : AppCompatActivity() {
                 } catch (e: RuntimeException) {
                     0
                 }
+                // The split reads the list, so only where there is something to split.
+                val split = if (personal > 0) learnedSplit(lang, quiet = true) else null
                 LangState(
                     lang, label, source, baseWords, updatedAt, override.exists(),
-                    personal, blocked, failure,
+                    personal, split?.newWords?.size ?: 0, split?.reweighted?.size ?: 0, blocked, failure,
                 )
             }
             main.post { if (!isDestroyed) render(states) }
@@ -297,10 +301,24 @@ class DictionarySettingsActivity : AppCompatActivity() {
             // Shown with no word learned too: the list is where a word is added by hand.
             container.addView(
                 Button(this).apply {
-                    text = getString(R.string.dict_manage_personal, s.personalWords)
-                    setOnClickListener { showPersonalWords(s.lang, s.label) }
+                    text = getString(R.string.dict_manage_personal, s.newWords)
+                    setOnClickListener { showPersonalWords(s.lang, s.label, reweighted = false) }
                 },
             )
+            container.addView(
+                Button(this).apply {
+                    text = getString(R.string.dict_lookup_word)
+                    setOnClickListener { startActivity(WordSheetActivity.intent(this@DictionarySettingsActivity, null, s.lang)) }
+                },
+            )
+            if (s.reweightedWords > 0) {
+                container.addView(
+                    Button(this).apply {
+                        text = getString(R.string.dict_manage_reweighted, s.reweightedWords)
+                        setOnClickListener { showPersonalWords(s.lang, s.label, reweighted = true) }
+                    },
+                )
+            }
             container.addView(
                 Button(this).apply {
                     text = getString(R.string.dict_manage_blocked, s.blockedWords)
@@ -336,8 +354,9 @@ class DictionarySettingsActivity : AppCompatActivity() {
                             .setPositiveButton(android.R.string.ok) { _, _ ->
                                 io.execute {
                                     try {
-                                        KineticaDb.get(this@DictionarySettingsActivity)
-                                            .userBigrams().clearLanguage(s.lang)
+                                        val db = KineticaDb.get(this@DictionarySettingsActivity)
+                                        db.userBigrams().clearLanguage(s.lang)
+                                        db.nextPasses().clearLanguage(s.lang)
                                     } catch (e: RuntimeException) {
                                         toastLater(R.string.dict_db_error)
                                     }
@@ -392,507 +411,217 @@ class DictionarySettingsActivity : AppCompatActivity() {
 
     }
 
-    // ------------------------------------------------- per-word personal edit
+    // ------------------------------------------------- per-word lists
 
     /**
-     * Per-word edit for the personal dictionary: a misfire that got committed, learned and then
-     * won the same gesture again ("cuñado" at 6, "quinndi", "qd") is removed without resetting the
-     * language.
+     * The learned words of one language, in [WordListDialog]: a misfire that got committed, learned
+     * and then won the same gesture again ("cuñado" at 6, "quinndi", "qd") is removed without
+     * resetting the language. Opens count-ordered; one personal dictionary held 4,266 learned
+     * Italian words, so a named word needs the search.
      *
-     * A dialog, not a screen of its own: nothing here needs to survive a rotation.
-     *
-     * The list opens count-ordered (see [PersonalWordRows.ordered]); word, added and last used
-     * orders are a pick away. A named word needs the search field: one personal dictionary held
-     * 4,266 learned Italian words. Filtering is
-     * client-side because `allForLanguage` already returned every row.
-     *
-     * An adapter, not `setItems`, because the visible list is rebuilt as the query changes. The
-     * click handler resolves through `shown`, never `rows`: an index into the unfiltered list
-     * would delete the wrong word (`PersonalWordRowsTest`
-     * .tappingAFilteredRowResolvesToTheWordUnderTheFinger pins it).
+     * A settled capital is how the word is written, so the list shows it; delete and raise go back
+     * to the lowercase key.
      */
-    private fun showPersonalWords(lang: String, label: String) {
-        io.execute {
-            val rows = try {
-                // A settled capital is how the word is written, so the list shows it; delete and
-                // raise go back to the lowercase key.
-                KineticaDb.get(this).userWords().allForLanguage(lang)
-                    .map { row ->
-                        val settled = row.display != null && row.caseVotes >= KineticaConstants.LEARNED_CAPITAL_MIN_VOTES
-                        PersonalWordRows.Row(
-                            if (settled) row.display!! else row.word, row.frequency, row.addedAt, row.updatedAt,
-                            capital = row.display,
-                        )
-                    }
-            } catch (e: RuntimeException) {
-                toastLater(R.string.dict_db_error)
-                return@execute
-            }
-            main.post { if (!isDestroyed) showPersonalWordsDialog(lang, label, rows.toMutableList()) }
-        }
+    private fun showPersonalWords(lang: String, label: String, reweighted: Boolean) {
+        reloadInto(lang, reweighted) { rows -> showPersonalWordsDialog(lang, label, rows, reweighted) }
     }
 
     /**
-     * The block list for one language: add a spelling, tap a row to lift it.
-     *
-     * A plain list with no search box: unlike the learned words, which run to thousands, it holds
-     * the handful of words a user has objected to.
-     *
-     * Every change bumps DICT_GENERATION so the running keyboard rebuilds its trie; otherwise a
-     * blocked word stays decodable until the next dictionary load.
+     * [lang]'s learned rows split by the lists the load reads ([LearnedSplit]), or null when Room
+     * fails (a toast unless [quiet]). On [io]: the list is read once for the learned words alone.
      */
-    private fun showBlockedWords(lang: String, label: String) {
-        io.execute {
-            val rows = try {
-                KineticaDb.get(this).blockedWords().allForLanguage(lang).map { it.word }
-            } catch (e: RuntimeException) {
-                toastLater(R.string.dict_db_error)
-                return@execute
-            }
-            main.post { if (!isDestroyed) showBlockedWordsDialog(lang, label, rows) }
-        }
+    private fun learnedSplit(lang: String, quiet: Boolean = false): LearnedSplit.Split? {
+        val rows = learnedRows(lang, quiet) ?: return null
+        val imported = WordListFiles.importInUse(this, lang)
+        val words = rows.map { it.word }
+        val list = WordListFiles.listHits(this, lang, words, imported)
+        val tail = WordListFiles.tailHits(this, lang, words, imported)
+        // Shown after the split: whether a capital leads depends on the list holding the word lowercase.
+        val split = LearnedSplit.split(rows, list, tail)
+        return LearnedSplit.Split(split.newWords.map(PersonalWordRows::shown), split.reweighted.map(PersonalWordRows::shown))
     }
 
-    private fun showBlockedWordsDialog(lang: String, label: String, rows: List<String>) {
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val entry = EditText(this).apply {
-            setHint(R.string.dict_blocked_add_hint)
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            setPadding(pad, pad / 2, pad, pad / 2)
-        }
-        val empty = TextView(this).apply {
-            setText(R.string.dict_blocked_empty)
-            setPadding(pad)
-            visibility = if (rows.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
-        }
-        val list = ListView(this)
-        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, ArrayList(rows))
-        list.adapter = adapter
-        list.visibility = if (rows.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
-
-        val view = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(entry)
-            addView(empty)
-            addView(list)
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(getString(R.string.dict_blocked_title, label))
-            .setPositiveButton(R.string.dict_blocked_add, null)
-            .setNegativeButton(android.R.string.cancel, null)
-            .create()
-        list.setOnItemClickListener { _, _, which, _ ->
-            val word = adapter.getItem(which) ?: return@setOnItemClickListener
-            dialog.dismiss()
-            setBlocked(lang, word, blocked = false)
-        }
-        dialog.setView(view)
-        dialog.show()
-        // Overridden after show so adding a word does not dismiss the dialog: blocking several
-        // in a row is the normal case.
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val word = entry.text.toString().trim().lowercase()
-            if (word.isEmpty()) return@setOnClickListener
-            entry.setText("")
-            adapter.remove(word)
-            adapter.add(word)
-            adapter.sort { a, b -> a.compareTo(b) }
-            adapter.notifyDataSetChanged()
-            empty.visibility = android.view.View.GONE
-            list.visibility = android.view.View.VISIBLE
-            setBlocked(lang, word, blocked = true)
-        }
-    }
-
-    /**
-     * Blocks or unblocks [word] in every enabled language, not only [lang].
-     *
-     * The table stays keyed on (word, lang), so a later language is unaffected, but one action
-     * writes every enabled language: a word held by two dictionaries would otherwise stay on offer
-     * from the other one (`kyra` is English rank 27341 and Italian 33065).
-     *
-     * Only the languages enabled now, so a word blocked while English is the only one enabled
-     * does not silently disappear from a language added later.
-     */
-    private fun setBlocked(lang: String, word: String, blocked: Boolean) {
-        val now = System.currentTimeMillis()
-        val langs = (KeyboardConfig.from(prefs()).enabledLanguages + lang).distinct()
-        io.execute {
-            try {
-                val dao = KineticaDb.get(this).blockedWords()
-                for (l in langs) {
-                    if (blocked) dao.block(word, l, now) else dao.unblock(word, l)
-                }
-            } catch (e: RuntimeException) {
-                toastLater(R.string.dict_db_error)
-                return@execute
-            }
-            main.post {
-                if (isDestroyed) return@post
-                bumpGeneration()
-                refresh()
-            }
-        }
-    }
-
-    private fun labelFor(row: Pair<String, Int>): String = when (PersonalWordRows.rowState(row.second)) {
-        PersonalWordRows.RowState.SUGGESTED ->
-            resources.getQuantityString(R.plurals.dict_word_row_suggested, row.second, row.first, row.second)
-        PersonalWordRows.RowState.BELOW_FLOOR -> resources.getQuantityString(
-            R.plurals.dict_word_row_below_floor, row.second, row.first, row.second,
-            KineticaConstants.PERSONAL_MERGE_MIN_COUNT,
-        )
-        PersonalWordRows.RowState.TAKEN_BACK -> getString(R.string.dict_word_row_taken_back, row.first)
-    }
-
-    /**
-     * [all] in the order picked above the search ([personalOrder]): count, word, or the newest added
-     * or used first, each date order showing its date. The ticks are words, so a new order keeps them.
-     */
-    private fun showPersonalWordsDialog(
-        lang: String,
-        label: String,
-        all: MutableList<PersonalWordRows.Row>,
-    ) {
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        var rows: List<Pair<String, Int>> = emptyList()
-        var dates: Map<String, Long?> = emptyMap()
-        // With Capitals only ticked the list holds the rows with a stored capital, shown by
-        // it, and the neutral button lowercases instead of raising.
-        var capitalsOnly = false
-        fun reorder() {
-            val base = if (capitalsOnly) PersonalWordRows.capitalsOnly(all) else all
-            val ordered = PersonalWordRows.ordered(base, personalOrder)
-            rows = ordered.map { it.word to it.count }
-            dates = ordered.associate { it.word to PersonalWordRows.shownDate(it, personalOrder) }
-        }
-        reorder()
-        val dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM)
-        fun rowLabel(row: Pair<String, Int>): String =
-            dates[row.first]?.let { labelFor(row) + "\n" + dateFormat.format(Date(it)) } ?: labelFor(row)
-        val orderPick = Spinner(this).apply {
-            contentDescription = getString(R.string.dict_words_order_hint)
-            adapter = ArrayAdapter(
-                this@DictionarySettingsActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                resources.getStringArray(R.array.dict_words_order_entries),
+    /** [lang]'s learned rows by their lowercase keys, or null with a toast when Room fails. On [io]. */
+    private fun learnedRows(lang: String, quiet: Boolean = false): List<PersonalWordRows.Row>? = try {
+        KineticaDb.get(this).userWords().allForLanguage(lang).map { row ->
+            PersonalWordRows.Row(
+                row.word, row.frequency, row.addedAt, row.updatedAt,
+                capital = row.display,
+                caseVotes = row.caseVotes,
             )
-            setSelection(personalOrder.ordinal, false)
-            setPadding(pad, pad / 2, pad, 0)
         }
-        val search = EditText(this).apply {
-            setHint(R.string.dict_word_search_hint)
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            setPadding(pad, pad / 2, pad, pad / 2)
+    } catch (e: RuntimeException) {
+        if (!quiet) toastLater(R.string.dict_db_error)
+        null
+    }
+
+    /** A row's count label, for a list word the list or tail row its key is on, and a case set by hand. */
+    private fun rowLabel(row: PersonalWordRows.Row): String {
+        val label = when {
+            row.rank > 0 -> getString(R.string.dict_word_row_in_list, labelFor(row), row.rank)
+            row.tailRank > 0 -> getString(R.string.dict_word_row_in_tail, labelFor(row), row.tailRank)
+            else -> labelFor(row)
         }
-        val capitalsBox = CheckBox(this).apply {
-            setText(R.string.dict_words_capitals_only)
-            setPadding(pad / 2, 0, pad, 0)
-        }
-        val empty = TextView(this).apply {
-            setText(R.string.dict_word_search_empty)
-            setPadding(pad)
-            visibility = android.view.View.GONE
-        }
-        val addWord = EditText(this).apply {
-            setHint(R.string.dict_words_add_hint)
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val addCount = EditText(this).apply {
-            setHint(R.string.dict_words_add_count_hint)
-            setText(LearnedWordAdd.DEFAULT_COUNT.toString())
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_NUMBER
-            minEms = 3
-        }
-        val addButton = Button(this).apply { setText(R.string.dict_words_add) }
-        val addRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(pad, pad / 2, pad, 0)
-            addView(addWord)
-            addView(addCount)
-            addView(addButton)
-        }
-        val addProblem = TextView(this).apply {
-            setPadding(pad, 0, pad, 0)
-            visibility = android.view.View.GONE
-        }
-        val help = TextView(this).apply {
-            text = getString(R.string.dict_words_help, KineticaConstants.PERSONAL_MERGE_MIN_COUNT)
-            setPadding(pad, pad / 2, pad, 0)
-        }
-        val list = ListView(this)
-        list.choiceMode = ListView.CHOICE_MODE_MULTIPLE
-        // Half the screen, fixed: a list sized to its content re-centres the dialog after every
-        // delete and keystroke, moving the buttons each time.
-        list.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            resources.displayMetrics.heightPixels / 2,
-        )
-        // `shown` is the single source of truth for what the finger can hit; the adapter and the
-        // click handler both read it, so the index cannot mismatch.
-        val shown = ArrayList<Pair<String, Int>>(rows)
-        // The selection is words, not positions: a position is in the filtered list, so after the
-        // query changes it holds a different word (see PersonalWordRows.checkedPositions).
-        val checked = LinkedHashSet<String>()
-        val adapter = ArrayAdapter(
+        return if (PersonalWordRows.caseLocked(row)) getString(R.string.dict_word_case_set, label) else label
+    }
+
+    private fun labelFor(row: PersonalWordRows.Row): String = WordLabels.countLabel(resources, row.word, row.count)
+
+    /**
+     * Learned words: an add row, then Delete ticked and Raise ticked; with Capitals only the
+     * second lowercases instead. The order is kept while this screen is open.
+     */
+    private fun showPersonalWordsDialog(lang: String, label: String, rows: List<PersonalWordRows.Row>, reweighted: Boolean) {
+        lateinit var dialog: WordListDialog
+        dialog = WordListDialog(
             this,
-            android.R.layout.simple_list_item_multiple_choice,
-            ArrayList(shown.map { rowLabel(it) }),
+            WordListDialog.Spec(
+                title = getString(if (reweighted) R.string.dict_reweighted_title else R.string.dict_manage_personal_title, label),
+                help = if (reweighted) {
+                    getString(R.string.dict_reweighted_help)
+                } else {
+                    getString(R.string.dict_words_help, KineticaConstants.PERSONAL_MERGE_MIN_COUNT)
+                },
+                orders = resources.getStringArray(R.array.dict_words_order_entries),
+                order = personalOrder.ordinal,
+                onOrder = { personalOrder = PersonalWordRows.Order.values()[it] },
+                sort = { list, i -> PersonalWordRows.ordered(list, PersonalWordRows.Order.values()[i]) },
+                dateOf = { row, i -> PersonalWordRows.shownDate(row, PersonalWordRows.Order.values()[i]) },
+                label = ::rowLabel,
+                searchHint = getString(R.string.dict_word_search_hint),
+                noneText = getString(R.string.dict_words_none),
+                noMatchText = getString(R.string.dict_word_search_empty),
+                primary = WordListDialog.Action({
+                    getString(if (reweighted) R.string.dict_word_forget_checked else R.string.dict_word_delete_checked)
+                }) { words, _, close ->
+                    confirmForget(lang, words, reweighted, close)
+                },
+                secondary = WordListDialog.Action({ on ->
+                    getString(if (on) R.string.dict_word_lowercase_checked else R.string.dict_word_raise_checked)
+                }) { words, capitalsOnly, close ->
+                    if (capitalsOnly) writes.lowercase(lang, words, ::refresh) else writes.raise(lang, words, ::refresh)
+                    close()
+                },
+                toggle = WordListDialog.Toggle(getString(R.string.dict_words_capitals_only), PersonalWordRows::capitalsOnly),
+                // New words only: a word added here that a list holds moves to the other list.
+                onLongPress = { word -> startActivity(WordSheetActivity.intent(this, word, lang)) },
+                caseMark = PersonalWordRows::caseMark,
+                onCase = { row ->
+                    writes.setCase(lang, row.word, PersonalWordRows.caseToggle(row)) {
+                        reloadInto(lang, reweighted) { dialog.setRows(it) }
+                    }
+                },
+                add = if (reweighted) {
+                    null
+                } else {
+                    WordListDialog.AddRow(getString(R.string.dict_words_add_hint), true, getString(R.string.dict_words_add)) { typed, count ->
+                        addProblem(lang, typed, count) { reloadInto(lang, false) { dialog.setRows(it) } }
+                    }
+                },
+            ),
         )
-        list.adapter = adapter
-
-        val view = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(help)
-            addView(addRow)
-            addView(addProblem)
-            addView(orderPick)
-            addView(search)
-            addView(capitalsBox)
-            addView(empty)
-            addView(list)
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(getString(R.string.dict_manage_personal_title, label))
-            .setView(view)
-            .setPositiveButton(R.string.dict_word_delete_checked, null)
-            .setNeutralButton(R.string.dict_word_raise_checked, null)
-            .setNegativeButton(android.R.string.cancel, null)
-            .create()
-
-        fun repaintChecks() {
-            val positions = PersonalWordRows.checkedPositions(shown, checked)
-            for (i in shown.indices) list.setItemChecked(i, i in positions)
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = checked.isNotEmpty()
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.isEnabled = checked.isNotEmpty()
-        }
-
-        list.setOnItemClickListener { _, _, which, _ ->
-            val word = shown[which].first
-            if (!checked.remove(word)) checked.add(word)
-            repaintChecks()
-        }
-        fun refill() {
-            shown.clear()
-            shown.addAll(PersonalWordRows.filtered(rows, search.text?.toString() ?: ""))
-            adapter.clear()
-            adapter.addAll(shown.map { rowLabel(it) })
-            adapter.notifyDataSetChanged()
-            val none = shown.isEmpty()
-            empty.setText(if (rows.isEmpty()) R.string.dict_words_none else R.string.dict_word_search_empty)
-            empty.visibility = if (none) android.view.View.VISIBLE else android.view.View.GONE
-            list.visibility = if (none) android.view.View.GONE else android.view.View.VISIBLE
-            // Ticks on rows the query now hides are kept, so a user can filter, tick,
-            // filter again and delete the lot in one action.
-            repaintChecks()
-        }
-        search.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
-            override fun afterTextChanged(s: Editable?) = refill()
-        })
-        capitalsBox.setOnCheckedChangeListener { _, on ->
-            capitalsOnly = on
-            // A settled capital is the same row under another spelling: ticks do not carry over.
-            checked.clear()
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setText(
-                if (on) R.string.dict_word_lowercase_checked else R.string.dict_word_raise_checked,
-            )
-            reorder()
-            refill()
-        }
-        orderPick.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, v: android.view.View?, position: Int, id: Long) {
-                val picked = PersonalWordRows.Order.values()[position]
-                if (picked == personalOrder) return
-                personalOrder = picked
-                reorder()
-                refill()
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-        }
-        addButton.setOnClickListener {
-            val (add, problem) = LearnedWordAdd.read(addWord.text.toString(), addCount.text.toString())
-            addProblem.visibility = if (problem == null || problem == LearnedWordAdd.Problem.BLANK) {
-                android.view.View.GONE
-            } else {
-                android.view.View.VISIBLE
-            }
-            when (problem) {
-                LearnedWordAdd.Problem.NOT_A_WORD -> addProblem.setText(R.string.dict_words_add_not_a_word)
-                LearnedWordAdd.Problem.COUNT -> addProblem.setText(R.string.dict_words_add_count)
-                else -> Unit
-            }
-            if (add == null) return@setOnClickListener
-            addWord.setText("")
-            addWords(lang, add) {
-                // The row as the reopened list would show it: a typed capital is settled.
-                val old = all.firstOrNull { it.word.lowercase() == add.word }
-                val now = System.currentTimeMillis()
-                val row = PersonalWordRows.Row(
-                    add.display ?: old?.word ?: add.word,
-                    maxOf(old?.count ?: 0, add.count),
-                    old?.addedAt ?: now,
-                    now,
-                    capital = add.display ?: old?.capital,
-                )
-                all.remove(old)
-                all.add(row)
-                Toast.makeText(
-                    this,
-                    getString(R.string.dict_words_added, row.word, row.count),
-                    Toast.LENGTH_SHORT,
-                ).show()
-                reorder()
-                refill()
-            }
-        }
-        dialog.show()
-        repaintChecks()
-        refill()
-        // Overridden after show so a delete does not dismiss the dialog: clearing out several
-        // words in a row is the normal case.
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val words = PersonalWordRows.wordsToDelete(rows, checked)
-            if (words.isEmpty()) return@setOnClickListener
-            confirmDeleteWords(lang, words) {
-                checked.clear()
-                dialog.dismiss()
-            }
-        }
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-            val words = PersonalWordRows.wordsToDelete(rows, checked)
-            if (words.isEmpty()) return@setOnClickListener
-            if (capitalsOnly) lowercaseWords(lang, words) else raiseWords(lang, words)
-            checked.clear()
-            dialog.dismiss()
-        }
+        dialog.show(rows)
     }
 
     /**
-     * Drops the stored capital of each of [words] and its votes, keeping the count: a row
-     * is keyed lowercase, so the word stays learned and is written lowercase until a capital is
-     * learned again. Not confirmed, like raise: typing the capital twice brings it back.
+     * Reads the add row ([LearnedWordAdd.read]) and writes it, then [then]. The problem to show
+     * under the field, "" for a blank field, null once the write is under way.
      */
-    private fun lowercaseWords(lang: String, words: List<String>) {
+    private fun addProblem(lang: String, typed: String, count: String, then: () -> Unit): String? {
+        val (add, problem) = LearnedWordAdd.read(typed, count)
+        when (problem) {
+            LearnedWordAdd.Problem.BLANK -> return ""
+            LearnedWordAdd.Problem.NOT_A_WORD -> return getString(R.string.dict_words_add_not_a_word)
+            LearnedWordAdd.Problem.COUNT -> return getString(R.string.dict_words_add_count)
+            null -> Unit
+        }
+        writes.add(lang, add!!) {
+            Toast.makeText(this, getString(R.string.dict_words_added, add.display ?: add.word, add.count), Toast.LENGTH_SHORT).show()
+            then()
+            refresh()
+        }
+        return null
+    }
+
+    /** [lang]'s new words, or its [reweighted] list words, read and handed to [into] on the main thread. */
+    private fun reloadInto(lang: String, reweighted: Boolean, into: (List<PersonalWordRows.Row>) -> Unit) {
         io.execute {
-            try {
-                val dao = KineticaDb.get(this).userWords()
-                for (w in words) dao.setCase(w.lowercase(), lang, null, 0)
-            } catch (e: RuntimeException) {
-                toastLater(R.string.dict_db_error)
-                return@execute
-            }
-            main.post {
-                if (!isDestroyed) {
-                    bumpGeneration()
-                    Toast.makeText(
-                        this,
-                        resources.getQuantityString(R.plurals.dict_words_lowercased, words.size, words.size),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                    refresh()
-                }
-            }
+            val split = learnedSplit(lang) ?: return@execute
+            val rows = if (reweighted) split.reweighted else split.newWords
+            main.post { if (!isDestroyed) into(rows) }
         }
     }
 
-    /**
-     * Writes a word added by hand ([LearnedWordAdd]), then one reload: the dialog stays open, as
-     * adding several in a row is the normal case.
-     */
-    private fun addWords(lang: String, add: LearnedWordAdd.Add, onDone: () -> Unit) {
-        io.execute {
-            try {
-                LearnedWordAdd.write(KineticaDb.get(this).userWords(), lang, add, System.currentTimeMillis())
-            } catch (e: RuntimeException) {
-                toastLater(R.string.dict_db_error)
-                return@execute
-            }
-            main.post {
-                if (!isDestroyed) {
-                    bumpGeneration()
-                    onDone()
-                    refresh()
-                }
-            }
-        }
-    }
-
-    /**
-     * One commit more for each of [words], as sliding it up on the bar would give. Not
-     * confirmed: it is one step and the same list takes it back.
-     */
-    private fun raiseWords(lang: String, words: List<String>) {
-        io.execute {
-            try {
-                val dao = KineticaDb.get(this).userWords()
-                val now = System.currentTimeMillis()
-                for (w in words) dao.upsertAdd(w.lowercase(), lang, 1, now)
-            } catch (e: RuntimeException) {
-                toastLater(R.string.dict_db_error)
-                return@execute
-            }
-            main.post {
-                if (!isDestroyed) {
-                    bumpGeneration()
-                    Toast.makeText(
-                        this,
-                        resources.getQuantityString(R.plurals.dict_words_raised, words.size, words.size),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                    refresh()
-                }
-            }
-        }
-    }
-
-    /**
-     * One confirmation for a whole batch, then one pass on [io].
-     *
-     * [bumpGeneration] makes the running keyboard rebuild its trie: otherwise the rows leave Room
-     * but the words survive in the resident trie and the live personalCounts map until the next
-     * load, and the weight they were deleted for keeps applying. Bumped once per batch.
-     */
-    private fun confirmDeleteWords(lang: String, words: List<String>, onDone: () -> Unit) {
+    /** One confirmation for a whole batch, then one write and one reload. */
+    private fun confirmForget(lang: String, words: List<String>, reweighted: Boolean, close: () -> Unit) {
+        val message = if (reweighted) R.plurals.dict_reweighted_forget_confirm else R.plurals.dict_words_delete_confirm
         AlertDialog.Builder(this)
-            .setMessage(
-                resources.getQuantityString(
-                    R.plurals.dict_words_delete_confirm, words.size, words.size,
-                ),
-            )
+            .setMessage(resources.getQuantityString(message, words.size, words.size))
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                io.execute {
-                    try {
-                        val dao = KineticaDb.get(this).userWords()
-                        for (w in words) dao.delete(w.lowercase(), lang)
-                    } catch (e: RuntimeException) {
-                        toastLater(R.string.dict_db_error)
-                        return@execute
-                    }
-                    main.post {
-                        if (!isDestroyed) {
-                            bumpGeneration()
-                            Toast.makeText(
-                                this,
-                                resources.getQuantityString(
-                                    R.plurals.dict_words_deleted, words.size, words.size,
-                                ),
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                            onDone()
-                            refresh()
-                        }
-                    }
+                writes.forget(lang, words) {
+                    close()
+                    refresh()
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    /**
+     * The block list for one language: an add row, A to Z or the newest block first, a search, and
+     * Unblock ticked. Each change reloads the keyboard once: a blocked word stays decodable until the
+     * next dictionary load otherwise.
+     */
+    private fun showBlockedWords(lang: String, label: String) {
+        io.execute {
+            val rows = blockedRows(lang) ?: return@execute
+            main.post { if (!isDestroyed) showBlockedWordsDialog(lang, label, rows) }
+        }
+    }
+
+    private fun blockedRows(lang: String): List<PersonalWordRows.Row>? = try {
+        KineticaDb.get(this).blockedWords().allForLanguage(lang).map { PersonalWordRows.Row(it.word, 0, it.addedAt, 0L) }
+    } catch (e: RuntimeException) {
+        toastLater(R.string.dict_db_error)
+        null
+    }
+
+    private fun showBlockedWordsDialog(lang: String, label: String, rows: List<PersonalWordRows.Row>) {
+        lateinit var dialog: WordListDialog
+        dialog = WordListDialog(
+            this,
+            WordListDialog.Spec(
+                title = getString(R.string.dict_blocked_title, label),
+                help = null,
+                orders = resources.getStringArray(R.array.dict_blocked_order_entries),
+                order = blockedOrder.ordinal,
+                onOrder = { blockedOrder = WordListRows.BlockedOrder.values()[it] },
+                sort = { list, i -> WordListRows.orderedBlocked(list, WordListRows.BlockedOrder.values()[i]) },
+                dateOf = { row, i -> WordListRows.shownBlockedDate(row, WordListRows.BlockedOrder.values()[i]) },
+                label = { it.word },
+                onLongPress = { word -> startActivity(WordSheetActivity.intent(this, word, lang)) },
+                searchHint = getString(R.string.dict_blocked_search_hint),
+                noneText = getString(R.string.dict_blocked_empty),
+                noMatchText = getString(R.string.dict_blocked_search_empty),
+                primary = WordListDialog.Action({ getString(R.string.dict_blocked_unblock_checked) }) { words, _, close ->
+                    writes.setBlocked(lang, words, blocked = false, onDone = ::refresh)
+                    close()
+                },
+                add = WordListDialog.AddRow(getString(R.string.dict_blocked_add_hint), false, getString(R.string.dict_blocked_add)) { typed, _ ->
+                    val word = typed.trim().lowercase()
+                    if (word.isEmpty()) return@AddRow ""
+                    writes.setBlocked(lang, listOf(word), blocked = true) {
+                        refresh()
+                        io.execute {
+                            val fresh = blockedRows(lang) ?: return@execute
+                            main.post { if (!isDestroyed) dialog.setRows(fresh) }
+                        }
+                    }
+                    null
+                },
+            ),
+        )
+        dialog.show(rows)
     }
 
     // -------------------------------------------------------- base import
@@ -1036,10 +765,7 @@ class DictionarySettingsActivity : AppCompatActivity() {
                         // The file's own votes when it carries them, an unsettled or voted-down
                         // capital included; a capital written in the word is settled.
                         val votes = if (o.has("caseVotes")) o.getInt("caseVotes") else KineticaConstants.LEARNED_CAPITAL_MIN_VOTES
-                        dao.setCase(
-                            word, lang, display,
-                            votes.coerceIn(KineticaConstants.CASE_VOTES_LOW, KineticaConstants.CASE_VOTES_HIGH),
-                        )
+                        dao.setCase(word, lang, display, DictionaryLoader.storedCaseVotes(votes))
                     }
                     imported++
                 }

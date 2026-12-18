@@ -271,15 +271,17 @@ class SettingsActivity :
     private fun entries(): List<SettingsIndex.Entry> {
         val walked = topFragment()?.searchEntries() ?: emptyList()
         return walked + EXTRA_ROWS.map { row ->
+            val screenTitle = getString(
+                if (row.screen == CHORD_SCREEN) R.string.chord_settings_title else R.string.expansion_settings_title,
+            )
             SettingsIndex.Entry(
                 key = row.key,
                 title = getString(row.title),
                 summary = getString(row.summary),
                 screenKey = row.screen,
-                screenTitle = getString(
-                    if (row.screen == CHORD_SCREEN) R.string.chord_settings_title else R.string.expansion_settings_title,
-                ),
+                screenTitle = screenTitle,
                 terms = SettingsSynonyms.termsFor(row.key),
+                path = SettingsIndex.pathUnder(walked, row.screen, screenTitle),
             )
         }
     }
@@ -305,7 +307,7 @@ class SettingsActivity :
         }
         list.adapter = SimpleAdapter(
             this,
-            shown.map { mapOf(ROW_TITLE to it.title, ROW_SCREEN to it.screenTitle) },
+            shown.map { mapOf(ROW_TITLE to it.title, ROW_SCREEN to SettingsIndex.pathLabel(it, getString(R.string.settings_title))) },
             android.R.layout.simple_list_item_2,
             arrayOf(ROW_TITLE, ROW_SCREEN),
             intArrayOf(android.R.id.text1, android.R.id.text2),
@@ -467,6 +469,10 @@ class SettingsActivity :
             ),
             ExtraRow(
                 Prefs.TRIGGER_CASE, R.string.pref_trigger_case_title, R.string.pref_trigger_case_summary,
+                SettingsSynonyms.EXPANSIONS_ROW,
+            ),
+            ExtraRow(
+                Prefs.EXPANSION_QUICK_ADD, R.string.pref_expansion_quick_add_title, R.string.pref_expansion_quick_add_summary,
                 SettingsSynonyms.EXPANSIONS_ROW,
             ),
         )

@@ -89,7 +89,10 @@ class ShortcutSetActivity : AppCompatActivity() {
 
     private fun render() {
         list.removeAllViews()
-        for ((action, on) in set.rows()) list.addView(row(action, on))
+        val mode = KaomojiOffer.mode(PreferenceManager.getDefaultSharedPreferences(this))
+        for ((action, on) in set.rows()) {
+            if (KaomojiOffer.listed(action, mode, on)) list.addView(row(action, on))
+        }
     }
 
     private fun row(action: EditorAction, on: Boolean): LinearLayout =

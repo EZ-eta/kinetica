@@ -40,12 +40,16 @@ class NightLookSourceTest {
     fun theConfigFollowsThePhonesNightThemeAndTheImageItsLook() {
         val ime = ImeSources.declaring("class KineticaIME").text
         val changed = ime.substring(ime.indexOf("override fun onConfigurationChanged("))
+        // The new configuration is read whole: its posture, its landscape rule and its night theme.
         assertTrue(
             "a flip of the phone's dark theme must pick the look",
-            changed.substring(0, changed.indexOf("\n    }\n")).contains("LookSets.systemNight(newConfig.uiMode)"),
+            changed.substring(0, changed.indexOf("\n    }\n")).contains("readConfig(prefs, newConfig)"),
         )
-        assertTrue(ime.contains("KeyboardConfig.from(prefs, landscape, systemNight)"))
-        assertTrue(ime.contains("systemNight: Boolean = LookSets.systemNight(resources.configuration.uiMode)"))
+        val read = ime.substring(ime.indexOf("private fun readConfig("))
+        val body = read.substring(0, read.indexOf("\n    }\n"))
+        assertTrue(body.contains("screen: Configuration = resources.configuration"))
+        assertTrue(body.contains("LookSets.systemNight(screen.uiMode)"))
+        assertTrue(body.contains("KeyboardConfig.from("))
         val views = ImeSources.declaring("class KeyboardViews").text
         assertTrue(
             "the image must be read for the look drawn",

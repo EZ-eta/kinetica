@@ -32,6 +32,7 @@ import com.kinetica.keyboard.engine.TapCalibration
 import com.kinetica.keyboard.engine.models.InputToken
 import com.kinetica.keyboard.engine.models.StreamId
 import com.kinetica.keyboard.engine.models.TapToken
+import com.kinetica.keyboard.layout.Posture
 import com.kinetica.keyboard.settings.CalibrationRecord
 import com.kinetica.keyboard.settings.Prefs
 import com.kinetica.keyboard.settings.ScreenOrientation
@@ -40,8 +41,8 @@ import java.util.Locale
 
 /**
  * The tap calibration on the keyboard's side: which fit the engine reads taps through, and the
- * run typed in the calibration screen's field. A fit is read only on the board and orientation it
- * was made on, with the switch on, outside the calibration field itself.
+ * run typed in the calibration screen's field. A fit is read only on the board and posture it was
+ * made on, with the switch on, outside the calibration field itself.
  */
 internal class TapCalibrator(private val ime: KineticaIME) {
 
@@ -53,9 +54,9 @@ internal class TapCalibrator(private val ime: KineticaIME) {
     // What the last apply decided, so a field start that changes nothing writes no line.
     private var applied = ""
 
-    // The record whose fit the engine reads, and its orientation: kept words add to its tally.
+    // The record whose fit the engine reads, and its posture: kept words add to its tally.
     private var inUse: CalibrationRecord? = null
-    private var inUseLandscape = false
+    private var inUsePosture = Posture.OUTER_UPRIGHT
     private val watch = CalibrationWatch()
 
     /** Whether a fit is read now, so a commit's tokens are worth copying. */
@@ -64,14 +65,17 @@ internal class TapCalibrator(private val ime: KineticaIME) {
     fun landscape(): Boolean =
         ScreenOrientation.landscape(ime.resources.configuration, PreferenceManager.getDefaultSharedPreferences(ime))
 
+    /** The screen in hand and how it is held: a record is kept per posture. */
+    fun posture(): Posture = ScreenOrientation.posture(ime.resources.configuration)
+
     /** The board's key width in dp: a fit is read on keys of the size it was made on. */
     fun keyWidthDp(g: KeyboardGeometry): Float = g.keyWidthPx / ime.resources.displayMetrics.density
 
     /** Sets the engine's fit for the board, orientation and field now on screen; [src] names the caller. */
     fun apply(src: String) {
         val g = ime.currentGeometry
-        val landscape = landscape()
-        val record = store.load(landscape)
+        val posture = posture()
+        val record = store.load(posture, landscape())
         val why = when {
             ime.editorState.calibrationWord != null -> "field"
             !ime.config.tapCalibration -> "off"
@@ -83,15 +87,15 @@ internal class TapCalibrator(private val ime: KineticaIME) {
         }
         ime.engine.calibration = if (why == "on") record?.fit else null
         inUse = if (why == "on") record else null
-        inUseLandscape = landscape
-        val line = "orient=${TapCalibrationStore.key(landscape)} on=${why == "on"} why=$why"
+        inUsePosture = posture
+        val line = "orient=${TapCalibrationStore.key(posture)} on=${why == "on"} why=$why"
         if (line != applied) {
             applied = line
             DecodeTrace.log { "  calibration apply $line src=$src" }
         }
         // Once per run: the board it was made on is gone, so a new run is the way back.
         if (why == "board" && g != null && record != null && !record.boardNoticeShown) {
-            store.save(landscape, record.with(boardNoticeShown = true))
+            store.save(posture, record.with(boardNoticeShown = true))
             ime.commands.showSpacebarNotice(ime.getString(R.string.tap_calibration_board_changed))
         }
     }
@@ -121,24 +125,24 @@ internal class TapCalibrator(private val ime: KineticaIME) {
 
     /**
      * A kept word's taps added to the fit's tally, saved; a net loss over the last taps stops this
-     * orientation's fit, says so, and leaves the switch and the other orientation alone.
+     * posture's fit, says so, and leaves the switch and the other postures alone.
      */
     private fun keep(p: CalibrationWatch.Pending) {
         val record = inUse ?: return
-        val landscape = inUseLandscape
+        val posture = inUsePosture
         // A new run replaced it while the word waited: the new one starts its own count.
-        if (store.load(landscape)?.madeAt != record.madeAt) return
+        if (store.peek(posture)?.madeAt != record.madeAt) return
         val s = CalibrationWatch.score(p, record.fit, record.tally) ?: return
-        store.save(landscape, record)
+        store.save(posture, record)
         val t = record.tally
         DecodeTrace.log {
             "  calibration check word=${p.word} taps=${s.taps} raw=${s.raw} fit=${s.fit} " +
                 "tally=${t.taps} raw=${t.rawHits} fit=${t.fitHits}"
         }
         if (!t.netLoss) return
-        store.save(landscape, record.with(state = CalibrationRecord.State.STOPPED))
+        store.save(posture, record.with(state = CalibrationRecord.State.STOPPED))
         DecodeTrace.log {
-            "  calibration stopped orient=${TapCalibrationStore.key(landscape)} taps=${t.taps} raw=${t.rawHits} fit=${t.fitHits}"
+            "  calibration stopped orient=${TapCalibrationStore.key(posture)} taps=${t.taps} raw=${t.rawHits} fit=${t.fitHits}"
         }
         ime.commands.showSpacebarNotice(ime.getString(R.string.tap_calibration_stopped))
         apply("check")
@@ -179,11 +183,11 @@ internal class TapCalibrator(private val ime: KineticaIME) {
     }
 
     private fun finish(record: CalibrationRecord, g: KeyboardGeometry) {
-        val landscape = landscape()
-        store.save(landscape, record)
+        val posture = posture()
+        store.save(posture, record)
         val r = record.run
         DecodeTrace.log {
-            "  calibration result orient=${TapCalibrationStore.key(landscape)} taps=${r.taps} raw=${r.rawHits} " +
+            "  calibration result orient=${TapCalibrationStore.key(posture)} taps=${r.taps} raw=${r.rawHits} " +
                 "fit=${r.fitHits} lost=${r.lost} gained=${r.gained} state=${record.state}"
         }
         for (s in StreamId.entries) DecodeTrace.log { offsetsLine(record.fit, s, g) }

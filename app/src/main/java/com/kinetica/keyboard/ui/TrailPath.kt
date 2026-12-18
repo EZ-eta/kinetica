@@ -66,4 +66,17 @@ object TrailPath {
         out[4] = if (isLast) curX else (curX + nextX) / 2f
         out[5] = if (isLast) curY else (curY + nextY) / 2f
     }
+
+    /**
+     * How sharply the path bends at (`curX`, `curY`), radians: 0 running straight on, pi turning
+     * back. 0 when either side has no length, so a held thumb reads as no turn.
+     */
+    fun turn(prevX: Float, prevY: Float, curX: Float, curY: Float, nextX: Float, nextY: Float): Float {
+        val ax = curX - prevX
+        val ay = curY - prevY
+        val bx = nextX - curX
+        val by = nextY - curY
+        if ((ax == 0f && ay == 0f) || (bx == 0f && by == 0f)) return 0f
+        return kotlin.math.abs(kotlin.math.atan2(ax * by - ay * bx, ax * bx + ay * by))
+    }
 }

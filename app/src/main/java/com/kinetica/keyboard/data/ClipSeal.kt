@@ -93,7 +93,7 @@ class ClipSeal(private val key: () -> SecretKey) {
         cipher.init(Cipher.ENCRYPT_MODE, key())
         cipher.updateAAD(AAD)
         val iv = cipher.iv
-        check(iv.size == IV_BYTES) { "iv of ${iv.size} bytes, want $IV_BYTES" }
+        check(iv.size == IV_BYTES) { "unexpected iv length ${iv.size}" }
         val body = cipher.doFinal(plain)
         return byteArrayOf(VERSION) + iv + body
     }

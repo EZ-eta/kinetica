@@ -288,7 +288,7 @@ class EdgeSwipeSettingsActivity : AppCompatActivity() {
         }
         // What the swipe does, from ShortcutKinds, shared with the chord and expansion editors and
         // derived from EditorAction.entries, so every action the keyboard can run is assignable.
-        val kinds = ShortcutKinds.edgeSwipes
+        val kinds = KaomojiOffer.shortcutKinds(ShortcutKinds.edgeSwipes, KaomojiOffer.mode(PreferenceManager.getDefaultSharedPreferences(this)), existing?.output)
         val (wasAt, wasField) = ShortcutKinds.decodeIn(kinds, existing?.output)
         val wasKind = kinds[wasAt]
         val textField = EditText(this).apply {

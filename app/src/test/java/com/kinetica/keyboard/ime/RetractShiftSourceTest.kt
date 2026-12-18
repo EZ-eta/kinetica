@@ -40,7 +40,8 @@ class RetractShiftSourceTest {
     fun aShiftPressAsksTheLearnedSpellings() {
         val src = ImeSources.declaring("fun retractBeforeLetter(").text
         val start = src.indexOf("fun retractBeforeLetter(")
-        val body = src.substring(start, src.indexOf("\n    }\n", start))
+        // Through the shared gate (retractGate) to the end of retractBefore.
+        val body = src.substring(start, src.indexOf("\n    }\n", src.indexOf("private fun retractBefore(", start)))
         assertTrue("no shift bound", body.contains("if (shifted) shiftRetractMs(ime.config.autospaceRetractMs)"))
         assertTrue(
             "the shift does not ask the learned spellings",

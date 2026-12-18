@@ -51,26 +51,74 @@ internal object TailTier {
         val listed = list.mapTo(HashSet()) { it.word.lowercase() }
         val extra = tail.filter { it.word.lowercase() !in listed }
         val lead = tappedTailWord(extra, literal, listHolds, list.firstOrNull()) ?: list.firstOrNull() ?: extra.firstOrNull() ?: return list
-        return window(lead, list + extra, held) { it.score }
+        return window(lead, list + extra, held, holdsIfFit(literal, lead), trace = true) { it.score }
+    }
+
+    /**
+     * Whether a list word keeps a held place: always, unless a stroke's [lead] fits worse than
+     * [KineticaConstants.TAIL_HOLD_FIT_KW]; then only a list word that fits. A tapped word's distance is a slip
+     * charge, not a fit, and a lead that fits says the list read the stroke.
+     */
+    private fun holdsIfFit(literal: String, lead: WordCandidate?): (WordCandidate) -> Boolean =
+        if (literal.isEmpty() && lead != null && !STROKE_FIT(lead)) STROKE_FIT else KEEP
+
+    private val STROKE_FIT: (WordCandidate) -> Boolean = { it.dtwDistance <= KineticaConstants.TAIL_HOLD_FIT_KW }
+    private val KEEP: (WordCandidate) -> Boolean = { true }
+
+    /** A tail word that may take a released place: one that fits far better than the list ([KineticaConstants.TAIL_PASS_FIT_KW]). */
+    private val PASSES: (WordCandidate) -> Boolean = { it.dtwDistance <= KineticaConstants.TAIL_PASS_FIT_KW }
+
+    /**
+     * True when no tail joined behind [m] can change the bar's first page, its lead and next [held] words,
+     * or what may commit: the page is the list's own words whatever the tail holds. That needs [held]
+     * list words past the lead, a lead no tapped tail word can take (the caller checks the literal is empty),
+     * and the list already in the order [window] gives it, since a tail with any word re-orders by [weight].
+     */
+    fun pageFixed(m: WordComposer.Merged, weight: (WordCandidate) -> Float, held: Int): Boolean {
+        val list = m.candidates
+        if (held < 1 || list.size < held + 1 || list.any { it.tail }) return false
+        val windowed = window(list.first(), list, held) { it.score * weight(it) }
+        for (i in 0..held) if (windowed[i] !== list[i]) return false
+        // Under a lead that does not fit, the last held word keeps every place only if it fits.
+        return STROKE_FIT(list.first()) || STROKE_FIT(list[held])
     }
 
     /**
      * [lead], then the list's next [held] words, then the rest by [key]: a tail word only within the
      * first TOP_K, a list word wherever it falls. A tail word moves a list word down the bar, never off it:
      * the list's tenth word stays pickable (`sarei` under three tail words), so a pick can still teach it.
+     * The held places reach only to the last held word that [fits]: past it, a tail word that fits far better
+     * takes a place by [key] (`Vollständigkeit` 0.55 behind a lead at 1.50 and four list words at 1.23 to 1.94).
      */
     private fun window(
         lead: WordCandidate,
         all: List<WordCandidate>,
         held: Int,
+        fits: (WordCandidate) -> Boolean = KEEP,
+        trace: Boolean = false,
         key: (WordCandidate) -> Float,
     ): List<WordCandidate> {
         val sorted = all.filter { it !== lead }.sortedByDescending(key)
-        val first = sorted.filter { !it.tail }.take(held)
-        val rest = if (first.isEmpty()) sorted else first + sorted.filter { c -> first.none { it === c } }
+        val holding = sorted.filter { !it.tail }.take(held)
+        val first = holding.take(holding.indexOfLast(fits) + 1)
+        // A released place goes to a tail word that fits far better, never to one that fits about as badly.
+        val released = holding.drop(first.size)
+        val front = if (released.isEmpty()) {
+            first
+        } else {
+            val mixed = (released + sorted.filter { it.tail && PASSES(it) }).sortedByDescending(key)
+            first + mixed.take(mixed.indexOfLast { !it.tail } + 1)
+        }
+        val rest = if (front.isEmpty()) sorted else front + sorted.filter { c -> front.none { it === c } }
         val out = ArrayList<WordCandidate>(rest.size + 1)
         out.add(lead)
         for ((i, c) in rest.withIndex()) if (i < KineticaConstants.TOP_K - 1 || !c.tail) out.add(c)
+        if (trace && first.size < holding.size) {
+            val page = out.take(held + 1).filter { it.tail }
+            if (page.isNotEmpty()) {
+                DecodeTrace.log { "tail hold cut held=${holding.size} kept=${first.size} tail=${page.joinToString(",") { it.word }}" }
+            }
+        }
         return out
     }
 
@@ -105,7 +153,7 @@ internal object TailTier {
         }
         val lead = tapped ?: m.candidates.first()
         return m.copy(
-            candidates = window(lead, m.candidates + extra, held) { it.score * weight(it) },
+            candidates = window(lead, m.candidates + extra, held, holdsIfFit(literal, lead), trace = true) { it.score * weight(it) },
             tentative = tapped ?: m.tentative,
             reason = if (tapped != null) "tail-typed" else m.reason,
         )

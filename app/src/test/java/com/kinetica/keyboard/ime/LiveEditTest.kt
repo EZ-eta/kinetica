@@ -58,6 +58,40 @@ class LiveEditTest {
     }
 
     @Test
+    fun aHighlightCutAtTheFieldStartIsDeleted() {
+        // Reported in WhatsApp's search: `test ` after a character at offset 0 the field never
+        // selects. The slide staged 6, the field highlighted 5 ending at the anchor.
+        val staged = "￼test "
+        assertTrue(stagedTailSelected("test ", staged, unreadableTail = 0, liveEnd = 6, anchor = 6))
+        // The same tail ending elsewhere is a selection the user moved.
+        assertFalse(stagedTailSelected("test ", staged, unreadableTail = 0, liveEnd = 9, anchor = 6))
+        assertFalse(stagedTailSelected("test ", staged, unreadableTail = 0, liveEnd = null, anchor = 6))
+        // Not a tail of what was staged, the whole span, or nothing at all.
+        assertFalse(stagedTailSelected("tent ", staged, unreadableTail = 0, liveEnd = 6, anchor = 6))
+        assertFalse(stagedTailSelected("￼test", staged, unreadableTail = 0, liveEnd = 6, anchor = 6))
+        assertFalse(stagedTailSelected(staged, staged, unreadableTail = 0, liveEnd = 6, anchor = 6))
+        assertFalse(stagedTailSelected("", staged, unreadableTail = 0, liveEnd = 6, anchor = 6))
+        assertFalse(stagedTailSelected(null, staged, unreadableTail = 0, liveEnd = 6, anchor = 6))
+    }
+
+    @Test
+    fun aCutIntoAnUnreadableSelectionIsRefused() {
+        assertTrue(stagedTailSelected("ord abc", "word ···", unreadableTail = 3, liveEnd = 8, anchor = 8))
+        assertFalse(stagedTailSelected("bc", "word ···", unreadableTail = 3, liveEnd = 8, anchor = 8))
+        assertFalse(stagedTailSelected("ard abc", "word ···", unreadableTail = 3, liveEnd = 8, anchor = 8))
+    }
+
+    @Test
+    fun theSlideAsksForACutHighlightBeforeCollapsing() {
+        val backspace = ImeSources.declaring("internal class Backspace").text
+        val commit = backspace.substring(backspace.indexOf("fun commitStaged("))
+        val at = commit.indexOf("stagedTailSelected(")
+        assertTrue("commitStaged does not accept a highlight cut at its start", at >= 0)
+        assertTrue(commit.substring(at, commit.indexOf(")\n", at)).contains("liveSelection()?.second, anchor"))
+        assertTrue(at < commit.indexOf("backspace stage stale"))
+    }
+
+    @Test
     fun anEditorThatReportsNoTextKeepsItsOwnHighlight() {
         assertTrue(stagedStillSelected(null, "is a ", unreadableTail = 0))
     }

@@ -31,6 +31,7 @@ import android.os.SystemClock
 import androidx.preference.PreferenceManager
 import com.kinetica.keyboard.R
 import com.kinetica.keyboard.engine.DecodeTrace
+import com.kinetica.keyboard.engine.KineticaConstants
 import com.kinetica.keyboard.keys.ActionRow
 import com.kinetica.keyboard.keys.EditorAction
 import com.kinetica.keyboard.keys.KeyCombo
@@ -40,8 +41,10 @@ import com.kinetica.keyboard.keys.WordCase
 import com.kinetica.keyboard.settings.ActionLabels
 import com.kinetica.keyboard.settings.LanguageMode
 import com.kinetica.keyboard.settings.NowFormat
+import com.kinetica.keyboard.settings.PosturePrefs
 import com.kinetica.keyboard.settings.Prefs
 import com.kinetica.keyboard.settings.SettingsActivity
+import com.kinetica.keyboard.settings.WordSheetActivity
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -163,7 +166,7 @@ internal class EditorCommands(private val ime: KineticaIME) {
             EditorAction.BACKSPACE, EditorAction.CTRL_NEXT,
             EditorAction.CASE_LOWER, EditorAction.CASE_TITLE, EditorAction.CASE_UPPER,
             EditorAction.DICTATE, EditorAction.EMOJI_SEARCH, EditorAction.EDIT_PAGE, EditorAction.SELECT_MODE,
-            EditorAction.CLIPS,
+            EditorAction.CLIPS, EditorAction.WORD_SHEET, EditorAction.KAOMOJI,
             -> null
         }
         if (menuId == null) {
@@ -226,6 +229,8 @@ internal class EditorCommands(private val ime: KineticaIME) {
             EditorAction.EDIT_PAGE -> ime.toggleEditPage()
             EditorAction.SELECT_MODE -> setSelecting(!selecting)
             EditorAction.CLIPS -> ime.clips.toggle("action")
+            EditorAction.WORD_SHEET -> openWordSheet()
+            EditorAction.KAOMOJI -> ime.views.openKaomojiPane("action")
             // The context-menu actions, undo and redo are handled by the caller.
             else -> Unit
         }
@@ -452,6 +457,38 @@ internal class EditorCommands(private val ime: KineticaIME) {
         setSelecting(false)
     }
 
+    /**
+     * The word sheet on the word in hand ([wordSheetTarget]). Refused in a private field, where the
+     * word may be a password, and in a raw one. The trace names the source and length, not the word.
+     */
+    private fun openWordSheet() {
+        if (ime.refusedRaw("word sheet")) return
+        if (ime.editorState.privateMode) {
+            DecodeTrace.log { "  word sheet refused private" }
+            return
+        }
+        // The retype's reads: inside a word nothing is guessed, a commit counts while the editor holds it.
+        val after = ime.ich.textAfterCursor(1)
+        val midWord = after != null && after.isNotEmpty() && after[0].isLetter()
+        val run = if (midWord) "" else trailingLetterRun(ime.ich.textBeforeCursor(KineticaConstants.MAX_WORD_LEN + 1) ?: "")
+        val committed = ime.lastCommit.retypeWord
+        val held = committed != null && commitSpan(
+            ime.ich.textBeforeCursor(committed.length + KineticaIME.COMMIT_TAIL_CHARS) ?: "", committed, KineticaIME.COMMIT_TAIL_CHARS,
+        ) >= 0
+        val inHand = if (ime.wordState.tentativeLength > 0) ime.wordState.tentativeWord else ""
+        val target = wordSheetTarget(inHand, committed, held, run, ime.config.language, ime.learner.lastLearnedWordLang)
+        DecodeTrace.log { "  word sheet src=${target.source} lang=${target.lang} len=${target.word.length}" }
+        ime.autospace.cancel()
+        ime.commit.finalizePendingWord()
+        ime.requestHideSelf(0)
+        ime.startActivity(
+            WordSheetActivity.intent(ime, target.word.ifEmpty { null }, target.lang).apply {
+                // A service context has no activity task to attach to.
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            },
+        )
+    }
+
     /** Opens settings, at [screen] with [reveal] scrolled to and flashed when given. */
     fun openSettings(screen: String? = null, reveal: String? = null) {
         ime.autospace.cancel()
@@ -516,8 +553,7 @@ internal class EditorCommands(private val ime: KineticaIME) {
             autospace = ime.config.autospace,
             languages = ime.config.enabledLanguages,
             language = ime.config.language,
-            layoutMode = prefs.getString(Prefs.LAYOUT_MODE, Prefs.DEFAULT_LAYOUT_MODE)
-                ?: Prefs.DEFAULT_LAYOUT_MODE,
+            layoutMode = PosturePrefs.stringOf(prefs, Prefs.LAYOUT_MODE, ime.posture),
             rememberedOneHanded = prefs.getString(Prefs.LAYOUT_MODE_ONE_HANDED, null),
             nextWord = ime.config.nextWord,
             recentWords = ime.config.recentWords,
@@ -604,11 +640,11 @@ internal class EditorCommands(private val ime: KineticaIME) {
     private fun toggleOneHanded() {
         ime.views.vibrateForKeyPress()
         val prefs = PreferenceManager.getDefaultSharedPreferences(ime)
-        val current = prefs.getString(Prefs.LAYOUT_MODE, Prefs.DEFAULT_LAYOUT_MODE)
-            ?: Prefs.DEFAULT_LAYOUT_MODE
+        // Each posture keeps its own layout: the toggle changes the one shown, the hand is shared.
+        val current = PosturePrefs.stringOf(prefs, Prefs.LAYOUT_MODE, ime.posture)
         val remembered = prefs.getString(Prefs.LAYOUT_MODE_ONE_HANDED, null)
         val next = ActionRow.oneHandedToggle(current, remembered)
-        val edit = prefs.edit().putString(Prefs.LAYOUT_MODE, next.mode)
+        val edit = prefs.edit().putString(Prefs.postureKey(Prefs.LAYOUT_MODE, ime.posture), next.mode)
         if (next.remember != null) edit.putString(Prefs.LAYOUT_MODE_ONE_HANDED, next.remember)
         edit.apply()
     }

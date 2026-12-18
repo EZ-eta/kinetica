@@ -136,7 +136,7 @@ class EditPageActivity : AppCompatActivity() {
         val pad = (16 * resources.displayMetrics.density).toInt()
         val page = page()
         val existing = col?.let { page.rows.getOrNull(row)?.getOrNull(it) }
-        val kinds = ShortcutKinds.editPage
+        val kinds = KaomojiOffer.shortcutKinds(ShortcutKinds.editPage, KaomojiOffer.mode(PreferenceManager.getDefaultSharedPreferences(this)), existing)
         val (wasAt, wasField) = ShortcutKinds.decodeIn(kinds, existing)
         val wasKind = kinds[wasAt]
         val textField = EditText(this).apply {

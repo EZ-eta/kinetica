@@ -32,12 +32,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.View
@@ -73,9 +78,13 @@ import com.kinetica.keyboard.layout.Key
 import com.kinetica.keyboard.layout.LandscapeArrangement
 import com.kinetica.keyboard.layout.LayoutLoader
 import com.kinetica.keyboard.layout.LayoutTransforms
+import com.kinetica.keyboard.layout.Posture
+import com.kinetica.keyboard.layout.ScreenShape
 import com.kinetica.keyboard.layout.SymbolRows
+import com.kinetica.keyboard.ui.ExtraCatalog
 import com.kinetica.keyboard.ui.KeyboardTheme
 import com.kinetica.keyboard.ui.SizePreviewView
+import com.kinetica.keyboard.ui.TrailGradient
 
 class KeyboardPrefsFragment : PreferenceFragmentCompat() {
 
@@ -83,8 +92,11 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         // Before inflation, which would store and show the defaults over the old settings.
         preferenceManager.sharedPreferences?.let {
             LanguageMode.migrate(it)
+            WordSlideStops.migrate(it)
+            ShiftSlide.migrate(it)
             ColorPrefs.migrate(it)
             OrientationPrefs.migrate(it)
+            ScreenOrientation.enter(resources.configuration, it)
         }
         // The changed-settings screen inflates the tree to learn each row's default: rows ask the
         // recorder for their value and write nothing.
@@ -98,6 +110,7 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         if (arguments?.getString(ARG_REVEAL) != null) preferenceScreen?.initialExpandedChildrenCount = Int.MAX_VALUE
         if (rootKey == null && arguments?.getInt(ARG_XML, 0)?.takeIf { it != 0 } == null) addSearchRow()
         dropIconSpace(preferenceScreen)
+        hideOtherScreen()
         wireThemePreview(night = false)
         wireThemePreview(night = true)
         wireBackdrop(night = false)
@@ -110,6 +123,8 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         wireDictation()
         wireNowFormats()
         wireClips()
+        wireKaomojiKeyModes()
+        wireFeel()
         showVersion()
     }
 
@@ -191,11 +206,16 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         val long = maxOf(dm.widthPixels, dm.heightPixels).toFloat()
         // The look the keyboard draws now, night or day.
         val night = LookSets.systemNight(resources.configuration.uiMode)
-        fun spec(landscape: Boolean): SizePreviewView.Spec {
-            val config = KeyboardConfig.from(prefs, landscape, night)
-            val w = if (landscape) long else short
-            val h = if (landscape) short else long
-            val pct = if (landscape) config.heightPctLandscape else config.heightPct
+        val squareToo = prefs.getBoolean(Prefs.SQUARE_AS_LANDSCAPE, Prefs.DEFAULT_SQUARE_AS_LANDSCAPE)
+        fun spec(posture: Posture): SizePreviewView.Spec {
+            val w = if (posture.sideways) long else short
+            val h = if (posture.sideways) short else long
+            val wDp = (w / dm.density).toInt()
+            val hDp = (h / dm.density).toInt()
+            // The screen in hand drawn the posture's way up, under the keyboard's own landscape rule.
+            val landscape = ScreenShape.landscape(posture.sideways, wDp, hDp, minOf(wDp, hDp), squareToo)
+            val config = KeyboardConfig.from(prefs, posture, landscape, night)
+            val pct = config.heightPct
             return SizePreviewView.Spec(
                 screenW = w,
                 screenH = h,
@@ -208,15 +228,16 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
                 theme = KeyboardTheme.resolve(ctx, config.themeMode, config.themeColor, config.themeBrightness),
                 mode = config.layoutMode,
                 landscapeArrangement = config.landscapeArrangement.takeIf {
-                    LandscapeArrangement.appliesTo(landscape, (w / dm.density).toInt(), config.wideArrangement)
+                    LandscapeArrangement.appliesTo(landscape, wDp, config.wideArrangement)
                 },
                 splitGapPct = config.landscapeSplitGapPct,
             )
         }
-        // The suggestion bar's sliders are the portrait ones, so its picture is too.
-        for (key in SIZE_PREVIEW_KEYS) {
-            findPreference<SizePreviewPreference>(key)?.show(spec(landscape = key == LANDSCAPE_PREVIEW_KEY))
+        // The suggestion bar's sliders are the upright ones of the screen in hand, so its picture is too.
+        for (posture in Posture.values()) {
+            findPreference<SizePreviewPreference>(SizeGroups.previewKey(posture))?.show(spec(posture))
         }
+        findPreference<SizePreviewPreference>(BAR_PREVIEW_KEY)?.show(spec(Posture.of(inHand.inner, sideways = false)))
     }
 
     /** The alpha layout as the service builds it, for [config]'s orientation (its row spread). */
@@ -233,15 +254,33 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
             emptyList()
         }
 
-    // ------------------------------------------------------------------ orientation groups
+    // ------------------------------------------------------------------ posture groups
 
-    /** Each orientation's header opens and closes its rows; [SizeGroups] says which starts open. */
+    /** The posture the settings are held in: its screen's groups and rows are the ones shown. */
+    private val inHand: Posture get() = ScreenOrientation.posture(resources.configuration)
+
+    /** Rows of the other screen, kept out of the search and Changed settings. */
+    private val hiddenKeys: Set<String> by lazy { SizeGroups.hiddenOn(inHand) }
+
+    /** The other screen's posture rows go: their previews would draw on the wrong panel. */
+    private fun hideOtherScreen() {
+        for (key in SizeGroups.hiddenOn(inHand)) findPreference<Preference>(key)?.isVisible = false
+    }
+
+    /** Each posture's header opens and closes its rows; [SizeGroups] says which starts open. */
     private fun wireSizeGroups() {
-        val landscape = ScreenOrientation.landscape(resources.configuration, preferenceManager.sharedPreferences ?: return)
+        val prefs = preferenceManager.sharedPreferences ?: return
+        val hidden = SizeGroups.hiddenOn(inHand)
+        // A phone that has shown a large screen names its outer groups for the small one.
+        if (!inHand.inner && Posture.values().any { it.inner && PosturePrefs.seen(prefs, it) }) {
+            findPreference<Preference>(SizeGroups.PORTRAIT_HEADER)?.setTitle(R.string.pref_size_portrait_small_title)
+            findPreference<Preference>(SizeGroups.LANDSCAPE_HEADER)?.setTitle(R.string.pref_size_landscape_small_title)
+        }
         for ((headerKey, rowsKey) in SizeGroups.GROUPS) {
+            if (headerKey in hidden) continue
             val header = findPreference<Preference>(headerKey) ?: continue
             val rows = findPreference<PreferenceCategory>(rowsKey) ?: continue
-            setGroupOpen(header, rows, SizeGroups.startsOpen(rowsKey, landscape))
+            setGroupOpen(header, rows, SizeGroups.startsOpen(rowsKey, inHand))
             header.setOnPreferenceClickListener {
                 setGroupOpen(header, rows, !rows.isVisible)
                 true
@@ -313,13 +352,17 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         val screen = preferenceScreen ?: return
         val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
         val changed = ChangedSettings.changed(wholeTree(), withXmlDefaults(ctx), prefs.all)
+        val picked = FeelPreset.picked(prefs.all)
         changedRows.forEach { screen.removePreference(it) }
         changedRows.clear()
         for ((i, entry) in changed.withIndex()) {
             val row = Preference(ctx).apply {
                 order = i + 1
                 title = entry.title
-                summary = getString(R.string.pref_changed_in, entry.screenTitle)
+                val where = SettingsIndex.pathLabel(entry, getString(R.string.settings_title))
+                summary = picked?.takeIf { ChangedSettings.setByFeel(entry.key, prefs.all, it) }
+                    ?.let { getString(R.string.pref_changed_by_feel, where, feelName(it)) }
+                    ?: getString(R.string.pref_changed_in, where)
                 isPersistent = false
                 isSingleLineTitle = false
                 isIconSpaceReserved = false
@@ -370,21 +413,26 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
     /** Writes each key's default in one edit, or removes the key when its default is empty. */
     private fun reset(keys: List<String>) {
         val ctx = context ?: return
-        val defaults = withXmlDefaults(ctx)
-        val edit = PreferenceManager.getDefaultSharedPreferences(ctx).edit()
-        for (key in keys) {
-            when (val d = ChangedSettings.defaultOf(key, defaults)) {
-                is Boolean -> edit.putBoolean(key, d)
-                is Int -> edit.putInt(key, d)
-                is Long -> edit.putLong(key, d)
-                is Float -> edit.putFloat(key, d)
-                is String -> edit.putString(key, d)
-                is Set<*> -> edit.putStringSet(key, d.filterIsInstance<String>().toSet())
-                else -> edit.remove(key)
+        val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
+        val writes = ChangedSettings.resetWrites(keys, withXmlDefaults(ctx), FeelPreset.picked(prefs.all))
+        prefs.edit().putEach(writes).apply()
+        refreshChangedRows()
+    }
+
+    /** Each value by its type; null removes the key. */
+    private fun SharedPreferences.Editor.putEach(writes: Map<String, Any?>): SharedPreferences.Editor {
+        for ((key, value) in writes) {
+            when (value) {
+                is Boolean -> putBoolean(key, value)
+                is Int -> putInt(key, value)
+                is Long -> putLong(key, value)
+                is Float -> putFloat(key, value)
+                is String -> putString(key, value)
+                is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
+                else -> remove(key)
             }
         }
-        edit.apply()
-        refreshChangedRows()
+        return this
     }
 
     /** The whole settings tree, reached from this screen's root: its rows, titles and screens. */
@@ -392,7 +440,7 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         var top: PreferenceGroup = preferenceScreen ?: return emptyList()
         while (true) top = top.parent ?: break
         val out = ArrayList<SettingsIndex.Entry>()
-        collectEntries(top, null, getString(R.string.settings_title), out)
+        collectEntries(top, null, getString(R.string.settings_title), emptyList(), out)
         return out
     }
 
@@ -474,7 +522,7 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         val out = ArrayList<SettingsIndex.Entry>()
         var root: PreferenceGroup = preferenceScreen ?: return out
         while (true) root = root.parent ?: break
-        collectEntries(root, null, getString(R.string.settings_title), out)
+        collectEntries(root, null, getString(R.string.settings_title), emptyList(), out)
         return out
     }
 
@@ -482,18 +530,22 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         group: PreferenceGroup,
         screenKey: String?,
         screenTitle: String,
+        path: List<String>,
         out: MutableList<SettingsIndex.Entry>,
     ) {
         for (i in 0 until group.preferenceCount) {
             val child = group.getPreference(i)
             val key = child.key ?: continue
             val title = child.title?.toString().orEmpty()
+            // The other screen's posture rows are not on this phone's screen in hand.
+            if (key in hiddenKeys) continue
             // The night look's rows and header count only while it is on; its rows are named by it.
             if ((key == LookGroups.NIGHT_HEADER || key == LookGroups.NIGHT_ROWS) && !lookSetsOn()) continue
             // A category is a header over rows, not a place to land: its rows are the results.
             if (child is PreferenceCategory) {
-                val within = if (key == LookGroups.NIGHT_ROWS) getString(R.string.pref_look_night_title) else screenTitle
-                collectEntries(child, screenKey, within, out)
+                val night = key == LookGroups.NIGHT_ROWS
+                val within = if (night) getString(R.string.pref_look_night_title) else screenTitle
+                collectEntries(child, screenKey, within, if (night) path + within else path, out)
                 continue
             }
             // The theme swatch is the only row with no title, and a result needs words.
@@ -506,14 +558,15 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
                         screenKey = screenKey,
                         screenTitle = screenTitle,
                         terms = SettingsSynonyms.termsFor(key),
+                        path = path,
                     ),
                 )
             }
             // A subscreen is both a row you can find and a screen things live on.
             if (child is PreferenceScreen) {
-                collectEntries(child, key, title, out)
+                collectEntries(child, key, title, path + title, out)
             } else if (child is PreferenceGroup) {
-                collectEntries(child, screenKey, screenTitle, out)
+                collectEntries(child, screenKey, screenTitle, path, out)
             }
         }
     }
@@ -533,8 +586,8 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
     }
 
     private fun applyReveal() {
-        val key = revealKey ?: return
         if (!isAdded || view == null) return
+        val key = SizeGroups.shownKey(revealKey ?: return, inHand)
         revealKey = null
         openGroupOf(key)
         scrollToPreference(key)
@@ -882,6 +935,46 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
             getString(R.string.pref_home_voice_found, it.info.loadLabel(ctx.packageManager))
         } ?: getString(R.string.pref_home_voice_none)
         findPreference<Preference>(HELP_KEY)?.summary = getString(R.string.pref_home_help_version, versionText(ctx))
+        findPreference<Preference>(Prefs.FEEL)?.summary = FeelPreset.matching(prefs.all)
+            ?.let { feelName(it) } ?: getString(R.string.pref_feel_custom)
+    }
+
+    private fun feelName(feel: FeelPreset): String = resources.getStringArray(R.array.feel_entries)[feel.ordinal]
+
+    /** The Feel row: a list of the presets, a name over one line each, the one in force ticked. */
+    private fun wireFeel() {
+        findPreference<Preference>(Prefs.FEEL)?.setOnPreferenceClickListener {
+            val ctx = context ?: return@setOnPreferenceClickListener true
+            val prefs = preferenceManager.sharedPreferences ?: return@setOnPreferenceClickListener true
+            val names = resources.getStringArray(R.array.feel_entries)
+            val lines = resources.getStringArray(R.array.feel_summaries)
+            val items = FeelPreset.values().map { feel ->
+                SpannableStringBuilder(names[feel.ordinal]).apply {
+                    setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    val from = length
+                    append("\n").append(lines[feel.ordinal])
+                    setSpan(RelativeSizeSpan(FEEL_LINE_SIZE), from, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }.toTypedArray<CharSequence>()
+            val current = FeelPreset.matching(prefs.all)?.ordinal ?: -1
+            AlertDialog.Builder(ctx)
+                .setTitle(R.string.pref_feel_title)
+                .setSingleChoiceItems(items, current) { dialog, which ->
+                    applyFeel(prefs, FeelPreset.values()[which])
+                    dialog.dismiss()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            true
+        }
+    }
+
+    /** Writes [feel]'s keys and nothing else, in one edit; Standard forgets the pick. */
+    private fun applyFeel(prefs: SharedPreferences, feel: FeelPreset) {
+        val writes = LinkedHashMap<String, Any?>(feel.values)
+        writes[Prefs.FEEL] = if (feel == FeelPreset.STANDARD) null else feel.pref
+        prefs.edit().putEach(writes).apply()
+        refreshHomeSummaries()
     }
 
     /**
@@ -927,19 +1020,22 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
             .show()
     }
 
-    /** Names the voice keyboard the voice key opens, read from the phone each time. */
-    /** Each orientation's calibration in the row's summary: none, applied, no gain or stopped, with its numbers. */
+    /**
+     * The screen in hand's calibration, each way up, in the row's summary: none, applied, no gain or
+     * stopped, with its numbers. Read as stored: the keyboard copies an upgraded record on its own.
+     */
     private fun refreshCalibrationRow() {
         val pref = findPreference<Preference>(Prefs.TAP_CALIBRATION_SCREEN) ?: return
         val ctx = context ?: return
         val store = TapCalibrationStore(ctx)
-        val records = listOf(false, true).map { it to store.load(it) }
+        val inner = ScreenOrientation.posture(resources.configuration).inner
+        val records = listOf(false, true).map { it to store.peek(Posture.of(inner, sideways = it)) }
         if (records.all { it.second == null }) {
             pref.setSummary(R.string.pref_tap_calibration_screen_summary)
             return
         }
-        pref.summary = records.joinToString("\n") { (landscape, record) ->
-            val orientation = getString(if (landscape) R.string.tap_calibration_landscape else R.string.tap_calibration_portrait)
+        pref.summary = records.joinToString("\n") { (sideways, record) ->
+            val orientation = getString(if (sideways) R.string.tap_calibration_landscape else R.string.tap_calibration_portrait)
             if (record == null) return@joinToString getString(R.string.tap_calibration_row_none, orientation)
             val line = when (record.state) {
                 CalibrationRecord.State.APPLIED -> R.string.tap_calibration_row_applied
@@ -950,6 +1046,7 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         }
     }
 
+    /** Names the keyboard the voice key opens, read from the phone each time. */
     private fun refreshDictationStatus() {
         val ctx = context ?: return
         val chosen = DictationHandoff.chosen(ctx)
@@ -1036,6 +1133,8 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         // borders, the typed trail colour unless the trail is Custom.
         val trail = findPreference<ListPreference>(k(Prefs.TRAIL_COLOR))
         val trailHex = findPreference<Preference>(k(Prefs.TRAIL_COLOR_HEX))
+        val gradient = findPreference<ListPreference>(k(Prefs.TRAIL_GRADIENT))
+        val gradientHex = findPreference<Preference>(k(Prefs.TRAIL_GRADIENT_HEX))
         borders?.setOnPreferenceChangeListener { _, value ->
             refresh(newBorders = value as? Boolean)
             borderWidth?.isVisible = value == true
@@ -1051,6 +1150,12 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         }
         borderWidth?.isVisible = borders?.isChecked == true
         trailHex?.isVisible = trail?.value == CUSTOM_TRAIL
+        // The second colour does nothing while the gradient is off.
+        gradient?.setOnPreferenceChangeListener { _, value ->
+            gradientHex?.isVisible = TrailGradient.fromPref(value as? String) != TrailGradient.OFF
+            true
+        }
+        gradientHex?.isVisible = TrailGradient.fromPref(gradient?.value) != TrailGradient.OFF
         refresh()
     }
 
@@ -1154,11 +1259,11 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         fun k(key: String) = if (night) Prefs.nightTwin(key) else key
         val ctx = requireContext()
         BackdropStore.remove(ctx, night)
-        preferenceManager.sharedPreferences?.edit()
-            ?.putString(k(Prefs.BACKDROP), "")
-            ?.remove(k(Prefs.BACKDROP_CROP))
-            ?.remove(k(Prefs.BACKDROP_CROP_LANDSCAPE))
-            ?.apply()
+        preferenceManager.sharedPreferences?.edit()?.let { edit ->
+            edit.putString(k(Prefs.BACKDROP), "")
+            for (cut in Prefs.BACKDROP_CROPS) edit.remove(k(cut))
+            edit.apply()
+        }
         refreshBackdropRow(night)
     }
 
@@ -1189,6 +1294,29 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         findPreference<Preference>(Prefs.CLIP_CLEAR)?.setOnPreferenceClickListener {
             ClipVault.clear(requireContext(), "settings")
             Toast.makeText(requireContext(), R.string.pref_clip_cleared, Toast.LENGTH_SHORT).show()
+            true
+        }
+    }
+
+    /**
+     * The comma and period lists offer the kaomoji key only while Keys > Kaomoji and symbols is
+     * on (a stored choice stays shown); the switch's own row refreshes both as it changes.
+     */
+    private fun wireKaomojiKeyModes() {
+        val lists = listOfNotNull(findPreference<ListPreference>(Prefs.COMMA_MODE), findPreference<ListPreference>(Prefs.PERIOD_MODE))
+        if (lists.isEmpty()) return
+        val full = lists.map { it.entries.toList() to it.entryValues.map { v -> v.toString() } }
+        fun apply(mode: String) {
+            for ((list, all) in lists.zip(full)) {
+                val keep = KaomojiOffer.keyModes(all.second, mode, list.value)
+                list.entries = keep.map { all.first[it] }.toTypedArray()
+                list.entryValues = keep.map { all.second[it] }.toTypedArray()
+            }
+        }
+        val prefs = preferenceManager.sharedPreferences ?: return
+        apply(KaomojiOffer.mode(prefs))
+        findPreference<ListPreference>(Prefs.KAOMOJI)?.setOnPreferenceChangeListener { _, value ->
+            apply(ExtraCatalog.mode(value as? String))
             true
         }
     }
@@ -1292,15 +1420,18 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         private const val BACKDROP_ROW_KEY = "pref_backdrop_image"
         private const val BACKDROP_ROW_NIGHT_KEY = "pref_backdrop_image_night"
         private const val CUSTOM_TRAIL = "custom"
-        private const val LANDSCAPE_PREVIEW_KEY = "pref_size_preview_landscape"
-        private val SIZE_PREVIEW_KEYS = listOf("pref_size_preview", LANDSCAPE_PREVIEW_KEY, "pref_bar_preview")
-        private val SIZE_SLIDERS = listOf(
-            Prefs.KEYBOARD_HEIGHT_PCT, Prefs.KEYBOARD_HEIGHT_PCT_LANDSCAPE, Prefs.SUGGESTION_BAR_DP,
-            Prefs.SIDE_PAD_DP, Prefs.BOTTOM_PAD_DP, Prefs.DRAG_HANDLE_DP, Prefs.LANDSCAPE_SPLIT_GAP_PCT,
-            Prefs.HOME_ROW_SPREAD_PCT,
-        ) + Prefs.LANDSCAPE_TWINS.map(Prefs::landscapeTwin)
+        private const val BAR_PREVIEW_KEY = "pref_bar_preview"
+        private val SIZE_PREVIEW_KEYS = Posture.values().map(SizeGroups::previewKey) + BAR_PREVIEW_KEY
+
+        /** Every posture's sliders: each persists while the thumb moves, so its preview follows. */
+        private val SIZE_SLIDERS = Posture.values().flatMap { posture ->
+            (Prefs.POSTURE_KEYS - Prefs.LAYOUT_MODE + Prefs.LANDSCAPE_SPLIT_GAP_PCT).map { Prefs.postureKey(it, posture) }
+        }.distinct()
         private const val VERSION_KEY = "pref_version"
         private const val CHANGED_SCREEN = "pref_group_changed"
+
+        // A preset's line under its name, a little smaller, so the names scan first.
+        private const val FEEL_LINE_SIZE = 0.85f
         private const val CHANGED_NOTE_KEY = "pref_changed_note"
         private const val CHANGED_RESET_ALL_KEY = "pref_changed_reset_all"
         private const val ANDROID_NS = "http://schemas.android.com/apk/res/android"

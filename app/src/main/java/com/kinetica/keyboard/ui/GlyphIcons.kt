@@ -125,8 +125,9 @@ internal class GlyphIcons(private val context: Context) {
             EditorAction.EDIT_PAGE -> R.drawable.ic_action_open_with
             EditorAction.SELECT_MODE -> R.drawable.ic_action_select
             EditorAction.CLIPS -> R.drawable.ic_action_assignment
-            // No Material symbol for escape; the case cells read as what they do.
-            EditorAction.ESCAPE,
+            EditorAction.WORD_SHEET -> R.drawable.ic_action_match_case
+            // No Material symbol for escape or a kaomoji; the case cells read as what they do.
+            EditorAction.ESCAPE, EditorAction.KAOMOJI,
             EditorAction.CASE_LOWER, EditorAction.CASE_TITLE, EditorAction.CASE_UPPER,
             -> null
         }

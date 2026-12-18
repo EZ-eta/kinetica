@@ -28,7 +28,8 @@ import android.annotation.SuppressLint
 import android.content.SharedPreferences
 
 /**
- * Landscape's own sizes, started from the portrait ones so nothing moves on upgrade.
+ * Landscape's own sizes and layout mode, started from the portrait ones so nothing moves on
+ * upgrade.
  */
 object OrientationPrefs {
 
@@ -47,6 +48,13 @@ object OrientationPrefs {
             val value = stored[key] as? Int ?: continue
             if (twin in stored) continue
             e.putInt(twin, value)
+            changed = true
+        }
+        // The layout mode was one for both orientations until each posture kept its own.
+        val mode = stored[Prefs.LAYOUT_MODE] as? String
+        val modeTwin = Prefs.landscapeTwin(Prefs.LAYOUT_MODE)
+        if (mode != null && modeTwin !in stored) {
+            e.putString(modeTwin, mode)
             changed = true
         }
         if (changed) e.commit()

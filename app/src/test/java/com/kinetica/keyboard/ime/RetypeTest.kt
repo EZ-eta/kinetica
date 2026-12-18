@@ -302,7 +302,7 @@ class RetypeTest {
             .firstOrNull { Files.exists(it) } ?: return
         val edits = String(Files.readAllBytes(root.resolve("ime/WordEdits.kt")))
         assertTrue(edits.contains("if (!ime.config.retypeChain || midWord || ime.wordState.tentativeLength > 0) return -1"))
-        assertTrue(edits.contains("if (ime.config.backspacePunctuationStops) DeleteSpan.pieces(before, 1) else DeleteSpan.words(before, 1)"))
+        assertTrue(edits.contains("return DeleteSpan.back(before, ime.config.wordSlideStops.granularity)"))
         assertTrue(edits.contains("retypeTail = null\n            ime.commit.abandonWord()"))
         assertEquals(false, Prefs.DEFAULT_RETYPE_CHAIN)
     }

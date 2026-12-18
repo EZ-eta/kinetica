@@ -30,6 +30,7 @@ import android.util.Log
 import com.kinetica.keyboard.data.DictionaryStore
 import com.kinetica.keyboard.data.ImportGuard
 import com.kinetica.keyboard.data.KineticaDb
+import com.kinetica.keyboard.data.NextPass
 import com.kinetica.keyboard.data.UserBigram
 import com.kinetica.keyboard.data.UserWord
 import com.kinetica.keyboard.engine.Alphabet
@@ -90,6 +91,14 @@ internal class ResidentDictionaries(
         private set
     private var extraCounts = ConcurrentHashMap<String, Int>()
     private var extraPairs = ConcurrentHashMap<String, Int>()
+
+    /**
+     * Live next-word passes for every resident, keyed as the pairs, rebuilt at each install from the
+     * resident languages' rows; written by [Learner.notePass]. Empty with phrase learning off.
+     */
+    @Volatile
+    var nextPasses = ConcurrentHashMap<String, Int>()
+        private set
     var extraLanguage: String? = null
         private set
 
@@ -215,14 +224,17 @@ internal class ResidentDictionaries(
                 val guarded = ImportGuard.withFallback(imports, ::markImportFailed) { open ->
                     // An import replaces the bundled list its tail was cut against: no tail under one.
                     // Tails first: a learned word only a tail holds merges into its list in the tail's spelling.
-                    val tails = listOfNotNull(mainInputs, altInputs, extraInputs).filter { it.lang !in open }.mapNotNull(::loadTail)
+                    val lists = listOfNotNull(mainInputs, altInputs, extraInputs)
+                    val tails = lists.filter { it.lang !in open }.mapNotNull(::loadTail)
                     val tailBy = tails.associate { it.inputs.lang to it.built }
                     val main = mainInputs.copy(opened = lang in open)
+                    val untailed = lists.map { it.lang }.filter { it in open && "$it$TAIL_SUFFIX" in shippedTails }
                     Built(
                         checkNotNull(reuse.take(scope, main) { buildResident(main, open, tailBy) }),
                         altInputs?.let { loadResident(scope, it.copy(opened = it.lang in open), open, tailBy, "secondary") },
                         extraInputs?.let { loadResident(scope, it.copy(opened = it.lang in open), open, tailBy, "third") },
                         tails,
+                        untailed,
                     )
                 }
                 if (guarded.fellBack.isNotEmpty()) {
@@ -271,10 +283,18 @@ internal class ResidentDictionaries(
                         extraLang?.let { learnedCases[it] = ConcurrentHashMap(casesOf(extraRows)) }
                         val pairs = pairMap(pairRows)
                         personalPairs = pairs
+                        // One map for every resident: a pass is about the words, the language only
+                        // says whose reset takes it. Two languages' rows for one pair keep the larger.
+                        val passMap = ConcurrentHashMap<String, Int>()
+                        for (r in read.values.flatMap { it.passes }) {
+                            passMap.merge(WordPredictor.pairKey(r.prev, r.next), r.passes, ::maxOf)
+                        }
+                        nextPasses = passMap
                         val p = WordPredictor(
                             dict.trie, bigrams, geometry(), dict.forms, counts, pairs, lang, dict.learned,
                             tail = tailOf(lang, counts, pairs),
                             blockedSlips = dict.blockedSlips,
+                            nextPasses = passMap,
                         ).also {
                             strokeApostrophes(it, strokes)
                             it.tapOnly = config().tapTolerance
@@ -296,6 +316,7 @@ internal class ResidentDictionaries(
                                 language = detectLang ?: "", learnedOnly = d.learned,
                                 tail = tailOf(detectLang, altCounts, altPairs),
                                 blockedSlips = d.blockedSlips,
+                                nextPasses = passMap,
                             ).also { s ->
                                 strokeApostrophes(s, strokes)
                                 s.tapOnly = config().tapTolerance
@@ -314,6 +335,7 @@ internal class ResidentDictionaries(
                                 language = extraLang ?: "", learnedOnly = d.learned,
                                 tail = tailOf(extraLang, xCounts, xPairs),
                                 blockedSlips = d.blockedSlips,
+                                nextPasses = passMap,
                             ).also { x ->
                                     strokeApostrophes(x, strokes)
                                     x.tapOnly = config().tapTolerance
@@ -331,9 +353,12 @@ internal class ResidentDictionaries(
                         }
                         DecodeTrace.log {
                             "  userdict tails kept=${built.tails.filter { it.kept }.joinToString(",") { it.inputs.lang }}" +
-                                " built=${built.tails.filterNot { it.kept }.joinToString(",") { it.inputs.lang }}"
+                                " built=${built.tails.filterNot { it.kept }.joinToString(",") { it.inputs.lang }}" +
+                                // A shipped tail left out under an import: the gate read a German import as a missing tail.
+                                (if (built.untailed.isEmpty()) "" else " import=${built.untailed.joinToString(",")}")
                         }
                         for ((l, r) in read) DecodeTrace.log { "  userdict rows lang=$l ${r.tally}" }
+                        for (l in read.keys) DecodeTrace.log { capitalTally(l, lang) }
                         if (learns.isNotEmpty()) DecodeTrace.log { "  userdict install replay learns=${learns.size}" }
                         if (stale.isNotEmpty()) {
                             DecodeTrace.log { "  userdict stale words=${stale.joinToString(",")} src=install" }
@@ -398,6 +423,9 @@ internal class ResidentDictionaries(
         lang == extraLanguage && lang != active -> extraPredictor
         else -> predictor
     }
+
+    /** The resident predictors the decode reads: the active one, the second and the third. */
+    fun lists(): List<WordPredictor> = listOfNotNull(predictor, secondaryPredictor, extraPredictor)
 
     /** Whether a resident list, not a tail, holds [word] as a slip row. */
     fun spellsSlipRow(word: String): Boolean =
@@ -480,6 +508,8 @@ internal class ResidentDictionaries(
         val alt: ResidentReuse.Taken<Pair<LoadedDictionary, BigramTable>>?,
         val extra: ResidentReuse.Taken<Pair<LoadedDictionary, BigramTable>>?,
         val tails: List<ResidentReuse.Taken<LoadedDictionary>>,
+        /** The languages whose shipped tail an opened import left out. */
+        val untailed: List<String>,
     )
 
     /**
@@ -600,6 +630,14 @@ internal class ResidentDictionaries(
         emptyList()
     }
 
+    /** Next-word passes for [lang], the most recent first, or none when the store is unavailable. */
+    private fun nextPassRows(lang: String): List<NextPass> = try {
+        KineticaDb.get(context).nextPasses().recent(lang, USER_PAIR_LIMIT)
+    } catch (e: RuntimeException) {
+        Log.w(KineticaIME.TAG, "pass store unavailable for $lang", e)
+        emptyList()
+    }
+
     private fun pairMap(rows: List<UserBigram>): ConcurrentHashMap<String, Int> {
         val out = ConcurrentHashMap<String, Int>(rows.size * 2 + 1)
         // Folded keys, so two spellings of one pair add up instead of overwriting.
@@ -622,7 +660,12 @@ internal class ResidentDictionaries(
     }
 
     /** One list's rows, and [tally], how many each read returned, for the trace. */
-    private class UserRows(val words: List<UserWord>, val pairs: List<UserBigram>, val tally: String)
+    private class UserRows(
+        val words: List<UserWord>,
+        val pairs: List<UserBigram>,
+        val tally: String,
+        val passes: List<NextPass> = emptyList(),
+    )
 
     /** [lang]'s learned words and, with [phrases], pairs. An unavailable store is no rows. */
     private fun readUserRows(lang: String, phrases: Boolean): UserRows {
@@ -632,7 +675,29 @@ internal class ResidentDictionaries(
             Log.w(KineticaIME.TAG, "user dictionary unavailable for $lang", e)
             UserRows(emptyList(), emptyList(), "unavailable")
         }
-        return UserRows(read.words, if (phrases) userBigramRows(lang) else emptyList(), read.tally)
+        return UserRows(
+            read.words,
+            if (phrases) userBigramRows(lang) else emptyList(),
+            read.tally,
+            if (phrases) nextPassRows(lang) else emptyList(),
+        )
+    }
+
+    /** The DEV line on [lang]'s learned capitals as the load placed them: leading, second, set by hand. */
+    private fun capitalTally(lang: String, active: String): String {
+        val p = predictorFor(lang, active)
+        var lead = 0
+        var second = 0
+        var locked = 0
+        for ((w, c) in casesFor(lang)) {
+            when (c.tier(p?.listHoldsLowercase(w) == true)) {
+                DictionaryLoader.CapitalTier.LEADS -> lead++
+                DictionaryLoader.CapitalTier.SECOND -> second++
+                DictionaryLoader.CapitalTier.NONE -> Unit
+            }
+            if (c.locked) locked++
+        }
+        return "  userdict capitals lang=$lang lead=$lead second=$second locked=$locked"
     }
 
     private fun casesOf(rows: List<UserWord>): Map<String, DictionaryLoader.LearnedCase> =

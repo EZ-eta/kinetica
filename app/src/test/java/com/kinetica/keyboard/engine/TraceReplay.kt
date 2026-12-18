@@ -77,6 +77,20 @@ object TraceReplay {
     fun allTaps(buffer: String): Boolean = !buffer.contains("swipe[")
 
     /**
+     * A buffer's shape, as the DEV `latency` line names it: P taps only, S one stroke alone, T both
+     * thumbs with a stroke, M the rest. The probes split their timing by it, as the phone's map does.
+     */
+    fun kindOf(tokens: List<InputToken>): String {
+        val swipes = tokens.count { it is SwipeToken }
+        return when {
+            swipes == 0 -> "P"
+            swipes == 1 && tokens.size == 1 -> "S"
+            tokens.map { it.streamId }.distinct().size == 2 -> "T"
+            else -> "M"
+        }
+    }
+
+    /**
      * The board an all-tap buffer is read on: the row's own, else its capture's, else QWERTY at
      * the phone's row pitch. A replayed tap sits on its key's centre, so the board's distances
      * decide which keys it reaches: the 1.5 kw grid put `i` 1.58 kw from `j`, the phone's boards

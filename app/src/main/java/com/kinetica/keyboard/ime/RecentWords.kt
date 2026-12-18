@@ -193,6 +193,22 @@ internal fun wordsBefore(
 }
 
 /**
+ * [wordsBefore], kept only when [alignRecent] places every word it found; else none. A seed the
+ * chips cannot place is seeded again at the next push, and its decode's fill pushes again: a word
+ * the cursor cuts looped decodes for as long as the cursor stayed there.
+ */
+internal fun seedableWords(
+    before: CharSequence,
+    pending: Int,
+    max: Int,
+    letterAfter: Boolean = false,
+    cut: Boolean = false,
+): List<String> {
+    val found = wordsBefore(before, pending, max, letterAfter, cut)
+    return if (alignRecent(before, pending, found).size == found.size) found else emptyList()
+}
+
+/**
  * What replaces the last [span] characters of [before] when the word starting there, [oldLength]
  * long, becomes [replacement]: the replacement and everything after the old word, unchanged.
  */

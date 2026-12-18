@@ -136,13 +136,13 @@ class SpacebarCursorControllerTest {
         assertEquals(listOf(1 to false), r.steps)
     }
 
-    // The spaceless space: the left 30% of the key ends the word and writes no
-    // space. The key here is 100 wide from x=0, so the zone is x < 30.
+    // The spaceless space: the key's left part ends the word and writes no space. The
+    // zone here ends at x = 30.
 
     @Test
     fun theZoneIsInertUntilItIsTurnedOn() {
         val r = Recorder()
-        r.controller.onDown(10f, 0f, 100f)
+        r.controller.onDown(10f, 30f)
         assertEquals(SpacebarCursorController.Lift.SPACE, r.controller.onUp())
     }
 
@@ -150,7 +150,7 @@ class SpacebarCursorControllerTest {
     fun aTapInTheLeftThirdIsASpacelessSpace() {
         val r = Recorder()
         r.controller.spacelessZone = true
-        r.controller.onDown(10f, 0f, 100f)
+        r.controller.onDown(10f, 30f)
         assertEquals(SpacebarCursorController.Lift.SPACELESS, r.controller.onUp())
     }
 
@@ -158,7 +158,7 @@ class SpacebarCursorControllerTest {
     fun aTapPastTheZoneIsAnOrdinarySpace() {
         val r = Recorder()
         r.controller.spacelessZone = true
-        r.controller.onDown(50f, 0f, 100f)
+        r.controller.onDown(50f, 30f)
         assertEquals(SpacebarCursorController.Lift.SPACE, r.controller.onUp())
     }
 
@@ -167,7 +167,7 @@ class SpacebarCursorControllerTest {
         // A slide moves the cursor, so it may not also end a word.
         val r = Recorder()
         r.controller.spacelessZone = true
-        r.controller.onDown(10f, 0f, 100f)
+        r.controller.onDown(10f, 30f)
         r.controller.onMove(18f)
         r.controller.onMove(58f)
         assertEquals(SpacebarCursorController.Lift.SLIDE, r.controller.onUp())

@@ -55,11 +55,31 @@ object DecodeTrace {
     @PublishedApi
     internal val MUTED = ArrayList<String>(0)
 
+    /**
+     * Nanoseconds this thread has spent building and writing lines, a running total read as differences.
+     * The DEV build appends every line to a file on the thread that writes it, so a decode's own time holds
+     * its lines' cost.
+     */
+    @PublishedApi
+    internal val spent = object : ThreadLocal<LongArray>() {
+        override fun initialValue() = LongArray(1)
+    }
+
+    /** This thread's running total of time spent on lines, in ns. */
+    fun spentNs(): Long = spent.get()!![0]
+
+    @PublishedApi
+    internal fun spend(sinceNs: Long) {
+        spent.get()!![0] += System.nanoTime() - sinceNs
+    }
+
     inline fun log(message: () -> String) {
         val s = sink ?: return
         val held = heldLines.get()
         if (held === MUTED) return
+        val t0 = System.nanoTime()
         if (held != null) held.add(message()) else s(message())
+        spend(t0)
     }
 
     /**
@@ -97,6 +117,8 @@ object DecodeTrace {
     /** Writes lines [holding] kept back, in order. */
     fun write(lines: List<String>) {
         val s = sink ?: return
+        val t0 = System.nanoTime()
         for (l in lines) s(l)
+        spend(t0)
     }
 }

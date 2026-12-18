@@ -24,6 +24,7 @@
 
 package com.kinetica.keyboard.ime
 
+import com.kinetica.keyboard.engine.DictionaryLoader.CapitalTier
 import com.kinetica.keyboard.engine.DictionaryLoader.LearnedCase
 import com.kinetica.keyboard.engine.KineticaConstants
 import com.kinetica.keyboard.keys.AutoCapitalization
@@ -83,6 +84,14 @@ internal fun caseVote(
     return CaseVote(1, committed)
 }
 
+/**
+ * Whether [word] is a spelling the dictionary holds as written, for [caseVote]: [holdsExactly]
+ * asks the trie, which also holds the word's [learned] capital as a form. That one is the user's,
+ * so picking it from behind its lowercase is a vote.
+ */
+internal fun heldAsWritten(word: String, holdsExactly: Boolean, learned: String?): Boolean =
+    holdsExactly && word != learned
+
 /** A capital past the first letter, beside a lowercase one: `GitHub`, not `Hello` or `NASA`. */
 internal fun hasInnerCapital(word: String): Boolean =
     word.drop(1).any { it.isUpperCase() } && word.any { it.isLowerCase() }
@@ -92,10 +101,17 @@ internal fun hasInnerCapital(word: String): Boolean =
  * settled one instead of replacing it, one vote down per commit: one shift slip, `MArk`, must
  * not take the lead from `Mark`. An unsettled one is replaced. A down vote is a step, so
  * [CaseVote.FORGET] drops it to the floor and keeps the spelling.
+ *
+ * A case set by hand ([LearnedCase.locked]) takes no vote. Only a shift-down, itself by hand,
+ * unlocks a locked capital, to the floor; a locked lowercase has nothing to drop.
  */
 internal fun nextCase(old: LearnedCase?, case: CaseVote): LearnedCase? {
     val low = KineticaConstants.CASE_VOTES_LOW
     val high = KineticaConstants.CASE_VOTES_HIGH
+    if (old != null && old.locked) {
+        val capital = old.display != old.display.lowercase()
+        return if (case == CaseVote.FORGET && capital) old.copy(votes = low) else null
+    }
     return when {
         case.vote == 0 -> null
         case.vote < 0 -> old?.copy(votes = (old.votes + case.vote).coerceIn(low, high))
@@ -107,21 +123,29 @@ internal fun nextCase(old: LearnedCase?, case: CaseVote): LearnedCase? {
     }?.takeIf { it != old }
 }
 
-/** Whether a learned capital leads its word. */
+/** Whether a learned capital has standing: it leads a new word, or is offered behind a list word. */
 internal fun settled(case: LearnedCase?): Boolean =
     case != null && case.votes >= KineticaConstants.LEARNED_CAPITAL_MIN_VOTES
 
-/** Whether the capital the decode leads with differs between [old] and [new]. */
+/** [case]'s tier; none for no capital. */
+internal fun tierOf(case: LearnedCase?, listWord: Boolean): CapitalTier = case?.tier(listWord) ?: CapitalTier.NONE
+
+/**
+ * Whether the load would place [old] and [new] differently, for a list word or a new one alike:
+ * the vote does not know which the word is, and a reload too many is cheap.
+ */
 internal fun leadChanged(old: LearnedCase?, new: LearnedCase?): Boolean =
-    settled(old) != settled(new) || (settled(new) && new?.display != old?.display)
+    tierOf(old, false) != tierOf(new, false) || tierOf(old, true) != tierOf(new, true) ||
+        (tierOf(new, true) != CapitalTier.NONE && new?.display != old?.display)
 
 /**
  * The learned capital a tapped [word] takes, or null: written all lowercase, and its capital
- * settled. A word typed with its own capital, a capital still unsettled, or a word whose case
- * the user set by hand ([chosen]) keeps the letters.
+ * leading ([listWord]: the bundled list holds the word lowercase, so its bar is higher). A word
+ * typed with its own capital, a capital that does not lead, or a word whose case the user set by
+ * hand in the text ([chosen]) keeps the letters.
  */
-internal fun learnedCapital(word: String, learned: LearnedCase?, chosen: Boolean = false): String? {
-    if (chosen || !settled(learned) || learned == null) return null
+internal fun learnedCapital(word: String, learned: LearnedCase?, chosen: Boolean = false, listWord: Boolean = false): String? {
+    if (chosen || learned == null || learned.tier(listWord) != CapitalTier.LEADS) return null
     if (word != word.lowercase() || learned.display.lowercase() != word || learned.display == word) return null
     return learned.display
 }

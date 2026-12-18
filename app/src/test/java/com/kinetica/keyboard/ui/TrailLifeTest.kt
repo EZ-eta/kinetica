@@ -64,19 +64,19 @@ class TrailLifeTest {
 
     /**
      * The view paths have no JVM reach, so their lines are read: the renderer ages points through
-     * [TrailLife] and dates the kept ones to the release, every word end releases, and a field that
-     * teaches nothing keeps nothing. Read off disk: a fail-first check needs `--rerun-tasks`.
+     * [TrailLife] and dates the kept ones to the release, every word end releases, and the field's
+     * own rule decides where a trail is kept. Read off disk: a fail-first check needs `--rerun-tasks`.
      */
     @Test
     fun theWordEndReleasesTheKeptTrail() {
         val renderer = source("ui/TrailRenderer.kt")
         assertTrue(renderer.contains("TrailLife.strength(p.kept, p.t, now)"))
-        assertTrue(renderer.contains("TrailLife.expired(trail.first().kept, trail.first().t, now)"))
+        assertTrue(renderer.contains("TrailLife.expired(trail.first().kept, trail.first().t, now, style.lifeMs)"))
         val release = renderer.substring(renderer.indexOf("fun release("))
         assertTrue("a released point keeps its old date", release.substring(0, release.indexOf("\n    }\n")).contains("p.t = now"))
         val ime = source("ime/KineticaIME.kt")
-        val ended = ime.substring(ime.indexOf("internal fun wordEnded()"))
+        val ended = ime.substring(ime.indexOf("internal fun wordEnded("))
         assertTrue("a word end keeps the trail", ended.substring(0, ended.indexOf("\n    }\n")).contains("keyboardView?.releaseTrail()"))
-        assertTrue(source("ime/KeyboardViews.kt").contains("kv.keepTrail = ime.config.keepTrail && !ime.editorState.teachesNothing"))
+        assertTrue(source("ime/KeyboardViews.kt").contains("kv.keepTrail = ime.config.keepTrail && ime.editorState.keepsTrail"))
     }
 }

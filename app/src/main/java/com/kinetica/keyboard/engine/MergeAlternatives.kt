@@ -825,8 +825,8 @@ object MergeAlternatives {
      */
     class Cut internal constructor(
         val head: SwipeToken,
-        private val src: SwipeToken,
-        private val from: Int,
+        internal val src: SwipeToken,
+        internal val from: Int,
         private val resampler: DtwMatcher,
     ) {
         /** The tail's [SwipeToken.tStart], known before it is built. */

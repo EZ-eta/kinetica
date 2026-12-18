@@ -48,6 +48,19 @@ object EmojiAssetFiles {
 
     val catalog: EmojiCatalog by lazy { EmojiCatalog.parse(lines("emoji.tsv").asSequence()) }
 
+    val kaomoji: EmojiCatalog by lazy { EmojiCatalog.parse(lines("kaomoji.tsv").asSequence()) }
+
+    val symbols: EmojiCatalog by lazy { EmojiCatalog.parse(lines("symbols.tsv").asSequence()) }
+
+    /** The second set as the panes search it: kaomoji, then symbols, on their own words. */
+    val extraSources: List<EmojiSearch.Source> by lazy {
+        listOf(kaomoji, symbols).map { EmojiSearch.Source(it.entries, listOf(it.ownWords())) }
+    }
+
+    /** The top [n] for [query] in the second set alone. */
+    fun extraTop(query: String, n: Int = EmojiSearch.RESULTS): List<String> =
+        EmojiSearch.rank(query, extraSources, limit = n).map { it.ch }
+
     private val words = HashMap<String, List<EmojiCatalog.Words>>()
 
     fun words(lang: String): List<EmojiCatalog.Words> =

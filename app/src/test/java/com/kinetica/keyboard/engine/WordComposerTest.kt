@@ -281,6 +281,39 @@ class WordComposerTest {
     }
 
     @Test
+    fun aDecodeANewerTokenSupersedesStopsAndTheNewestIsShown() {
+        val queued = ArrayList<Runnable>()
+        val manual = Executor { queued.add(it) }
+        val cap = Capture()
+        val composer = WordComposer(predictor, manual, direct, cap)
+        val lines = ArrayList<String>()
+        var typed = false
+        // The next letter lands while the first decode runs, as a lift does on the phone.
+        DecodeTrace.sink = { line ->
+            lines.add(line)
+            if (!typed && line.startsWith("decode in")) {
+                typed = true
+                composer.onToken(TestData.tap('h', g, 100))
+            }
+        }
+        try {
+            composer.onToken(TestData.tap('t', g, 0))
+            assertEquals(1, queued.size)
+            queued.single().run()
+        } finally {
+            DecodeTrace.sink = null
+        }
+        val outs = lines.filter { it.startsWith("decode out") }
+        assertEquals(2, outs.size)
+        assertTrue(outs[0], outs[0].endsWith(": " + WordPredictor.SUPERSEDED_OUT))
+        assertFalse(outs[1], outs[1].endsWith(WordPredictor.SUPERSEDED_OUT))
+        // One worker task: the stopped decode handed its thread to the newest request, which alone is shown.
+        assertEquals(1, queued.size)
+        assertEquals(1, cap.calls)
+        assertEquals("th", cap.literal)
+    }
+
+    @Test
     fun pendingDecodesAreCoalescedToTheLatestGeneration() {
         // Queue the worker without running it, then type several more letters. Only one
         // executor task should exist, and running it decodes the latest snapshot, not one

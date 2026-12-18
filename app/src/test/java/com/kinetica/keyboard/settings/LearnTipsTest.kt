@@ -77,7 +77,7 @@ class LearnTipsTest {
             "tip_space_after_mark" to "pref_space_after_mark",
             "tip_guess" to null,
             "tip_tap_tolerance" to "pref_tap_tolerance",
-            "tip_shift_slide" to "pref_shift_swaps_slides",
+            "tip_shift_slide" to "pref_shift_slide",
             "tip_spacebar_swipes" to "pref_edge_swipes_screen",
             "tip_shift_recase" to "pref_shift_tap_recases",
             "tip_menu_on_lift" to "pref_hold_menu_on_lift",

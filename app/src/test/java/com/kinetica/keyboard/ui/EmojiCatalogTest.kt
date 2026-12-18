@@ -118,5 +118,21 @@ class EmojiCatalogTest {
         assertEquals(listOf("caffe"), w.name)
         assertEquals(listOf("bevanda", "calda"), w.other)
         assertTrue(w.hand.isEmpty())
+        assertTrue("a line of three columns has no whole keywords", w.whole.isEmpty())
+    }
+
+    @Test
+    fun wholeKeywordsAreTheFourthColumnFolded() {
+        val w = EmojiCatalog.parseWords(sequenceOf("\tCaffè\tbevanda calda\tCaffè thè")).single()
+        assertEquals(listOf("caffe", "the"), w.whole)
+    }
+
+    @Test
+    fun everyKeywordFileCarriesWholeKeywords() {
+        // `pizza` is a one-word CLDR name in every language that spells it so.
+        for (lang in EmojiAssetFiles.LANGS) {
+            val words = EmojiCatalog.parseWords(EmojiAssetFiles.lines("kw_$lang.tsv").asSequence())
+            assertTrue("$lang has whole keywords", words.count { it.whole.isNotEmpty() } > words.size / 2)
+        }
     }
 }

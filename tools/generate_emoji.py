@@ -26,6 +26,7 @@
 Produces:
   app/src/main/assets/emoji/emoji.tsv       group headers and one line per emoji
   app/src/main/assets/emoji/kw_<lang>.tsv   search words, line N for the emoji on line N
+  app/src/main/assets/emoji/symbols.tsv     text symbols by block, each with its Unicode name
 
 Sources (downloaded, pinned):
   - Unicode emoji-test.txt 16.0 (Unicode License v3): the set, its order and its groups.
@@ -38,6 +39,7 @@ Sources (downloaded, pinned):
     keywords per language. Derived annotations cover flags and ZWJ sequences.
   - tools/emoji_extra_en.tsv: hand-written English words (lol, rofl) kept from the first
     emoji set. Those CLDR lacks are written as a tier ranked above the CLDR words.
+  - Unicode UnicodeData.txt 16.0.0 (Unicode License v3): the text symbols' names.
 
 emoji.tsv:
   @<group> TAB <tab icon>
@@ -46,9 +48,20 @@ The toned column is written only where all five tones, U+1F3FB swapped for U+1F3
 are fully-qualified sequences in emoji-test.txt.
 
 kw_<lang>.tsv, one line per emoji in emoji.tsv order:
-  <hand-written words> TAB <CLDR name words> TAB <other CLDR words>
+  <hand-written words> TAB <CLDR name words> TAB <other CLDR words> TAB <whole keywords>
 Words are lowercase and space-separated, each once. Phrases are split into words
-because search matches word prefixes, which keeps the 14 files near 1.5 MB.
+because search matches word prefixes, which keeps the 14 files near 1.5 MB. The last
+column holds the name and keywords that are one word as CLDR writes them, and the hand
+words: the bar offers an emoji for a typed word only there, so `you` from "thank you"
+offers nothing.
+
+symbols.tsv, the emoji.tsv shape with a column count on each group line:
+  @<group> TAB <tab icon> TAB <columns>
+  <symbol> TAB <lowercase Unicode name>
+A code point emoji-test.txt lists fully-qualified on its own draws as an emoji whatever
+follows it, so it is left out. One listed unqualified takes U+FE0E, the text presentation,
+so the phone draws it as a symbol beside the emoji pane's coloured form.
+--symbols-only writes this file alone and fetches nothing from CLDR.
 """
 
 from __future__ import annotations
@@ -91,6 +104,33 @@ GROUPS = {
     "Symbols": ("Symbols", "\U0001F523"),
     "Flags": ("Flags", "\U0001F3C1"),
 }
+
+UNICODE_DATA_URL = "https://www.unicode.org/Public/16.0.0/ucd/UnicodeData.txt"
+UNICODE_DATA_SHA256 = "ff58e5823bd095166564a006e47d111130813dcf8bf234ef79fa51a870edb48f"
+
+# The text symbols' tabs: name, tab icon, code point ranges. Whole blocks where the block is the
+# set a user means (arrows, geometric shapes); picks from Dingbats and Latin-1 where a block mixes
+# kinds. Eight to a row, as the emoji grid.
+SYMBOL_COLUMNS = 8
+SYMBOL_GROUPS = (
+    ("Arrows", "\u2192", ((0x2190, 0x21FF),)),
+    ("Math", "\u2211", ((0x00B1, 0x00B1), (0x00D7, 0x00D7), (0x00F7, 0x00F7), (0x00AC, 0x00AC), (0x2200, 0x22FF))),
+    ("Checks", "\u2713", ((0x2610, 0x2612), (0x2713, 0x2718))),
+    ("Stars", "\u2605", ((0x2605, 0x2606), (0x2726, 0x274B))),
+    ("Currency", "\u20ac", ((0x0024, 0x0024), (0x00A2, 0x00A5), (0x20A0, 0x20C0))),
+    ("Shapes", "\u25a0", ((0x25A0, 0x25FF),)),
+    ("Letterlike", "\u2103", ((0x2100, 0x214F),)),
+    ("Scripts", "\u00b2", ((0x00B9, 0x00B9), (0x00B2, 0x00B3), (0x2070, 0x209F))),
+    ("Fractions", "\u00bd", ((0x00BC, 0x00BE), (0x2150, 0x215F), (0x2189, 0x2189))),
+    ("Typographic", "\u00a7", (
+        (0x00A7, 0x00A7), (0x00B6, 0x00B6), (0x00A9, 0x00A9), (0x00AE, 0x00AE), (0x00B0, 0x00B0),
+        (0x00AB, 0x00AB), (0x00BB, 0x00BB), (0x00A1, 0x00A1), (0x00BF, 0x00BF), (0x00B7, 0x00B7),
+        (0x2010, 0x205E),
+    )),
+)
+# Format, control, marks and spaces type nothing a user can see in a cell.
+SYMBOL_SKIP_CATEGORIES = ("Cc", "Cf", "Mn", "Me", "Zs", "Zl", "Zp")
+TEXT_PRESENTATION = "\ufe0e"
 
 SKIN_TONES = range(0x1F3FB, 0x1F400)
 WORD_SPLIT = re.compile("[\\s:,.;!?()\\[\\]\"\u201c\u201d\u00ab\u00bb\u201e\\-\u2013\u2014/\u2019']+")
@@ -167,6 +207,16 @@ def words(phrases: list[str]) -> list[str]:
     return list(seen)
 
 
+def whole(phrases: list[str]) -> list[str]:
+    """The phrases that are one word, lowercase, each once."""
+    seen: dict[str, None] = {}
+    for p in phrases:
+        parts = [w for w in WORD_SPLIT.split(p.lower()) if w]
+        if len(parts) == 1:
+            seen.setdefault(parts[0], None)
+    return list(seen)
+
+
 def annotations(lang: str, cache: Path | None) -> dict[str, tuple[list[str], list[str]]]:
     """Emoji, with variation selectors stripped, to its name and its keywords."""
     merged: dict[str, tuple[list[str], list[str]]] = {}
@@ -198,12 +248,66 @@ def extras(path: Path) -> dict[str, list[str]]:
     return out
 
 
+def emoji_singles(text: str) -> tuple[set[int], set[int]]:
+    """Single code points emoji-test.txt lists, as (fully-qualified, unqualified)."""
+    full: set[int] = set()
+    plain: set[int] = set()
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        cps, rest = line.split(";", 1)
+        parts = cps.split()
+        if len(parts) != 1:
+            continue
+        status = rest.partition("#")[0].strip()
+        if status == "fully-qualified":
+            full.add(int(parts[0], 16))
+        elif status == "unqualified":
+            plain.add(int(parts[0], 16))
+    return full, plain
+
+
+def unicode_names(text: str) -> dict[int, tuple[str, str]]:
+    """Code point to (name, general category). Ranges (<..., First>) hold no symbol and are skipped."""
+    out: dict[int, tuple[str, str]] = {}
+    for line in text.splitlines():
+        f = line.split(";")
+        if len(f) < 3 or f[1].startswith("<"):
+            continue
+        out[int(f[0], 16)] = (f[1], f[2])
+    return out
+
+
+def symbols_tsv(names: dict[int, tuple[str, str]], emoji_text: str) -> tuple[str, int]:
+    full, plain = emoji_singles(emoji_text)
+    lines: list[str] = []
+    count = 0
+    seen: set[int] = set()
+    for group, icon, ranges in SYMBOL_GROUPS:
+        lines.append(f"@{group}\t{icon}\t{SYMBOL_COLUMNS}")
+        for lo, hi in ranges:
+            for cp in range(lo, hi + 1):
+                entry = names.get(cp)
+                if entry is None or cp in full or cp in seen:
+                    continue
+                name, category = entry
+                if category in SYMBOL_SKIP_CATEGORIES:
+                    continue
+                seen.add(cp)
+                ch = chr(cp) + (TEXT_PRESENTATION if cp in plain else "")
+                lines.append(f"{ch}\t{name.lower()}")
+                count += 1
+    return "\n".join(lines) + "\n", count
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out-dir", type=Path, default=root / "app/src/main/assets/emoji")
     parser.add_argument("--emoji-test-file", type=Path, help="local copy of emoji-test.txt 16.0 (skips download)")
     parser.add_argument("--cache-dir", type=Path, help="keeps the CLDR downloads, read back on the next run")
+    parser.add_argument("--unicode-data-file", type=Path, help="local copy of UnicodeData.txt 16.0.0 (skips download)")
+    parser.add_argument("--symbols-only", action="store_true", help="write symbols.tsv alone, no CLDR fetch")
     parser.add_argument("--dry-run", action="store_true", help="report sizes without writing files")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -213,7 +317,17 @@ def main() -> int:
     if digest != EMOJI_TEST_SHA256:
         log.error("emoji-test.txt sha256 %s, expected %s", digest, EMOJI_TEST_SHA256)
         return 1
-    entries = parse_emoji_test(raw.decode("utf-8"))
+    emoji_text = raw.decode("utf-8")
+    ucd = args.unicode_data_file.read_bytes() if args.unicode_data_file else fetch(UNICODE_DATA_URL)
+    digest = hashlib.sha256(ucd).hexdigest()
+    if digest != UNICODE_DATA_SHA256:
+        log.error("UnicodeData.txt sha256 %s, expected %s", digest, UNICODE_DATA_SHA256)
+        return 1
+    symbols, n_symbols = symbols_tsv(unicode_names(ucd.decode("utf-8")), emoji_text)
+    log.info("%d text symbols", n_symbols)
+    if args.symbols_only:
+        return write_files({"symbols.tsv": symbols}, args.out_dir, args.dry_run)
+    entries = parse_emoji_test(emoji_text)
     if args.cache_dir:
         args.cache_dir.mkdir(parents=True, exist_ok=True)
 
@@ -225,7 +339,7 @@ def main() -> int:
             icon = next(icon for tab, icon in GROUPS.values() if tab == g)
             lines.append(f"@{g}\t{icon}")
         lines.append(f"{ch}\t{name}\t{toned}" if toned else f"{ch}\t{name}")
-    files = {"emoji.tsv": "\n".join(lines) + "\n"}
+    files = {"emoji.tsv": "\n".join(lines) + "\n", "symbols.tsv": symbols}
 
     hand = extras(Path(__file__).resolve().parent / "emoji_extra_en.tsv")
     for lang in LANGS:
@@ -242,19 +356,25 @@ def main() -> int:
             # A hand word ranks first only where CLDR lacks it: most of them repeat the name
             # (`heart` on every heart), and kept there they would lift the rarer hearts above the red one.
             top = [w for w in words(hand.get(key, [])) if w not in named and w not in rest] if lang == "en" else []
-            rows.append(" ".join(top) + "\t" + " ".join(named) + "\t" + " ".join(rest))
+            ones = whole(name + kw + (hand.get(key, []) if lang == "en" else []))
+            rows.append(" ".join(top) + "\t" + " ".join(named) + "\t" + " ".join(rest) + "\t" + " ".join(ones))
         log.info("%s: %d emoji without CLDR words", lang, missing)
         files[f"kw_{lang}.tsv"] = "\n".join(rows) + "\n"
 
+    log.info("%d emoji, %d with skin tones", len(entries), sum(1 for e in entries if e[3]))
+    return write_files(files, args.out_dir, args.dry_run)
+
+
+def write_files(files: dict[str, str], out_dir: Path, dry_run: bool) -> int:
     total = 0
     for name, text in files.items():
         size = len(text.encode("utf-8"))
         total += size
         log.info("%-12s %8d bytes", name, size)
-        if not args.dry_run:
-            args.out_dir.mkdir(parents=True, exist_ok=True)
-            (args.out_dir / name).write_text(text, encoding="utf-8")
-    log.info("%d emoji, %d with skin tones, %d bytes in all", len(entries), sum(1 for e in entries if e[3]), total)
+        if not dry_run:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / name).write_text(text, encoding="utf-8")
+    log.info("%d bytes in all", total)
     return 0
 
 

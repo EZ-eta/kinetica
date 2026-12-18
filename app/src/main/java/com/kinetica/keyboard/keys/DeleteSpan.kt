@@ -33,8 +33,11 @@ package com.kinetica.keyboard.keys
  */
 object DeleteSpan {
 
-    /** What one staged unit is: a character, a word, or a word cut at punctuation. */
-    enum class Granularity { CHARS, WORDS, PIECES }
+    /**
+     * What one staged unit is: a character, a word, a word cut at punctuation, or a word with
+     * every mark around it a step of its own.
+     */
+    enum class Granularity { CHARS, WORDS, PIECES, MARKS }
 
     /** A word's step as shipped, and the setting's bounds. */
     const val WORD_STEP_DP = 40
@@ -128,6 +131,121 @@ object DeleteSpan {
             Granularity.CHARS -> end - grapheme(text, end)
             Granularity.WORDS -> wordStart(text, end)
             Granularity.PIECES -> pieceStart(text, end)
+            Granularity.MARKS -> markStart(text, end)
+        }
+    }
+
+    /** Length of one unit of [granularity] at the end of [text]: a slide step back from the cursor. */
+    fun back(text: CharSequence, granularity: Granularity): Int = step(text, text.length, granularity)
+
+    /** Length of one unit of [granularity] at the start of [text]: the spacebar's step forward. */
+    fun forward(text: CharSequence, granularity: Granularity): Int = when (granularity) {
+        Granularity.CHARS -> if (text.isEmpty()) 0 else clusterEnd(text, 0)
+        Granularity.WORDS -> wordsForward(text, 1)
+        Granularity.PIECES -> piecesForward(text, 1)
+        Granularity.MARKS -> marksForward(text, 1)
+    }
+
+    /**
+     * Length of the tail of [text] holding the last [units] marks or words: every punctuation mark
+     * is a step of its own, so `"word" ` goes `" `, `word`, `"`, and `...` takes three steps.
+     *
+     * A word is a piece as in [pieces], a contraction's apostrophe inside it, so `don't` stays
+     * whole. A mark is one grapheme, so an emoji goes whole and a surrogate pair is never split.
+     * Whitespace after a step goes with it; a line break is a step of its own.
+     */
+    fun marks(text: CharSequence, units: Int): Int {
+        if (units <= 0) return 0
+        var i = text.length
+        var n = 0
+        while (n < units && i > 0) {
+            i = markStart(text, i)
+            n++
+        }
+        return text.length - i
+    }
+
+    /** Where the mark step ending at [end] starts: [marks] one unit at a time. */
+    private fun markStart(text: CharSequence, end: Int): Int {
+        var i = backOverSpaces(text, end)
+        val lineBreak = breakEndingAt(text, i)
+        if (lineBreak > 0) return i - lineBreak
+        if (i == 0) return 0
+        val last = grapheme(text, i)
+        if (!isInnerApostrophe(text, i - 1) && !startsPiece(text, i - last)) return i - last
+        while (i > 0) {
+            if (isInnerApostrophe(text, i - 1)) {
+                i--
+                continue
+            }
+            val g = grapheme(text, i)
+            if (g <= 0 || !startsPiece(text, i - g)) break
+            i -= g
+        }
+        return i
+    }
+
+    /**
+     * Length of the head of [text] holding the first [units] marks or words: the forward mirror of
+     * [marks]. A step takes the whitespace before it, then one mark or one word, so it lands where
+     * [marks] lands going back.
+     */
+    fun marksForward(text: CharSequence, units: Int): Int {
+        if (units <= 0) return 0
+        var i = 0
+        var n = 0
+        while (n < units && i < text.length) {
+            while (i < text.length && text[i].isWhitespace() && !isLineBreak(text[i])) i++
+            n++
+            if (i >= text.length) break
+            if (isLineBreak(text[i])) {
+                i += if (text[i] == '\r' && i + 1 < text.length && text[i + 1] == '\n') 2 else 1
+                continue
+            }
+            if (!isInnerApostrophe(text, i) && !startsPiece(text, i)) {
+                i = clusterEnd(text, i)
+                continue
+            }
+            while (i < text.length) {
+                if (isInnerApostrophe(text, i)) {
+                    i++
+                    continue
+                }
+                if (!startsPiece(text, i)) break
+                i = clusterEnd(text, i)
+            }
+        }
+        return i
+    }
+
+    /**
+     * End of the character starting at [start], cut as [grapheme] cuts walking back: the furthest
+     * code point end whose character, read back, starts at [start]. A joined emoji only reads as one
+     * from its last part, so the scan looks [CLUSTER_LOOKAHEAD] chars ahead, not one code point.
+     */
+    private fun clusterEnd(text: CharSequence, start: Int): Int {
+        var end = start + Character.charCount(Character.codePointAt(text, start))
+        var e = end
+        val limit = minOf(text.length, start + CLUSTER_LOOKAHEAD)
+        while (e < limit) {
+            e += Character.charCount(Character.codePointAt(text, e))
+            if (e - grapheme(text, e) <= start) end = e
+        }
+        return end
+    }
+
+    // The longest emoji sequences, a family with skin tones, run to about 35 chars.
+    private const val CLUSTER_LOOKAHEAD = 64
+
+    /** Whether the code point at [at] belongs to a word: a letter, a digit or a combining mark. */
+    private fun startsPiece(text: CharSequence, at: Int): Boolean {
+        val cp = Character.codePointAt(text, at)
+        return Character.isLetterOrDigit(cp) || when (Character.getType(cp)) {
+            Character.NON_SPACING_MARK.toInt(),
+            Character.COMBINING_SPACING_MARK.toInt(),
+            Character.ENCLOSING_MARK.toInt(),
+            -> true
+            else -> false
         }
     }
 

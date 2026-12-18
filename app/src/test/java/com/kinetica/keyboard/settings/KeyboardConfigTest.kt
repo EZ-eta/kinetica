@@ -68,6 +68,14 @@ class KeyboardConfigTest {
     }
 
     @Test
+    fun kaomojiAndSymbolsAreOffUntilChosenAndAStrangeValueIsOff() {
+        assertEquals("off", MapPrefs.config().kaomoji)
+        assertEquals("tabs", MapPrefs.config(mapOf(Prefs.KAOMOJI to "tabs")).kaomoji)
+        assertEquals("pane", MapPrefs.config(mapOf(Prefs.KAOMOJI to "pane")).kaomoji)
+        assertEquals("off", MapPrefs.config(mapOf(Prefs.KAOMOJI to "drawer")).kaomoji)
+    }
+
+    @Test
     fun theBackspaceStepIsClampedToTheSlider() {
         assertEquals(40f, MapPrefs.config().backspaceStepDp, 0f)
         assertEquals(24f, MapPrefs.config(mapOf(Prefs.BACKSPACE_STEP_DP to 24)).backspaceStepDp, 0f)
@@ -124,9 +132,9 @@ class KeyboardConfigTest {
     }
 
     @Test
-    fun shiftSwapsNoSlideUntilChosen() {
-        assertEquals(false, MapPrefs.config().shiftSwapsSlides)
-        assertEquals(true, MapPrefs.config(mapOf(Prefs.SHIFT_SWAPS_SLIDES to true)).shiftSwapsSlides)
+    fun shiftChangesNoSlideUntilChosen() {
+        assertEquals(ShiftSlide.OFF, MapPrefs.config().shiftSlide)
+        assertEquals(ShiftSlide.STEP, MapPrefs.config(mapOf(Prefs.SHIFT_SLIDE to "step")).shiftSlide)
     }
 
     @Test
@@ -166,6 +174,14 @@ class KeyboardConfigTest {
     fun barWordsAreCutAtTheirEndUntilTheMiddleCutIsChosen() {
         assertEquals(false, MapPrefs.config().barMiddleCut)
         assertEquals(true, MapPrefs.config(mapOf(Prefs.BAR_MIDDLE_CUT to true)).barMiddleCut)
+    }
+
+    @Test
+    fun barEmojiAreOffUntilAskedFor() {
+        assertEquals(false, MapPrefs.config().barEmoji)
+        assertEquals(true, MapPrefs.config(mapOf(Prefs.BAR_EMOJI to true)).barEmoji)
+        assertEquals(false, MapPrefs.config().barEmojiKeep)
+        assertEquals(true, MapPrefs.config(mapOf(Prefs.BAR_EMOJI_KEEP to true)).barEmojiKeep)
     }
 
     @Test

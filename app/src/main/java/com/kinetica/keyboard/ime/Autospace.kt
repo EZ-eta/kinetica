@@ -27,7 +27,6 @@ package com.kinetica.keyboard.ime
 import android.os.SystemClock
 import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.KineticaConstants
-import com.kinetica.keyboard.engine.WordPredictor
 import com.kinetica.keyboard.keys.StandaloneLetters
 
 /**
@@ -49,14 +48,22 @@ internal class Autospace(private val ime: KineticaIME) {
     private var stalePending = false
     private val staleBufferRunnable = Runnable {
         stalePending = false
-        when (staleStep(ime.wordState.literalGuess != null, ime.wordState.lastCandidates.isNotEmpty())) {
-            // The guess stays the word in hand, for a space to keep; the next gesture replaces it.
-            StaleStep.OPEN -> {
-                ime.wordState.guessOpen = true
-                DecodeTrace.log { "  literal guess open" }
+        ime.latency?.let {
+            it.staleFired(System.nanoTime())
+            it.nextVia = BufferLatency.VIA_STALE
+        }
+        try {
+            when (staleStep(ime.wordState.literalGuess != null, ime.wordState.lastCandidates.isNotEmpty())) {
+                // The guess stays the word in hand, for a space to keep; the next gesture replaces it.
+                StaleStep.OPEN -> {
+                    ime.wordState.guessOpen = true
+                    DecodeTrace.log { "  literal guess open" }
+                }
+                StaleStep.KEEP_BAR -> ime.commit.closeBufferKeepBar()
+                StaleStep.ABANDON -> ime.commit.abandonWord()
             }
-            StaleStep.KEEP_BAR -> ime.commit.closeBufferKeepBar()
-            StaleStep.ABANDON -> ime.commit.abandonWord()
+        } finally {
+            ime.latency?.nextVia = null
         }
     }
 
@@ -67,6 +74,11 @@ internal class Autospace(private val ime: KineticaIME) {
     // The space before the cursor was moved past a mark (spaceFollowsMark): one space tap takes
     // it, tidy spaces or not, so a habit of tapping a space after `.` still gives one.
     var afterMark = false
+    // Where a word held its space against a closing quote or bracket, or -1; the space goes
+    // in before the next word if it starts there. The kind of word held and when, for the gate.
+    private var heldAt = -1
+    private var heldFromTaps = false
+    private var heldWhen = 0L
     // The key down that cut a swiped word's waiting space short; read by the mark it typed.
     private var cutAtKeyDown = false
     private var writtenAt = 0L
@@ -75,6 +87,19 @@ internal class Autospace(private val ime: KineticaIME) {
 
     private var pending = false
     private val timer = Runnable {
+        // A word this wake commits is the automatic space's: its time from the lift is a latency.
+        ime.latency?.let {
+            it.autospaceFired(System.nanoTime())
+            it.nextVia = BufferLatency.VIA_AUTO
+        }
+        try {
+            wake()
+        } finally {
+            ime.latency?.nextVia = null
+        }
+    }
+
+    private fun wake() {
         pending = false
         ime.suggestionBar?.clearAutospaceTimer()
         val comp = ime.composer
@@ -88,7 +113,7 @@ internal class Autospace(private val ime: KineticaIME) {
             enabled = ime.config.autospaceTappedWords,
             hasSwipeToken = hasSwipe,
             literal = ime.wordState.lastLiteral,
-            literalIsWord = ime.residents.predictor?.let { p -> isTypedWord(p, ime.wordState.lastLiteral) } == true,
+            literalIsWord = typedWordInAnyList(ime.residents.lists(), ime.wordState.lastLiteral),
             literalIsStandaloneLetter = standaloneLetter(ime.wordState.lastLiteral),
             addressField = ime.editorState.addressField,
             // Re-read when the timer fires, not at scheduling: this site inserts the space,
@@ -114,10 +139,11 @@ internal class Autospace(private val ime: KineticaIME) {
                 // The word still ends; the editor already has what should follow it.
                 if (ime.commit.finalizePendingWord()) {
                     DecodeTrace.log { "  autospace held before=${after?.firstOrNull()?.code}" }
+                    noteHeld(after, fromTaps = !hasSwipe)
                     ime.updateAutoShift()
                     ime.barContents.refreshPredictions()
                 }
-                return@Runnable
+                return
             }
             // Read before the commit clears them: one backspace tap can still take the last gesture
             // back, and the space with it.
@@ -163,6 +189,7 @@ internal class Autospace(private val ime: KineticaIME) {
         stalePending = true
         // Follows the swipe delay: the buffer this ends is a swipe buffer.
         ime.mainHandler.postDelayed(staleBufferRunnable, staleTimeoutMs(ime.config.autospaceDelayMs))
+        ime.latency?.staleArmed(System.nanoTime())
     }
 
     private fun cancelStaleTimeout() {
@@ -199,10 +226,11 @@ internal class Autospace(private val ime: KineticaIME) {
      * spellings, so `perche` does not pass as `perché`.
      */
     private fun joinedTokenIsWord(): Boolean {
-        val p = ime.residents.predictor ?: return false
+        val lists = ime.residents.lists()
+        if (lists.isEmpty()) return false
         val before = ime.ich.textBeforeCursor(2 * KineticaConstants.MAX_WORD_LEN) ?: return false
         val token = joinedTokenForAutospace(before)
-        return token.isNotEmpty() && p.isWord(token)
+        return token.isNotEmpty() && lists.any { it.isWord(token) }
     }
 
     /** The shift press that stopped the retract clock, spent by the gesture that reads it. */
@@ -218,16 +246,67 @@ internal class Autospace(private val ime: KineticaIME) {
      * after one, a learned camel-case word decides, within [shiftRetractMs].
      */
     fun retractBeforeLetter(letter: Char, tStart: Long, shiftPressAt: Long) =
-        retractBefore(tStart, shiftPressAt) { fusedBase, shifted ->
-            // The word this letter would rejoin, asked of the dictionary, not the clock. Read from
-            // the editor, not lastLiteral, so it agrees with what reloadWordUnderCursor puts back.
-            // After a shift press, of the learned spellings instead.
-            if (shifted) {
-                learnedCamelPrefix(fusedBase, ime.shift.apply(letter), learnedDisplays())
-            } else {
-                fuseIsLivePrefix(fusedBase, letter)
-            }
+        retractBefore(tStart, shiftPressAt, letterRejoins(letter))
+
+    /**
+     * Whether a word typed before [letter] is rejoined by it, asked of the dictionary, not the
+     * clock. Read from the editor, not lastLiteral, so it agrees with what reloadWordUnderCursor
+     * puts back. After a shift press, of the learned spellings instead.
+     */
+    private fun letterRejoins(letter: Char): (String, Boolean) -> Boolean = { fusedBase, shifted ->
+        if (shifted) {
+            learnedCamelPrefix(fusedBase, ime.shift.apply(letter), learnedDisplays())
+        } else {
+            fuseIsLivePrefix(fusedBase, letter)
         }
+    }
+
+    /** Records a word's space held by a closer after the cursor ([holdWaitsForNextWord]). */
+    fun noteHeld(after: CharSequence?, fromTaps: Boolean) {
+        if (!holdWaitsForNextWord(after)) {
+            heldAt = -1
+            return
+        }
+        heldAt = ime.cursorExpected()
+        heldFromTaps = fromTaps
+        heldWhen = SystemClock.uptimeMillis()
+        DecodeTrace.log { "  autospace held closer at=$heldAt taps=$fromTaps" }
+    }
+
+    /** The held space no longer waits: other text was written, the field changed or the user moved. */
+    fun forgetHeld() {
+        heldAt = -1
+    }
+
+    /**
+     * Before the first gesture of a word: the space a closer held goes in when the word starts right
+     * after the held one ([spacesAfterHold]). [letter] is a tap's letter, null for a swipe. One try:
+     * the mark is spent whatever the answer.
+     */
+    fun spaceAfterHold(letter: Char?, tStart: Long, shiftPressAt: Long) {
+        val at = heldAt
+        if (at < 0) return
+        heldAt = -1
+        if (ime.wordState.tentativeLength != 0 || ime.composer?.hasPendingWord == true) return
+        val atCursor = at == ime.cursorExpected()
+        val before = if (atCursor) ime.ich.textBeforeCursor(KineticaConstants.MAX_WORD_LEN) ?: "" else ""
+        val after = if (atCursor) ime.ich.textAfterCursor(1) else null
+        var why = if (letter == null) "swipe" else if (heldFromTaps) null else "word"
+        val spaces = spacesAfterHold(
+            atHeldCursor = atCursor,
+            wordBefore = before.lastOrNull()?.isLetterOrDigit() == true,
+            closerAfter = holdWaitsForNextWord(after),
+            swipe = letter == null,
+            heldFromTaps = heldFromTaps,
+        ) {
+            retractGate(trailingLetterRun(before), heldWhen, tStart, shiftPressAt, fromTappedWord = true, letterRejoins(letter!!))
+                .why.also { why = it ?: "rejoins" }
+        }
+        DecodeTrace.log { "  autospace after hold space=$spaces why=$why" }
+        if (!spaces) return
+        ime.commitMarks.spaceAt(ime.cursorExpected())
+        ime.commitTracked(" ")
+    }
 
     /**
      * The same before a tapped apostrophe, at [tStart], when the tapped word before the space would join
@@ -236,17 +315,35 @@ internal class Autospace(private val ime: KineticaIME) {
     fun retractBeforeApostrophe(tStart: Long) =
         retractBefore(tStart, -1L) { fusedBase, _ -> ime.joinsAtApostrophe(fusedBase) }
 
-    private fun retractBefore(tStart: Long, shiftPressAt: Long, rejoins: (String, Boolean) -> Boolean) {
-        val fusedBase = wordBeforeAutospace(
-            ime.ich.textBeforeCursor(KineticaConstants.MAX_WORD_LEN + 2) ?: "",
-        )
+    /** The retract gate's answer ([retractRefusal]) and what it read, for the trace. */
+    private class RetractGate(
+        val why: String?,
+        val elapsed: Long,
+        val window: Long,
+        val prefix: Boolean,
+        val held: Boolean,
+        val shifted: Boolean,
+    )
+
+    /**
+     * The retract gate for a space written, or held, at [since] after [fusedBase]: shared by the
+     * retract and by the space a closer held ([spaceAfterHold]), so the two never disagree.
+     */
+    private fun retractGate(
+        fusedBase: String,
+        since: Long,
+        tStart: Long,
+        shiftPressAt: Long,
+        fromTappedWord: Boolean,
+        rejoins: (String, Boolean) -> Boolean,
+    ): RetractGate {
         val shifted = shiftPressAt >= 0
-        val elapsed = retractClockMs(SystemClock.uptimeMillis(), writtenAt, shiftPressAt)
+        val elapsed = retractClockMs(SystemClock.uptimeMillis(), since, shiftPressAt)
         val window = if (shifted) shiftRetractMs(ime.config.autospaceRetractMs) else ime.config.autospaceRetractMs
         val prefix = rejoins(fusedBase, shifted)
         val held = ime.engine.swipeHeldSince(tStart)
         val why = retractRefusal(
-            fromTappedWord = fromTaps && inserted,
+            fromTappedWord = fromTappedWord,
             tentativeLength = ime.wordState.tentativeLength,
             elapsedMs = elapsed,
             windowMs = window,
@@ -254,15 +351,23 @@ internal class Autospace(private val ime: KineticaIME) {
             swipeStartedFirst = held,
             shifted = shifted,
         )
-        if (why == null) {
+        return RetractGate(why, elapsed, window, prefix, held, shifted)
+    }
+
+    private fun retractBefore(tStart: Long, shiftPressAt: Long, rejoins: (String, Boolean) -> Boolean) {
+        val fusedBase = wordBeforeAutospace(
+            ime.ich.textBeforeCursor(KineticaConstants.MAX_WORD_LEN + 2) ?: "",
+        )
+        val gate = retractGate(fusedBase, writtenAt, tStart, shiftPressAt, fromTaps && inserted, rejoins)
+        if (gate.why == null) {
             // The letter that caused this: the reopened word must land before it.
             retract(tStart)
         } else if (fromTaps && inserted && ime.wordState.tentativeLength == 0) {
             // Once per kept space: the letter committed next clears the flags. With a shift
             // press, elapsed runs to the press.
             DecodeTrace.log {
-                "  autospace keep why=$why elapsed=$elapsed window=$window " +
-                    "prefix=$prefix held=$held shift=$shifted"
+                "  autospace keep why=${gate.why} elapsed=${gate.elapsed} window=${gate.window} " +
+                    "prefix=${gate.prefix} held=${gate.held} shift=${gate.shifted}"
             }
         }
     }
@@ -286,7 +391,7 @@ internal class Autospace(private val ime: KineticaIME) {
                 enabled = ime.config.autospaceTappedWords,
                 hasSwipeToken = false,
                 literal = literal,
-                literalIsWord = ime.residents.predictor?.let { p -> isTypedWord(p, literal) } == true,
+                literalIsWord = typedWordInAnyList(ime.residents.lists(), literal),
                 literalIsStandaloneLetter = standaloneLetter(literal),
                 addressField = ime.editorState.addressField,
                 // The word's own letters are already committed, so the character
@@ -349,6 +454,7 @@ internal class Autospace(private val ime: KineticaIME) {
         val now = SystemClock.uptimeMillis()
         val wait = autospaceWait(delay, ime.composer?.lastTokenEnd ?: -1L, now)
         DecodeTrace.log { "  autospace arm kind=$kind delay=$delay wait=$wait lit=${ime.wordState.lastLiteral}" }
+        ime.latency?.autospaceArmed(delay, wait, System.nanoTime())
         ime.mainHandler.postDelayed(timer, wait)
         if (ime.config.autospaceTimer) ime.suggestionBar?.showAutospaceTimer(now - (delay - wait), delay)
     }
@@ -450,9 +556,6 @@ internal class Autospace(private val ime: KineticaIME) {
     }
 
     /** Whether tapped [literal] is a word in [p]'s list or, read the same way, its tail. */
-    private fun isTypedWord(p: WordPredictor, literal: String): Boolean =
-        p.isWord(literal) || p.holdsInTail(literal, ignoringCase = false)
-
     /**
      * The [eatBefore] edit with no punctuation to judge, for the spaceless zone.
      *

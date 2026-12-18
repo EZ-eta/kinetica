@@ -187,7 +187,10 @@ internal class Learner(
         val next = nextCase(old, case) ?: return false
         map[w] = next
         val reload = leadChanged(old, next)
-        DecodeTrace.log { "  learn capital word=$w display=${next.display} votes=${next.votes} lang=$lang" }
+        DecodeTrace.log {
+            val tier = next.tier(predictorFor(lang)?.listHoldsLowercase(w) == true).name.lowercase()
+            "  learn capital word=$w display=${next.display} votes=${next.votes} lang=$lang tier=$tier locked=${next.locked}"
+        }
         dbExecutor.execute {
             try {
                 KineticaDb.get(service).userWords().setCase(w, lang, next.display, next.votes)
@@ -297,7 +300,7 @@ internal class Learner(
     fun reloadEmojiUses() {
         dbExecutor.execute {
             val rows = try {
-                KineticaDb.get(service).emojiUses().topN(EmojiRecents.MAX)
+                KineticaDb.get(service).emojiUses().topN(EmojiRecents.SEED)
             } catch (e: RuntimeException) {
                 Log.w(KineticaIME.TAG, "emoji use table unavailable", e)
                 emptyList()
@@ -333,7 +336,8 @@ internal class Learner(
         if (!learnable(w) || !learnable(p)) return null
         lastLearnedPair = p to w
         lastLearnedPairLang = lang
-        pairsFor(lang).compute(pairKey(p, w)) { _, v -> (v ?: 0) + 1 }
+        val count = pairsFor(lang).compute(pairKey(p, w)) { _, v -> (v ?: 0) + 1 }
+        DecodeTrace.log { "  learn pair prev=$p word=$w lang=$lang count=$count" }
         val now = System.currentTimeMillis()
         dbExecutor.execute {
             try {
@@ -343,6 +347,37 @@ internal class Learner(
             }
         }
         return p to w
+    }
+
+    /**
+     * The idle bar's [offer] judged by the commit of [word]: passed over when another word followed
+     * the same one, taken when this word was it ([passStep]). Under [learnPair]'s guards, from the same
+     * evidence: a pass is a fragment of what the user wrote, so it needs phrase learning on.
+     */
+    fun notePass(context: List<String>?, word: String, offer: NextOffer?) {
+        if (offer == null || !config().learnPhrases || editorState().teachesNothing) return
+        val step = passStep(offer, context?.getOrNull(context.size - 2), word) ?: return
+        val passes = residents.nextPasses
+        val taken = pairKey(step.taken.first, step.taken.second)
+        val hadPasses = passes.remove(taken) != null
+        val passed = step.passed
+        val count = passed?.let { (p, w) ->
+            passes.compute(pairKey(p, w)) { _, v -> ((v ?: 0) + 1).coerceAtMost(KineticaConstants.NEXT_PASS_MAX) }
+        }
+        DecodeTrace.log {
+            "  next pass prev=${step.taken.first} offered=${offer.word} typed=${step.taken.second}" +
+                (if (count != null) " passes=$count" else " taken") + (if (hadPasses) " cleared" else "")
+        }
+        val now = System.currentTimeMillis()
+        dbExecutor.execute {
+            try {
+                val dao = KineticaDb.get(service).nextPasses()
+                if (hadPasses) dao.clear(step.taken.first, step.taken.second)
+                if (passed != null) dao.pass(passed.first, passed.second, step.lang, KineticaConstants.NEXT_PASS_MAX, now)
+            } catch (e: RuntimeException) {
+                Log.w(KineticaIME.TAG, "next pass failed", e)
+            }
+        }
     }
 
     /**

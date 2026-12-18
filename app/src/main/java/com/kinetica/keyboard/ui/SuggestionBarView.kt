@@ -111,6 +111,9 @@ class SuggestionBarView @JvmOverloads constructor(
         /** A lift that picked, swapped or was refused, for the DEV trace; sent only while it records. */
         fun onBarLift(lift: BarLift) {}
 
+        /** An emoji cell after the words was tapped: [emoji] takes the word's place. */
+        fun onEmojiForWord(emoji: String) {}
+
         /**
          * A word chip's Retype: [back] commits before the newest, or [WordChips.CURRENT] for the
          * word in progress. The word goes and the next gesture writes it again.
@@ -150,6 +153,16 @@ class SuggestionBarView @JvmOverloads constructor(
 
     var listener: Listener? = null
 
+    /** Told the first draw after new words were set, on the DEV build only: when last set, draw start and end. */
+    fun interface DrawProbe {
+        fun drawn(setNs: Long, startNs: Long, endNs: Long)
+    }
+
+    var drawProbe: DrawProbe? = null
+
+    // When words were last set, not drawn since; 0 once drawn. The draw shows the last set. Read only with a probe.
+    private var wordsSetNs = 0L
+
     /**
      * Whether a fast upward flick on a zone commits that word. KineticaIME turns it on when it
      * builds the bar; a field so the gesture can be suppressed wholesale. Ignored in correction
@@ -170,6 +183,17 @@ class SuggestionBarView @JvmOverloads constructor(
                 field = value
                 invalidate()
             }
+        }
+
+    /**
+     * Emoji for the word, drawn after the words and before the retype button ([BarMetrics.EMOJI_CELL_DP]).
+     * Every word setter clears them, so the caller sets them after the words.
+     */
+    var emoji: List<String> = emptyList()
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
         }
 
     /**
@@ -515,12 +539,14 @@ class SuggestionBarView @JvmOverloads constructor(
     /** Composition mode: ranked candidates for the word in progress, [bold] drawn bold (-1 none). */
     fun setSuggestions(candidates: List<Suggestion>, bold: Int = 0) {
         words = candidates
+        emoji = emptyList()
         boldAt = bold
         correctionMode = false
         selectedIndex = -1
         besideZones = 0
         page = 0
         syncDropdown()
+        if (drawProbe != null) wordsSetNs = System.nanoTime()
         invalidate()
     }
 
@@ -530,6 +556,7 @@ class SuggestionBarView @JvmOverloads constructor(
             words.indices.all { words[it].word == candidates[it] }
 
     fun clearSuggestions() {
+        if (!correctionMode) emoji = emptyList()
         if (!correctionMode && words.isNotEmpty()) {
             words = emptyList()
             besideZones = 0
@@ -546,6 +573,7 @@ class SuggestionBarView @JvmOverloads constructor(
      */
     fun showCorrectionBeside(corrections: List<Suggestion>, next: List<Suggestion>) {
         words = corrections + next
+        emoji = emptyList()
         boldAt = 0
         correctionMode = false
         selectedIndex = -1
@@ -561,6 +589,7 @@ class SuggestionBarView @JvmOverloads constructor(
     private fun zoneName(zone: Int): String = when {
         zone == ZONE_RECENT -> "recent"
         zone == ZONE_RETYPE -> "retype"
+        isEmojiZone(zone) -> "emoji"
         zone == ZONE_SHORTCUTS -> "shortcuts"
         zone <= ZONE_ACTION_BASE -> "action"
         isBesideZone(zone) -> "beside"
@@ -585,6 +614,7 @@ class SuggestionBarView @JvmOverloads constructor(
      */
     fun showCorrection(candidates: List<Suggestion>, selected: Int) {
         words = candidates
+        emoji = emptyList()
         correctionMode = true
         besideZones = 0
         selectedIndex = selected.coerceIn(0, (words.size - 1).coerceAtLeast(0))
@@ -596,6 +626,7 @@ class SuggestionBarView @JvmOverloads constructor(
     fun clearCorrection() {
         if (correctionMode || besideZones > 0) {
             words = emptyList()
+            emoji = emptyList()
             correctionMode = false
             selectedIndex = -1
             besideZones = 0
@@ -614,6 +645,7 @@ class SuggestionBarView @JvmOverloads constructor(
         // the partition would stay sized for the old width.
         val key = words.hashCode() * 31 * 31 + width * 31 + height +
             (if (retypeButton) 7919 else 0) + (if (shortcutsButtonShown()) 7907 else 0) + retypeButtonDp +
+            emojiShown().size * 7901 +
             recent.size * 131 + (tallFactor * 100).toInt() +
             (textScale * 1000).toInt() * 17 + (if (compactWords) 104729 else 0)
         if (key != zoneKey) {
@@ -698,10 +730,44 @@ class SuggestionBarView @JvmOverloads constructor(
         return words.subList(start, (start + sizes[p]).coerceAtMost(words.size))
     }
 
+    /**
+     * Centre x of [word]'s cell on the page shown, in the bar's px; NaN when it is not shown as a
+     * word (another page, actions or chips in its place).
+     */
+    /** Where [word] flies ([WordFlight.target]): its cell, else the middle of the words; NaN with none shown. */
+    fun flightTargetOf(word: String): Float {
+        val wordsShown = visibleActions().isEmpty() && chipSlots().isEmpty()
+        return WordFlight.target(zoneCenterOf(word), wordsShown, wordsLeft(), wordsWidth())
+    }
+
+    fun zoneCenterOf(word: String): Float {
+        if (visibleActions().isNotEmpty() || chipSlots().isNotEmpty()) return Float.NaN
+        val vis = visible()
+        val i = vis.indexOfFirst { it.word.equals(word, ignoreCase = true) }
+        if (i < 0) return Float.NaN
+        return wordsLeft() + pageLayout(vis).centers[i]
+    }
+
+    /** The words' text size, px, as last drawn. */
+    val wordTextPx: Float
+        get() = primaryPaint.textSize
+
     private fun wordAt(zone: Int): Suggestion? =
         if (zone < 0) null else words.getOrNull(pageStart() + zone)
 
     override fun onDraw(canvas: Canvas) {
+        val probe = drawProbe
+        if (probe == null || wordsSetNs == 0L) {
+            drawBar(canvas)
+            return
+        }
+        val start = System.nanoTime()
+        drawBar(canvas)
+        probe.drawn(wordsSetNs, start, System.nanoTime())
+        wordsSetNs = 0L
+    }
+
+    private fun drawBar(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (!overBackdrop) canvas.drawRect(0f, 0f, w, h, bgPaint)
@@ -737,6 +803,14 @@ class SuggestionBarView @JvmOverloads constructor(
                 canvas.drawText(RETYPE_GLYPH, w - bw / 2f, baseY, textPaint)
             }
             canvas.drawRect(w - bw - 1f, h * 0.2f, w - bw + 1f, h * 0.8f, dividerPaint)
+        }
+        val cells = emojiShown()
+        if (cells.isNotEmpty()) {
+            val stripW = emojiWidth()
+            val left = w - retypeWidth() - stripW
+            val cellW = stripW / cells.size
+            for (i in cells.indices) canvas.drawText(cells[i], left + cellW * (i + 0.5f), baseY, textPaint)
+            canvas.drawRect(left - 1f, h * 0.2f, left + 1f, h * 0.8f, dividerPaint)
         }
         if (shortcutsButtonShown()) {
             val bw = shortcutsWidth()
@@ -982,6 +1056,7 @@ class SuggestionBarView @JvmOverloads constructor(
                 // Anywhere on the words, in either direction, once there is a page to go to.
                 // Not from the retype button or a recent column, which are not word zones.
                 pageSwipeCandidate = pageCount() > 1 && downZone != ZONE_RETYPE && downZone != ZONE_RECENT &&
+                    !isEmojiZone(downZone) &&
                     downZone != ZONE_SHORTCUTS && !actionsVisible()
                 pageSwipeConsumed = false
                 recentDownCell = if (downZone == ZONE_RECENT) recentCellAt(ev.x, ev.y) else -1
@@ -1153,6 +1228,19 @@ class SuggestionBarView @JvmOverloads constructor(
                     lift("shortcuts", ev)
                     listener?.onShortcutsButton()
                     performClick()
+                    downZone = -1
+                    recycleTracker()
+                    return true
+                }
+                if (isEmojiZone(zone) && zone == downZone) {
+                    val e = emojiShown().getOrNull(ZONE_EMOJI_BASE - zone)
+                    if (e == null) {
+                        lift("refuse", ev, why = "empty")
+                    } else {
+                        lift("emoji", ev)
+                        listener?.onEmojiForWord(e)
+                        performClick()
+                    }
                     downZone = -1
                     recycleTracker()
                     return true
@@ -1679,7 +1767,18 @@ class SuggestionBarView @JvmOverloads constructor(
         if (retypeButton) (retypeButtonDp * density).coerceAtMost(width / 4f) else 0f
 
     /** Width the word zones divide between them. */
-    private fun wordsWidth(): Float = width - retypeWidth() - wordsLeft()
+    private fun wordsWidth(): Float = width - retypeWidth() - emojiWidth() - wordsLeft()
+
+    /** The emoji drawn: none while the shortcut row is over the words, or with no words. */
+    private fun emojiShown(): List<String> =
+        if (emoji.isEmpty() || words.isEmpty() || actionsVisible()) emptyList() else emoji
+
+    /** Width the emoji cells take left of the retype button, 0 with none shown. */
+    private fun emojiWidth(): Float =
+        BarMetrics.emojiStripPx(emojiShown().size, BarMetrics.EMOJI_CELL_DP * density, width.toFloat())
+
+    /** Whether [zone] is an emoji cell: [ZONE_EMOJI_BASE] down to one per cell. */
+    private fun isEmojiZone(zone: Int): Boolean = zone <= ZONE_EMOJI_BASE && zone > ZONE_EMOJI_BASE - EmojiForWord.MAX
 
     /** One row's height: the bar's own unless [tallFactor] made room for recent words. */
     private fun rowHeight(): Float = height / tallFactor.coerceAtLeast(1f)
@@ -1706,6 +1805,9 @@ class SuggestionBarView @JvmOverloads constructor(
         // The button is not a word zone: it is outside the paging arithmetic, so MAX_ZONES,
         // visible and pageCount ignore it.
         if (retypeButton && xRaw >= width - retypeWidth()) return ZONE_RETYPE
+        val cells = emojiShown().size
+        val cell = BarMetrics.emojiCellAt(xRaw, width - retypeWidth() - emojiWidth(), emojiWidth(), cells)
+        if (cell >= 0) return ZONE_EMOJI_BASE - cell
         if (xRaw < shortcutsWidth()) return ZONE_SHORTCUTS
         if (recent.isNotEmpty() && xRaw < wordsLeft()) return ZONE_RECENT
         val x = xRaw - wordsLeft()
@@ -1759,6 +1861,9 @@ class SuggestionBarView @JvmOverloads constructor(
 
         // The shortcuts button, at the left edge: negative, like the retype button.
         const val ZONE_SHORTCUTS = -4
+
+        // The emoji cells after the words, cell i at `ZONE_EMOJI_BASE - i`, above ZONE_ACTION_BASE.
+        const val ZONE_EMOJI_BASE = -5
 
         // The shortcuts grid: about a letter's height, each square a quarter of it.
         const val SHORTCUTS_GLYPH_OVER_TEXT = 0.8f

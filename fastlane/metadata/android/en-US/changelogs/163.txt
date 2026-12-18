@@ -1,0 +1,10 @@
+Motion: tap circles, key spring, touch pill, wind, word flight
+Trail styles: phosphor beam, waveform, gradient, RGB split
+Feel: Standard, Calm, Swift or Lively in one pick
+Kaomoji and symbols; emoji for the word on the bar
+Look up any word; set a word's case by hand
+Daily backup to a folder
+Large screens keep their own sizes
+New choices for Enter, word slides and shift slides
+The voice key opens the keyboard you pick
+Faster two-thumb decoding

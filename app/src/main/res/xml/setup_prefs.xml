@@ -54,6 +54,19 @@
             android:max="50"
             app:min="10"
             app:showSeekBarValue="true" />
+        <!-- A large screen's own pair; the fragment shows the screen in hand's (SizeGroups). -->
+        <com.kinetica.keyboard.settings.SizePreviewPreference
+            android:key="pref_size_preview_inner"
+            android:persistent="false"
+            android:selectable="false" />
+        <SeekBarPreference
+            android:key="pref_keyboard_height_pct_inner"
+            android:title="@string/pref_height_inner_title"
+            app:singleLineTitle="false"
+            android:defaultValue="35"
+            android:max="50"
+            app:min="10"
+            app:showSeekBarValue="true" />
     </PreferenceScreen>
 
     <PreferenceScreen

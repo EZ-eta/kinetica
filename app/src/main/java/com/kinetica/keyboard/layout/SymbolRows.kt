@@ -25,7 +25,6 @@
 package com.kinetica.keyboard.layout
 
 import com.kinetica.keyboard.engine.Alphabet
-import kotlin.math.abs
 
 /**
  * The symbol pages' three upper rows as plain text, one line per row, keys apart by spaces. The
@@ -164,11 +163,31 @@ object SymbolRows {
     /** Whether [key] on the page named [pageName] is a symbol a list can be written for. */
     fun carriesList(pageName: String?, key: Key): Boolean = pageName in PAGES && inUpperRows(key)
 
-    private fun inUpperRows(k: Key): Boolean = k.type == KeyType.CHAR && ROW_Y.any { abs(k.y - it) < 1e-3f }
+    /**
+     * [page] with the numbers row on: the letters' numbers row above, the page's four rows in the
+     * letters' four, so backspace and the bottom row sit where they do on the letters. Page 1's top
+     * row, when it is digits, gives its place to [pageTwo]'s top row, since the numbers row holds them.
+     */
+    fun withNumberRow(page: KeyboardLayout, pageTwo: KeyboardLayout): KeyboardLayout {
+        val top = rowKeys(page, 0)
+        val digits = page.name != pageTwo.name && top.isNotEmpty() &&
+            top.all { it.output.length == 1 && it.output[0].isDigit() }
+        val keys = if (digits) page.keys.filter { it !in top } + rowKeys(pageTwo, 0) else page.keys
+        return LayoutMutations.withNumberRow(page.copy(keys = keys))
+    }
+
+    /**
+     * A symbol of the upper rows: a character key off the numbers row and clear of the bottom row,
+     * read by place, so a page under the numbers row is read as one without it.
+     */
+    private fun inUpperRows(k: Key): Boolean =
+        k.type == KeyType.CHAR && !LayoutMutations.isNumberRowKey(k) && k.y + k.h < 1f - 1e-3f
 
     /** The character keys of row [row], left to right; the page key and backspace are not. */
-    private fun rowKeys(base: KeyboardLayout, row: Int): List<Key> =
-        base.keys.filter { it.type == KeyType.CHAR && abs(it.y - ROW_Y[row]) < 1e-3f }.sortedBy { it.x }
+    private fun rowKeys(base: KeyboardLayout, row: Int): List<Key> {
+        val rows = base.keys.filter(::inUpperRows).groupBy { Math.round(it.y * 1000f) }
+        return rows.keys.sorted().getOrNull(row)?.let { y -> rows.getValue(y).sortedBy { it.x } }.orEmpty()
+    }
 
     private val WHITESPACE = Regex("\\s+")
 }

@@ -73,4 +73,86 @@ class TrailHueTest {
         assertEquals(60f, TrailHue.start(0f, StreamId.RIGHT, cycles = true), 0f)
         assertEquals(0f, TrailHue.start(0f, StreamId.LEFT, cycles = true), 0f)
     }
+
+    /** The hues [downs] touch-downs on [stream] draw in, the first fresh. */
+    private fun touches(base: Float, stream: StreamId, cycles: Boolean, downs: Int): List<Float> {
+        var hue = 0f
+        return List(downs) { k -> TrailHue.down(hue, k == 0, base, stream, cycles).also { hue = it } }
+    }
+
+    @Test
+    fun rainbowTapsRunOnTheWheel() {
+        // Ten taps on one thumb were all red. Each tap now steps one colour.
+        assertEquals(List(10) { it * 30f }, touches(0f, StreamId.LEFT, cycles = true, downs = 10))
+        assertEquals(List(10) { (60f + it * 30f) % 360f }, touches(0f, StreamId.RIGHT, cycles = true, downs = 10))
+    }
+
+    @Test
+    fun aSwipeAfterATapPicksUpWhereTheThumbLeftOff() {
+        var hue = TrailHue.down(0f, true, 0f, StreamId.LEFT, cycles = true)
+        hue = TrailHue.down(hue, false, 0f, StreamId.LEFT, cycles = true)
+        assertEquals(30f, hue, 0f)
+        hue = TrailHue.next(hue, cycles = true)
+        hue = TrailHue.next(hue, cycles = true)
+        assertEquals(90f, hue, 0f)
+        assertEquals(120f, TrailHue.down(hue, false, 0f, StreamId.LEFT, cycles = true), 0f)
+    }
+
+    @Test
+    fun aChosenColourNeverMovesWithTouches() {
+        assertEquals(List(6) { 200f }, touches(200f, StreamId.RIGHT, cycles = false, downs = 6))
+    }
+
+    @Test
+    fun aFreshThumbStartsOverWhateverItHeld() {
+        assertEquals(60f, TrailHue.down(270f, true, 0f, StreamId.RIGHT, cycles = true), 0f)
+    }
+
+    // Shared rainbow: px per key width 100, so 100 px drawn is one rainbow step.
+    private val kw = 100f
+
+    @Test
+    fun theSharedHueRunsOnAcrossBothThumbs() {
+        val h = SharedHue()
+        h.move(0, 0f, 0f, fresh = true, pxPerKw = kw)
+        h.move(0, 100f, 0f, fresh = false, pxPerKw = kw)
+        assertEquals(30f, h.hue(0f), 1e-3f)
+        // The right thumb comes down: no jump counted, then its own ground adds to the same hue.
+        h.move(1, 900f, 300f, fresh = true, pxPerKw = kw)
+        assertEquals(30f, h.hue(0f), 1e-3f)
+        h.move(1, 900f, 400f, fresh = false, pxPerKw = kw)
+        assertEquals(60f, h.hue(0f), 1e-3f)
+        h.move(0, 150f, 0f, fresh = false, pxPerKw = kw)
+        assertEquals(75f, h.hue(0f), 1e-3f)
+    }
+
+    @Test
+    fun aNewStrokeAddsNothingForTheJumpToIt() {
+        val h = SharedHue()
+        h.move(0, 0f, 0f, fresh = true, pxPerKw = kw)
+        h.move(0, 200f, 0f, fresh = false, pxPerKw = kw)
+        h.move(0, 800f, 0f, fresh = true, pxPerKw = kw)
+        assertEquals(60f, h.hue(0f), 1e-3f)
+    }
+
+    @Test
+    fun aTapIsOneKeyStepAndStartsARunOfItsOwn() {
+        val h = SharedHue()
+        h.move(0, 0f, 0f, fresh = true, pxPerKw = kw)
+        h.tap(0)
+        assertEquals(TrailHue.STEP, h.hue(0f), 1e-3f)
+        // The point after a tap counts no ground back to the tap.
+        h.move(0, 500f, 0f, fresh = false, pxPerKw = kw)
+        assertEquals(TrailHue.STEP, h.hue(0f), 1e-3f)
+    }
+
+    @Test
+    fun theSharedHueWrapsAndResets() {
+        val h = SharedHue()
+        repeat(13) { h.tap(0) }
+        assertEquals(30f, h.hue(0f), 1e-3f)
+        assertEquals(330f, h.hue(300f), 1e-3f)
+        h.reset()
+        assertEquals(120f, h.hue(120f), 1e-3f)
+    }
 }

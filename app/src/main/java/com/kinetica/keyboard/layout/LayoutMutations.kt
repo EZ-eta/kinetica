@@ -51,6 +51,7 @@ object LayoutMutations {
      */
     val ACTION_PASTE = EditorAction.PASTE.output
     val ACTION_SELECT_ALL = EditorAction.SELECT_ALL.output
+    val ACTION_KAOMOJI = EditorAction.KAOMOJI.output
 
     /**
      * Enter's alternate-popup cells. No layout JSON gives enter alternates, so these are
@@ -209,7 +210,7 @@ object LayoutMutations {
     /**
      * Repurposes the comma key per the comma-key setting.
      *
-     * [mode]: "keep" | "remove" | "char" | "text" | "paste" | "select_all" | "emoji"; [custom] backs the
+     * [mode]: "keep" | "remove" | "char" | "text" | "paste" | "select_all" | "emoji" | "kaomoji"; [custom] backs the
      * char and text modes and is ignored otherwise. Callers pass pre-coerced values
      * (KeyboardConfig turns invalid combinations back into "keep").
      */
@@ -279,6 +280,8 @@ object LayoutMutations {
             "select_all" -> "ALL" to ACTION_SELECT_ALL
             // The picker's own cell, which the IME already opens the pane for.
             "emoji" -> EMOJI_ALTERNATE to EMOJI_ALTERNATE
+            // The action's output, as paste: the IME runs it, the key never types its label.
+            "kaomoji" -> ActionRow.KAOMOJI_GLYPH to ACTION_KAOMOJI
             else -> return layout
         }
         if (output.isEmpty()) return layout

@@ -149,6 +149,19 @@ class RecentWordsTest {
     }
 
     @Test
+    fun aWordTheCursorCutsSeedsNothingSoTheFillCannotLoop() {
+        // "hi this i|s": the words found are not where the chips look for them, so a seed would be
+        // seeded again by the push its own fill makes.
+        assertEquals(emptyList<String>(), seedableWords("hi this i", pending = 0, max = 3, letterAfter = true))
+        assertEquals(listOf("hi", "this", "is"), seedableWords("hi this is ", pending = 0, max = 3))
+        assertEquals(listOf("hi", "this"), seedableWords("hi this is", pending = 2, max = 3))
+        for (before in listOf("Well, hi this is ", "hi this ----- is ", "call 42 is ", "is", "a, b. c ")) {
+            val seeded = seedableWords(before, pending = 0, max = 3)
+            assertEquals(before, seeded.size, alignRecent(before, 0, seeded).size)
+        }
+    }
+
+    @Test
     fun aSeededWordTakesItsDecodedAlternativesWhileKept() {
         val r = RecentWords(3)
         r.seedFromText(listOf("an", "idea"))

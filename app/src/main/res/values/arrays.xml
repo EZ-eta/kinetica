@@ -147,6 +147,17 @@
         <item>Medium-dark</item>
         <item>Dark</item>
     </string-array>
+    <string-array name="kaomoji_entries">
+        <item>Off (emoji only)</item>
+        <item>Tabs in the emoji pane</item>
+        <item>Own pane</item>
+    </string-array>
+    <!-- Order and names as ExtraCatalog.MODES. -->
+    <string-array name="kaomoji_values" translatable="false">
+        <item>off</item>
+        <item>tabs</item>
+        <item>pane</item>
+    </string-array>
     <!-- Order and names as EmojiTone.NAMES. -->
     <string-array name="emoji_tone_values" translatable="false">
         <item>none</item>
@@ -195,8 +206,44 @@
         <item>keys</item>
         <item>both</item>
     </string-array>
+    <string-array name="trail_gradient_entries">
+        <item>Off</item>
+        <item>Along its length</item>
+        <item>By speed</item>
+        <item>One colour per thumb</item>
+    </string-array>
+    <string-array name="trail_gradient_values" translatable="false">
+        <item>off</item>
+        <item>length</item>
+        <item>speed</item>
+        <item>thumbs</item>
+    </string-array>
+    <!-- In FeelPreset's order (FeelPresetTest). -->
+    <string-array name="feel_entries">
+        <item>Standard</item>
+        <item>Calm</item>
+        <item>Swift</item>
+        <item>Lively</item>
+    </string-array>
+    <string-array name="feel_summaries">
+        <item>As the keyboard ships: the space at 300 ms, a buzz per key, nothing moves</item>
+        <item>The space waits longer, a soft buzz, nothing moves</item>
+        <item>The space comes sooner, a light tick per key crossed, a ring per tap</item>
+        <item>Every motion, the phosphor trail, ticks and the rhythm meter</item>
+    </string-array>
+    <string-array name="trail_style_entries">
+        <item>Classic</item>
+        <item>Phosphor beam</item>
+        <item>Waveform</item>
+    </string-array>
+    <string-array name="trail_style_values" translatable="false">
+        <item>classic</item>
+        <item>phosphor</item>
+        <item>wave</item>
+    </string-array>
     <string-array name="trail_color_entries">
         <item>Rainbow</item>
+        <item>Shared rainbow</item>
         <item>Red</item>
         <item>Orange</item>
         <item>Green</item>
@@ -207,6 +254,7 @@
     </string-array>
     <string-array name="trail_color_values" translatable="false">
         <item>rainbow</item>
+        <item>shared</item>
         <item>red</item>
         <item>orange</item>
         <item>green</item>
@@ -265,6 +313,10 @@
         <item>Newest added</item>
         <item>Last used</item>
     </string-array>
+    <string-array name="dict_blocked_order_entries">
+        <item>A to Z</item>
+        <item>Newest blocked</item>
+    </string-array>
     <string-array name="reinforce_entries">
         <item>Small (+1)</item>
         <item>Medium (+5)</item>
@@ -294,6 +346,7 @@
         <item>Paste</item>
         <item>Select all</item>
         <item>Emoji picker</item>
+        <item>Kaomoji and symbols</item>
     </string-array>
     <string-array name="trigger_case_entries">
         <item>Exact: the trigger as written</item>
@@ -313,6 +366,7 @@
         <item>Paste</item>
         <item>Select all</item>
         <item>Emoji picker</item>
+        <item>Kaomoji and symbols</item>
     </string-array>
     <string-array name="comma_mode_values" translatable="false">
         <item>keep</item>
@@ -322,6 +376,7 @@
         <item>paste</item>
         <item>select_all</item>
         <item>emoji</item>
+        <item>kaomoji</item>
     </string-array>
 
     <string-array name="autocorrect_entries">
@@ -335,6 +390,25 @@
         <item>aggressive</item>
     </string-array>
 
+    <string-array name="enter_corrects_entries">
+        <item>Always</item>
+        <item>Only on a new line</item>
+        <item>Never</item>
+    </string-array>
+    <string-array name="motion_rings_at_entries">
+        <item>Where the thumb is</item>
+        <item>On the key</item>
+    </string-array>
+    <string-array name="shift_slide_entries">
+        <item>Nothing</item>
+        <item>Swap the step</item>
+        <item>Select text</item>
+    </string-array>
+    <string-array name="word_slide_stops_entries">
+        <item>Whole words</item>
+        <item>Pieces</item>
+        <item>Every mark</item>
+    </string-array>
     <string-array name="language_mode_entries">
         <item>One language at a time</item>
         <item>Mix enabled languages (experimental)</item>
@@ -381,6 +455,25 @@
         <item>iso</item>
         <item>compact</item>
         <item>custom</item>
+    </string-array>
+    <string-array name="enter_corrects_values" translatable="false">
+        <item>always</item>
+        <item>newline</item>
+        <item>never</item>
+    </string-array>
+    <string-array name="motion_rings_at_values" translatable="false">
+        <item>touch</item>
+        <item>key</item>
+    </string-array>
+    <string-array name="shift_slide_values" translatable="false">
+        <item>off</item>
+        <item>step</item>
+        <item>select</item>
+    </string-array>
+    <string-array name="word_slide_stops_values" translatable="false">
+        <item>words</item>
+        <item>pieces</item>
+        <item>marks</item>
     </string-array>
     <string-array name="language_mode_values" translatable="false">
         <item>one</item>

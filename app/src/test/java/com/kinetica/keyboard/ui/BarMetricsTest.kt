@@ -214,4 +214,22 @@ class BarMetricsTest {
         requireNotNull(row) { "pref_bar_compact not in keyboard_prefs.xml" }
         assertTrue(row, row.contains("android:defaultValue=\"true\""))
     }
+
+    @Test
+    fun emojiCellsTakeTheirWidthUpToAQuarterOfTheBar() {
+        assertEquals(0f, BarMetrics.emojiStripPx(0, 120f, 1080f), 0f)
+        assertEquals(240f, BarMetrics.emojiStripPx(2, 120f, 1080f), 0f)
+        // A narrow bar keeps three quarters for its words, as the retype button does.
+        assertEquals(100f, BarMetrics.emojiStripPx(2, 120f, 400f), 0f)
+    }
+
+    @Test
+    fun anEmojiCellIsFoundByItsShareOfTheStrip() {
+        assertEquals(-1, BarMetrics.emojiCellAt(799f, 800f, 240f, 2))
+        assertEquals(0, BarMetrics.emojiCellAt(800f, 800f, 240f, 2))
+        assertEquals(0, BarMetrics.emojiCellAt(919f, 800f, 240f, 2))
+        assertEquals(1, BarMetrics.emojiCellAt(920f, 800f, 240f, 2))
+        assertEquals(-1, BarMetrics.emojiCellAt(1040f, 800f, 240f, 2))
+        assertEquals(-1, BarMetrics.emojiCellAt(900f, 800f, 240f, 0))
+    }
 }

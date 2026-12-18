@@ -31,6 +31,7 @@ import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
 import com.kinetica.keyboard.layout.Key
+import com.kinetica.keyboard.layout.KeyboardLayout
 import com.kinetica.keyboard.layout.LandscapeArrangement
 import com.kinetica.keyboard.layout.LayoutMode
 import com.kinetica.keyboard.layout.LayoutTransforms
@@ -67,11 +68,19 @@ class SizePreviewView @JvmOverloads constructor(
     var spec: Spec? = null
         set(value) {
             field = value
+            // Placed once per spec, not per frame: the placement KeyboardView.rebuild takes.
+            board = value?.let {
+                LayoutTransforms.project(
+                    KeyboardLayout(PREVIEW_NAME, "", it.keys), it.mode, it.landscapeArrangement,
+                    it.screenW, it.boardPx, it.sidePadPx, it.splitGapPct, density,
+                )
+            }
             requestLayout()
             invalidate()
         }
 
     private val density = resources.displayMetrics.density
+    private var board: LayoutTransforms.Projection? = null
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val rect = RectF()
@@ -128,28 +137,18 @@ class SizePreviewView @JvmOverloads constructor(
         canvas.drawRect(rect, fill)
 
         val inset = 0.8f * density
-        // The branch KeyboardView.rebuild takes: an arrangement only on the full board.
-        val letter = s.keys.firstOrNull { it.isLetter }
-        val arrangement = s.landscapeArrangement
-            ?.takeIf { it != LandscapeArrangement.STRETCH && s.mode == LayoutMode.FULL }
-        val minKeyPx = LayoutTransforms.LANDSCAPE_MIN_KEY_DP * density
-        val blockPx = when {
-            arrangement == null || letter == null -> 0f
-            arrangement == LandscapeArrangement.SPLIT -> LayoutTransforms.splitBlockPx(
-                s.screenW, s.sidePadPx, s.splitGapPct / 100f, letter.w, minKeyPx,
-            )
-            else -> LayoutTransforms.landscapeBlockPx(s.screenW, s.boardPx, s.sidePadPx, letter.w, letter.h, minKeyPx)
-        }
-        for (k in s.keys) {
-            val r = if (arrangement != null && blockPx > 0f) {
-                LayoutTransforms.applyLandscape(k, s.screenW, s.boardPx, s.sidePadPx, arrangement, blockPx)
-            } else {
-                LayoutTransforms.apply(s.mode, k, s.screenW, s.boardPx, s.sidePadPx)
+        board?.let { b ->
+            val e = b.edges
+            val keys = b.layout.keys
+            for (i in keys.indices) {
+                rect.set(
+                    e[4 * i] * scale + inset, boardTop + e[4 * i + 1] * scale + inset,
+                    e[4 * i + 2] * scale - inset, boardTop + e[4 * i + 3] * scale - inset,
+                )
+                if (rect.width() <= 0f || rect.height() <= 0f) continue
+                fill.color = if (keys[i].isLetter) t.key else t.keySpecial
+                canvas.drawRoundRect(rect, 2f * density, 2f * density, fill)
             }
-            rect.set(r.left * scale + inset, boardTop + r.top * scale + inset, r.right * scale - inset, boardTop + r.bottom * scale - inset)
-            if (rect.width() <= 0f || rect.height() <= 0f) continue
-            fill.color = if (k.isLetter) t.key else t.keySpecial
-            canvas.drawRoundRect(rect, 2f * density, 2f * density, fill)
         }
 
         line.color = t.keyHint
@@ -162,5 +161,8 @@ class SizePreviewView @JvmOverloads constructor(
     private companion object {
         /** The strip of app shown above the keyboard, for scale. */
         const val APP_BAND_DP = 28f
+
+        /** Not the numpad's or the editing page's name, so the letters keep the mode asked for. */
+        const val PREVIEW_NAME = "size_preview"
     }
 }

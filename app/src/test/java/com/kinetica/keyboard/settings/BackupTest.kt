@@ -24,6 +24,9 @@
 
 package com.kinetica.keyboard.settings
 
+import com.kinetica.keyboard.engine.DictionaryLoader
+import com.kinetica.keyboard.engine.KineticaConstants
+import com.kinetica.keyboard.layout.Posture
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -110,11 +113,42 @@ class BackupTest {
     }
 
     @Test
+    fun aHandSetCaseTravelsLocked() {
+        // A lock, capital or lowercase, comes back as it left: restore keeps it, the rest clamps.
+        val locked = KineticaConstants.CASE_VOTES_LOCKED
+        val lines = viaFile(sample().copy(capitals = listOf(Backup.Capital("en", "will", "will", locked)))).toList()
+        assertTrue(lines.contains("wcase\ten\twill\twill\t$locked"))
+        val back = (Backup.decode(lines.asSequence()) as Backup.Result.Ok).data.capitals.single()
+        assertEquals(locked, DictionaryLoader.storedCaseVotes(back.votes))
+        assertEquals(KineticaConstants.CASE_VOTES_HIGH, DictionaryLoader.storedCaseVotes(locked - 1))
+        assertEquals(KineticaConstants.CASE_VOTES_LOW, DictionaryLoader.storedCaseVotes(-40))
+    }
+
+    @Test
     fun anEmptyBackupIsStillAValidOne() {
         // A user who has changed nothing must get a file that restores to nothing, not one
         // that fails to parse on the other device.
         val back = roundTrip(Backup.Data())
         assertEquals(Backup.Data(), back)
+    }
+
+    @Test
+    fun everyPosturesLayoutAndSizesTravelWithTheMarks() {
+        // A large screen's own rows and the mark of its first visit: restored, it is not filled again.
+        val prefs = Posture.values().flatMap { posture ->
+            (Prefs.POSTURE_KEYS + Prefs.ARRANGEMENT_KEYS).map { k ->
+                val key = Prefs.postureKey(k, posture)
+                if (k == Prefs.LAYOUT_MODE || k == Prefs.LANDSCAPE_ARRANGEMENT) {
+                    Backup.Pref(key, Backup.PrefType.STRING, "split")
+                } else {
+                    Backup.Pref(key, Backup.PrefType.INT, "${10 + k.length}")
+                }
+            }
+        }.distinctBy { it.key } + Posture.values().filter { it.inner }.map {
+            Backup.Pref(Prefs.postureSeenKey(it), Backup.PrefType.BOOL, "true")
+        }
+        for (pref in prefs) assertTrue("${pref.key} is carried", Backup.carried(pref.key))
+        assertEquals(prefs, roundTrip(sample().copy(prefs = prefs)).prefs)
     }
 
     @Test
@@ -351,6 +385,28 @@ class BackupTest {
         assertEquals("0.1,0.2,0.9,0.8", back.crop)
         // A landscape cut never chosen stays empty, not shifted into the image field.
         assertEquals("", back.cropLandscape)
+    }
+
+    @Test
+    fun theLargeScreensCutsRideALineOfTheirOwnSoAnOlderBuildKeepsTheImage() {
+        val d = sample().copy(
+            backdrop = Backup.Backdrop(image, "0.1,0.2,0.9,0.8", "", "0.2,0.2,0.8,0.8", "0.0,0.3,1.0,0.7"),
+            backdropNight = Backup.Backdrop(image, "", "", "", "0.1,0.1,0.9,0.9"),
+        )
+        val lines = viaFile(d).toList()
+        // The image line keeps the four fields a 3.3.0 build reads.
+        assertEquals(4, lines.single { it.startsWith("backdrop\t") }.split("\t").size)
+        assertEquals("backdrop_inner\t0.2,0.2,0.8,0.8\t0.0,0.3,1.0,0.7", lines.single { it.startsWith("backdrop_inner\t") })
+        val back = roundTrip(d)
+        assertEquals(listOf("0.1,0.2,0.9,0.8", "", "0.2,0.2,0.8,0.8", "0.0,0.3,1.0,0.7"), back.backdrop!!.cuts)
+        assertEquals(listOf("", "", "", "0.1,0.1,0.9,0.9"), back.backdropNight!!.cuts)
+        // A backup from before: no inner line, the image whole, its large-screen cuts empty.
+        val old = Backup.decode(lines.filterNot { it.contains("_inner\t") }.asSequence()) as Backup.Result.Ok
+        assertArrayEquals(image, old.data.backdrop!!.jpeg)
+        assertEquals(listOf("", ""), old.data.backdrop!!.cuts.drop(2))
+        assertEquals(0, old.skipped)
+        // No large-screen cut, no line.
+        assertTrue(viaFile(d.copy(backdrop = Backup.Backdrop(image, "0.1,0.2,0.9,0.8", ""))).none { it.startsWith("backdrop_inner") })
     }
 
     @Test

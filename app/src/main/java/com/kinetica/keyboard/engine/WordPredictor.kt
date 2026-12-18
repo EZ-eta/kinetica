@@ -79,6 +79,12 @@ class WordPredictor(
     val tail: WordPredictor? = null,
     /** [LoadedDictionary.blockedSlips]: slip rows the user blocked, read for their reach only. */
     private val blockedSlips: Set<String> = emptySet(),
+    /**
+     * Live next-word passes, keyed as [personalBigrams]: how often the idle bar offered a word first
+     * after another and the user wrote something else ([KineticaConstants.NEXT_PASS_FADE]). Shared by
+     * every resident; empty unless phrase learning is on.
+     */
+    private val nextPasses: Map<String, Int> = emptyMap(),
 ) {
     /** The letters this predictor's trie and geometry are spelled in. */
     val alphabet: Alphabet get() = trie.alphabet
@@ -186,6 +192,9 @@ class WordPredictor(
     }
 
     companion object {
+        /** A superseded decode's `decode out` list in the DEV trace: stopped, its words never shown. */
+        const val SUPERSEDED_OUT = "<superseded>"
+
         /**
          * The personal pair store's key: both words lowercase and accent-folded, as the trie
          * holds them. Stored unfolded, `perché` never found its pairs, in the decode or in the
@@ -225,10 +234,11 @@ class WordPredictor(
     /**
      * The words that most often follow [prev], strongest first, for the idle bar.
      *
-     * Ranked by the bundled pair's count byte, times the learned pair's boost when [personal]
-     * allows it: the same two shapes the decoder weighs a word by after this context. A
-     * learned pair whose word the dictionary no longer holds (blocked, or never merged) is
-     * skipped.
+     * Ranked by the bundled pair's count byte, plus the learned pair's weight when [personal]
+     * allows it ([KineticaConstants.PERSONAL_NEXT_WEIGHT]): a phrase the user typed twice leads
+     * every bundled pair they never typed. A learned pair whose word the dictionary no longer
+     * holds (blocked, or never merged) is skipped. Then each offer fades by the times it was passed
+     * over ([KineticaConstants.NEXT_PASS_FADE]), so neither kind leads only for having led.
      */
     fun nextWords(prev: String, limit: Int, personal: Boolean): List<NextWord> {
         if (limit <= 0) return emptyList()
@@ -244,8 +254,16 @@ class WordPredictor(
                 if (!k.startsWith(prefix) || count < KineticaConstants.PERSONAL_PAIR_MIN_COUNT) continue
                 val node = trie.nodeFor(k.substring(prefix.length))
                 if (node < 0) continue
-                score[node] = (score[node] ?: 1f) *
-                    (1f + KineticaConstants.PERSONAL_BIGRAM_BOOST * kotlin.math.ln(1f + count))
+                score[node] = (score[node] ?: 1f) + KineticaConstants.PERSONAL_NEXT_WEIGHT * kotlin.math.ln(1f + count)
+            }
+        }
+        if (personal && nextPasses.isNotEmpty()) {
+            val prefix = pairKey(key, "")
+            for ((k, passes) in nextPasses) {
+                if (passes <= 0 || !k.startsWith(prefix)) continue
+                val node = trie.nodeFor(k.substring(prefix.length))
+                val s = score[node] ?: continue
+                score[node] = 1f + (s - 1f) * fadeAfter(passes)
             }
         }
         return score.entries
@@ -257,6 +275,10 @@ class WordPredictor(
             .take(limit)
             .map { (node, s) -> NextWord(displayOf(node), s, language) }
     }
+
+    /** The share of an offer's weight above 1 kept after [passes] passes. */
+    private fun fadeAfter(passes: Int): Float =
+        Math.pow(KineticaConstants.NEXT_PASS_FADE.toDouble(), passes.coerceAtMost(KineticaConstants.NEXT_PASS_MAX).toDouble()).toFloat()
 
     /** The spelling shown for [node]: its most frequent display form, else the trie's own. */
     private fun displayOf(node: Int): String =
@@ -288,6 +310,12 @@ class WordPredictor(
         val variants = forms[node] ?: return trie.wordOf(node) == word
         return variants.any { it.display == word }
     }
+
+    /**
+     * Whether the bundled list holds [lower] as written, lowercase: a capital learned on it competes
+     * with it (`LearnedCase.tier`). Not a word only learning put here, nor a German noun held as `Haus`.
+     */
+    fun listHoldsLowercase(lower: String): Boolean = lower !in learnedOnly && holdsExactSpelling(lower)
 
     /**
      * [holdsSpelling], by the bundled list alone. With no primary language a learned spelling would
@@ -449,33 +477,129 @@ class WordPredictor(
      * list decodes here, and this call waits for both: after the list it cost 80% of the JVM p99, beside
      * it 19%. Without it, or once [beside] is shut, the tail decodes here after the list. The tail's own
      * lines are dropped for two of its own, so a trace keeps one `decode in` / `decode out` block per list.
+     * Once [stale] says true the decode stops at its next check and lists nothing ([supersededNow]).
      */
     fun decodeTiers(
         tokens: List<InputToken>,
         context: List<String>,
         beam: Boolean = true,
         beside: ExecutorService? = null,
-    ): Tiers {
-        val t = tail ?: return Tiers(decodeList(tokens, context, beam), emptyList())
+        stale: (() -> Boolean)? = null,
+    ): Tiers = withStale(stale) { split(tokens, context, beam, beside, stale).let { Tiers(it.list, it.tail()) } }
+
+    /**
+     * [decodeTiers] with the tail left to [Split.tail], so the list can be shown while the tail still
+     * decodes beside it. The tail is awaited on this thread, by the caller, before the next decode.
+     */
+    fun decodeSplit(
+        tokens: List<InputToken>,
+        context: List<String>,
+        beam: Boolean = true,
+        beside: ExecutorService? = null,
+        stale: (() -> Boolean)? = null,
+    ): Split = withStale(stale) { split(tokens, context, beam, beside, stale) }
+
+    private fun split(
+        tokens: List<InputToken>,
+        context: List<String>,
+        beam: Boolean,
+        beside: ExecutorService?,
+        stale: (() -> Boolean)?,
+    ): Split {
+        passes.reset(DecodeTrace.enabled)
+        val t = tail ?: return Split(decodeList(tokens, context, beam), null, emptyList(), false, stale)
         t.geometry = geometry
         t.tapOnly = tapOnly
-        val running = beside?.let { tailBeside(it, t, tokens, context, beam) }
+        val running = beside?.let { tailBeside(it, t, tokens, context, beam, stale) }
         val list = decodeList(tokens, context, beam)
-        if (running != null) {
-            val waitNs = if (DecodeTrace.enabled) System.nanoTime() else 0L
-            val (out, ownNs) = awaitTail(running) ?: return Tiers(list, emptyList())
-            tailLines(out, ownNs)
-            DecodeTrace.log { "tail wait$langTag: ${"%.2f".format((System.nanoTime() - waitNs) / 1e6)}ms" }
-            return Tiers(list, out)
-        }
+        if (running != null) return Split(list, running, null, superseded, stale)
+        if (supersededNow()) return Split(list, null, emptyList(), true, stale)
         val startNs = if (DecodeTrace.enabled) System.nanoTime() else 0L
-        val out = tailDecode(t, tokens, context, beam)
+        val out = tailDecode(t, tokens, context, beam, stale)
         tailLines(out, System.nanoTime() - startNs)
-        return Tiers(list, out)
+        if (passes.on) {
+            // Decoded here, after the list: the list's thread spent the tail's whole time.
+            passes.tailNs = System.nanoTime() - startNs
+            passes.tailWaitNs = passes.tailNs
+        }
+        return Split(list, null, out, false, stale)
     }
 
-    private fun tailDecode(t: WordPredictor, tokens: List<InputToken>, context: List<String>, beam: Boolean) =
-        DecodeTrace.quiet { t.decodeList(tokens, context, beam) }.map { it.copy(tail = true) }
+    /**
+     * A decode's list, and its tail: decoded beside the list and awaited by [tail], or already in hand.
+     * A superseded decode's tail is awaited all the same, since it reads the same supplier and stops as
+     * soon, and a tail left running would hold its thread for the next decode's; it lists nothing.
+     */
+    inner class Split internal constructor(
+        val list: List<WordCandidate>,
+        private var running: Future<Pair<List<WordCandidate>, Long>>?,
+        private var out: List<WordCandidate>?,
+        private val stopped: Boolean,
+        private val stale: (() -> Boolean)?,
+    ) {
+        /** The tail still decodes beside the list: [tail] will wait for it. */
+        val pending: Boolean get() = running != null
+
+        fun tail(): List<WordCandidate> {
+            out?.let { return it }
+            val f = running ?: return emptyList()
+            running = null
+            val waitNs = if (DecodeTrace.enabled) System.nanoTime() else 0L
+            val got = awaitTail(f)
+            val result = if (got == null || stopped || stale?.invoke() == true) {
+                emptyList()
+            } else {
+                tailLines(got.first, got.second)
+                DecodeTrace.log { "tail wait$langTag: ${"%.2f".format((System.nanoTime() - waitNs) / 1e6)}ms" }
+                if (passes.on) {
+                    passes.tailNs = got.second
+                    passes.tailWaitNs = System.nanoTime() - waitNs
+                }
+                got.first
+            }
+            out = result
+            return result
+        }
+    }
+
+    private fun tailDecode(
+        t: WordPredictor,
+        tokens: List<InputToken>,
+        context: List<String>,
+        beam: Boolean,
+        stale: (() -> Boolean)?,
+    ) = t.withStale(stale) { DecodeTrace.quiet { t.decodeList(tokens, context, beam) } }.map { it.copy(tail = true) }
+
+    /**
+     * Whether the decode in progress was superseded: a newer request, a commit or a clear leaves its result
+     * unread. Null in the probes, which read every decode. Set for one decode on the thread running it.
+     */
+    private var stale: (() -> Boolean)? = null
+
+    /** True once [stale] said so in this decode; it stays so until the next decode begins. */
+    private var superseded = false
+
+    private inline fun <T> withStale(noinline stale: (() -> Boolean)?, block: () -> T): T {
+        this.stale = stale
+        superseded = false
+        try {
+            return block()
+        } finally {
+            this.stale = null
+        }
+    }
+
+    /**
+     * Read at every pass boundary, every [KineticaConstants.SUPERSEDED_POLL_STEPS] trie steps and every
+     * beam letter. A superseded decode returns at once with no list, so the thread it held takes the
+     * decode that will be shown: on the phone a lift's decode waited 21-49 ms behind one.
+     */
+    internal fun supersededNow(): Boolean {
+        if (superseded) return true
+        val s = stale ?: return false
+        if (s()) superseded = true
+        return superseded
+    }
 
     private fun tailLines(out: List<WordCandidate>, ownNs: Long) {
         DecodeTrace.log { "tail out$langTag: " + traceList(out) }
@@ -489,11 +613,12 @@ class WordPredictor(
         tokens: List<InputToken>,
         context: List<String>,
         beam: Boolean,
+        stale: (() -> Boolean)?,
     ): Future<Pair<List<WordCandidate>, Long>>? = try {
         executor.submit(
             Callable {
                 val startNs = System.nanoTime()
-                tailDecode(t, tokens, context, beam) to System.nanoTime() - startNs
+                tailDecode(t, tokens, context, beam, stale) to System.nanoTime() - startNs
             },
         )
     } catch (e: RejectedExecutionException) {
@@ -523,8 +648,7 @@ class WordPredictor(
         DecodeTrace.log { "decode in$langTag: " + tokens.sortedBy { it.tStart }.joinToString(" ") { traceToken(it) } + " ctx=$context" }
         val prevWord = context.lastOrNull()?.let { AccentFolder.fold(it.lowercase()) }
         val prevWordId = prevWord?.let { trie.nodeFor(it) } ?: -1
-        cutMemo.clear()
-        ownMemo.clear()
+        beginPieces(tokens, g)
         saturation = saturationOf(tokens)
 
         val touch = keyTouches(tokens, g)
@@ -532,6 +656,7 @@ class WordPredictor(
         // A short stroke that lifts on the apostrophe key may be the key touched off its edge: read both ways.
         DecodeTrace.log { "  apostrophe touch t=${touch.values.joinToString(",") { it.tStart.toString() }}" }
         val asDrawn = decodeRiding(tokens, g, prevWordId, prevWord, beam)
+        if (supersededNow()) return finish(emptyList(), startNs)
         val asKey = decodeRiding(tokens.map { touch[it] ?: it }, g, prevWordId, prevWord, beam)
         val best = LinkedHashMap<String, WordCandidate>()
         for (c in asDrawn + asKey) {
@@ -602,8 +727,10 @@ class WordPredictor(
         prevWord: String?,
         beam: Boolean,
     ): List<WordCandidate> {
+        var lap = passes.now()
         val heap = CandidateHeap(KineticaConstants.TOP_K)
         val seqs = MergeAlternatives.sequences(tokens, dtw)
+        passes.countOrders(seqs.size)
         val patterns = ArrayList<List<Matcher>>(4)
         for (seq in seqs) {
             patterns.add(Matcher.buildPattern(seq, g) ?: continue)
@@ -623,22 +750,28 @@ class WordPredictor(
         // completion and transposition.
         val engine = KineticaConstants.SEARCH_ENGINE
         val beamReads = beam && engine != 1 && ThumbBeam.applies(seqs.first(), patterns.firstOrNull())
+        lap = passes.lap(PassClock.SEQ, lap)
         if (beamReads && engine == 2) {
             ThumbBeam(this, g, seqs.first(), patterns.first(), heap, prevWordId, prevWord).run()
             return heap.sortedByScoreDesc()
         }
         for (p in patterns) {
+            if (supersededNow()) return emptyList()
             Search(p, g, prevWordId, prevWord, heap, fuzzyAnchors = false).run()
         }
+        lap = passes.lap(PassClock.SEARCH, lap)
+        if (supersededNow()) return emptyList()
         // One more pass over the primary sequence in which the search places its own cuts. The
         // generators above commit to a cut before anything knows which word is being spelled,
         // and that guess costs 104 of 899 labelled buffers, 97 of them a lead. Only the primary
         // sequence is cut: the alternatives are already a guess at a cut, and cutting them
         // again multiplies work for readings this pass reaches directly.
         val primary = seqs.firstOrNull()
+        var cutBegan = false
         if (heap.count < KineticaConstants.TOP_K && primary != null && primary.any { it is SwipeToken }) {
             val p = patterns.firstOrNull()
             if (p != null && p.size == primary.size) {
+                cutBegan = true
                 val cuts = cutCandidates(primary)
                 if (cuts.isNotEmpty()) {
                     Search(
@@ -650,24 +783,31 @@ class WordPredictor(
                 }
             }
         }
+        lap = passes.lap(PassClock.CUT, lap, cutBegan)
+        if (supersededNow()) return emptyList()
 
         // The two-thumb pass: one cursor per thumb, a cut wherever the reading hands over,
         // and a bounded step back in time at each hand-over, so a thumb that reached its key
         // before the other left the letter before it still reads in the word's order.
+        var streamBegan = false
         if (primary != null && streamGateOpen(heap)) {
             val p = patterns.firstOrNull()
             val plan = if (p != null) streamPlan(primary, p) else null
             if (plan != null) {
+                streamBegan = true
                 Search(p!!, g, prevWordId, prevWord, heap, fuzzyAnchors = false, plan = plan).run()
             }
         }
+        lap = passes.lap(PassClock.STREAM, lap, streamBegan)
+        if (supersededNow()) return emptyList()
 
         // Fallback passes for sparse results: relaxed anchors (adjacent-key
         // typos, slightly missed taps in merged input), then transpositions
         // for all-tap sequences ("hte" -> "the"). A short tapped word runs them on a full
         // list too: its own completions fill it, and the word one key off is never read.
         val shortTaps = tokens.size <= KineticaConstants.TAP_FALLBACK_FULL_HEAP_MAX_TAPS && tokens.all { it is TapToken }
-        if (heap.count < KineticaConstants.TOP_K || shortTaps) {
+        val tapsBegan = heap.count < KineticaConstants.TOP_K || shortTaps
+        if (tapsBegan) {
             // Letters that spell a slip row (`jt`, `kr`) read the next row's far diagonal too: the slip's
             // own row is junk, and the word meant sits one key up, past FUZZY_TAP_RADIUS_KW.
             val slip = shortTaps && spellsSlipRow(tokens)
@@ -702,28 +842,40 @@ class WordPredictor(
                 Search(primary, g, prevWordId, prevWord, heap, fuzzyAnchors = false, edits = true).run()
             }
         }
+        lap = passes.lap(PassClock.TAPS, lap, tapsBegan)
+        if (supersededNow()) return emptyList()
         // Rescue: the lead fits its gesture poorly, which is where retyped words
         // sit (median d 0.59 against 0.25 for accepted commits), or nothing was
         // found. One more pass reads the refused gates as costs, under its own budget.
         val first = seqs.firstOrNull()
+        var rescueBegan = false
         if (first != null && first.any { it is SwipeToken } && KineticaConstants.RESCUE_MIN_LEAD_D.isFinite()) {
             val lead = heap.best()
             val p = patterns.firstOrNull()
             if (p != null && (lead == null || lead.dtwDistance > KineticaConstants.RESCUE_MIN_LEAD_D)) {
+                rescueBegan = true
                 Search(
                     p, g, prevWordId, prevWord, heap, fuzzyAnchors = false,
                     plan = streamPlan(first, p), rescue = true,
                 ).run()
             }
         }
-        if (!beamReads) return heap.sortedByScoreDesc()
+        lap = passes.lap(PassClock.RESCUE, lap, rescueBegan)
+        if (supersededNow()) return emptyList()
+        if (!beamReads) {
+            val out = heap.sortedByScoreDesc()
+            passes.lap(PassClock.FIN, lap)
+            return out
+        }
         // The beam scores into a copy of the passes' heap, so its abandon budget starts where
         // theirs ended, and may add at most BEAM_MAX_NEW words: a better reading still leads,
         // and the passes' own list keeps its order behind it.
-        val passes = heap.sortedByScoreDesc()
+        val found = heap.sortedByScoreDesc()
         val beamHeap = CandidateHeap(KineticaConstants.TOP_K)
-        for (c in passes) beamHeap.offer(c)
+        for (c in found) beamHeap.offer(c)
         ThumbBeam(this, g, seqs.first(), patterns.first(), beamHeap, prevWordId, prevWord).run()
+        lap = passes.lap(PassClock.BEAM, lap)
+        if (supersededNow()) return emptyList()
         // A stray tap inside a long two-thumb word leaves the word no reading at all. When the lead
         // fits poorly, one more run reads one tap as no letter, with its own width and attempts: inside
         // the first run such readings took both from the word typed.
@@ -732,8 +884,11 @@ class WordPredictor(
             (lead == null || lead.dtwDistance > KineticaConstants.RESCUE_MIN_LEAD_D)
         ) {
             ThumbBeam(this, g, seqs.first(), patterns.first(), beamHeap, prevWordId, prevWord, dropsTap = true).run()
+            lap = passes.lap(PassClock.STRAY, lap)
         }
-        return mergeBeam(passes, beamHeap.sortedByScoreDesc())
+        val out = mergeBeam(found, beamHeap.sortedByScoreDesc())
+        passes.lap(PassClock.FIN, lap)
+        return out
     }
 
     /**
@@ -796,10 +951,13 @@ class WordPredictor(
         // letter, 0.72 two, and 1.0 either a clean reading or a buffer with no contacts to judge
         // by, which the trace's own `keys=` settles. It also carries shortReadingKeep: a value
         // off those steps is a word shorter than its long stroke.
-        DecodeTrace.log { "decode out$langTag: " + traceList(out) }
+        // Only a decode that found pieces an earlier one built writes it, so a cold decode's block is unchanged.
+        if (piecesKept > 0) DecodeTrace.log { "  carry kept=$piecesKept built=${piecesBuilt - piecesKept}" }
+        DecodeTrace.log { "decode out$langTag: " + if (superseded) SUPERSEDED_OUT else traceList(out) }
         // The phone's own decode cost, which the JVM corpus can only bound from below.
         DecodeTrace.log { "decode time$langTag: ${"%.2f".format((System.nanoTime() - startNs) / 1e6)}ms" }
-        return out
+        if (passes.on) passes.listNs = System.nanoTime() - startNs
+        return if (superseded) emptyList() else out
     }
 
     private fun traceList(out: List<WordCandidate>): String = if (out.isEmpty()) "<empty>" else
@@ -819,8 +977,7 @@ class WordPredictor(
      */
     internal fun streamPassOnly(tokens: List<InputToken>): List<WordCandidate> {
         val g = geometry ?: return emptyList()
-        cutMemo.clear()
-        ownMemo.clear()
+        dropPieces()
         saturation = saturationOf(tokens)
         val heap = CandidateHeap(KineticaConstants.TOP_K)
         val primary = MergeAlternatives.sequences(tokens, dtw).firstOrNull() ?: return emptyList()
@@ -1015,26 +1172,91 @@ class WordPredictor(
      * One cut: the head's Segment, and the tail's token (so it can be cut again) and Segment, built
      * the first time a search resumes the tail. Most heads find no reading before it is due.
      */
-    private class Halves(
+    private inner class Halves(
         val head: Matcher.Segment,
         private val cut: MergeAlternatives.Cut,
         private val g: KeyboardGeometry,
     ) {
-        private var token: SwipeToken? = null
-        private var segment: Matcher.Segment? = null
+        private var resumed: Tail? = null
 
         val tailStart: Long get() = cut.tailStart
-        val tailToken: SwipeToken get() = token ?: cut.tail().also { token = it }
-        val tail: Matcher.Segment get() = segment ?: Matcher.buildSegment(tailToken, g).also { segment = it }
+        val tailToken: SwipeToken get() = tail().token
+        val tail: Matcher.Segment get() = tail().segment
+
+        private fun tail(): Tail = resumed ?: tailOf(cut, g).also { resumed = it }
     }
 
-    // One decode's halves, per (swipe, cut time), shared by its passes: the cut, stream and rescue
-    // passes cut the same swipes at the same times. Built per pass, they were 40% of the stream
-    // pass's samples on two-thumb long buffers. Cleared at every decode; decode thread only.
+    /**
+     * A tail and its Segment, one per (swipe, resume sample): two cuts resuming at the same sample
+     * share it, so the cuts made in it are found once by its token.
+     */
+    private class Tail(val token: SwipeToken, private val g: KeyboardGeometry) {
+        private var built: Matcher.Segment? = null
+        val segment: Matcher.Segment get() = built ?: Matcher.buildSegment(token, g).also { built = it }
+    }
+
+    private fun tailOf(cut: MergeAlternatives.Cut, g: KeyboardGeometry): Tail {
+        val perSwipe = tailMemo.getOrPut(cut.src) { HashMap() }
+        return perSwipe[cut.from] ?: Tail(cut.tail(), g).also {
+            perSwipe[cut.from] = it
+            piecesBuilt++
+        }
+    }
+
+    // A word's halves, per (swipe, cut time), and its tails, per (swipe, resume sample): the cut,
+    // stream and rescue passes cut the same swipes at the same times, and each lift decodes the
+    // buffer so far, so the next decode cuts them again. Built per pass, halves were 40% of the
+    // stream pass's samples on two-thumb long buffers. Kept while a word's buffer grows on one board
+    // ([beginPieces]); each is a pure function of its token, its time and the board. Decode thread only.
     /** The score's saturation for the decode in progress, from its buffer's swiped arc. */
     private var saturation = KineticaConstants.GEO_SATURATION_KW
     private val cutMemo = HashMap<SwipeToken, HashMap<Long, Halves?>>()
     private val ownMemo = HashMap<SwipeToken, HashMap<Long, Halves?>>()
+    private val tailMemo = HashMap<SwipeToken, HashMap<Int, Tail>>()
+
+    /** The buffer and board the pieces were built for; pieces built in all, and those an earlier decode built. */
+    private var piecesOf: List<InputToken> = emptyList()
+    private var piecesOn: KeyboardGeometry? = null
+    private var piecesBuilt = 0
+    private var piecesKept = 0
+
+    /**
+     * Keeps the pieces when [tokens] still holds every token the last decode read, on the same board
+     * object: the buffer grew by a lift, or the same buffer decodes again. A new word, a backspace in
+     * the word or another board drops them, so only one word's pieces are ever held.
+     */
+    private fun beginPieces(tokens: List<InputToken>, g: KeyboardGeometry) {
+        val grows = g === piecesOn && piecesOf.all { last -> tokens.any { it === last } }
+        if (!grows) dropPieces()
+        piecesOf = tokens.toList()
+        piecesOn = g
+        piecesKept = piecesBuilt
+    }
+
+    private fun dropPieces() {
+        cutMemo.clear()
+        ownMemo.clear()
+        tailMemo.clear()
+        piecesOf = emptyList()
+        piecesOn = null
+        piecesBuilt = 0
+        piecesKept = 0
+    }
+
+    /** The tokens the kept pieces are built from, by identity: tests read that one word's are held. */
+    internal fun pieceSources(): Set<SwipeToken> {
+        val out = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<SwipeToken, Boolean>())
+        out.addAll(cutMemo.keys)
+        out.addAll(ownMemo.keys)
+        out.addAll(tailMemo.keys)
+        return out
+    }
+
+    /** Children in frequency order, kept for the predictor's life; decode thread only. */
+    private val freqOrder by lazy(LazyThreadSafetyMode.NONE) { ChildOrder(trie) }
+
+    /** The last [decodeTiers]' time by pass, for the DEV build's latency line; read on this thread only. */
+    internal val passes = PassClock()
 
     private fun saturationOf(tokens: List<InputToken>): Float {
         var arc = 0f
@@ -1309,9 +1531,13 @@ class WordPredictor(
             return out
         }
 
-        /** Letters the rest of the input needs once the open piece holds [consumed] of its own. */
-        private fun lettersStillNeeded(m: Matcher.Segment, consumed: Int, nextTi: Int): Int {
-            var need = maxOf(0, m.minLetters - consumed)
+        /**
+         * Letters the input outside the open piece still needs. Fixed while one piece is read: the
+         * cursors, parked tails and pending tails change only between pieces. Read once per piece
+         * into [pieceRest], not at every letter: per letter it was an eighth of the stream pass.
+         */
+        private fun restOutside(nextTi: Int): Int {
+            var need = 0
             val sr = streamRestMin
             if (sr != null) {
                 for (s in sr.indices) {
@@ -1346,12 +1572,17 @@ class WordPredictor(
 
         /** Branch budget: this subtree's candidate slice, or the global work ceiling. */
         private fun branchExhausted(): Boolean =
-            emitted >= emitCap || attempts >= KineticaConstants.MAX_EMIT_ATTEMPTS || stepsExhausted()
+            stopped || emitted >= emitCap || attempts >= KineticaConstants.MAX_EMIT_ATTEMPTS || stepsExhausted()
 
         /** Whole-pass budget, for the sites that ignore the per-subtree slice. */
         private fun passExhausted(): Boolean =
-            emitted >= KineticaConstants.MAX_CANDIDATES ||
+            stopped || emitted >= KineticaConstants.MAX_CANDIDATES ||
                 attempts >= KineticaConstants.MAX_EMIT_ATTEMPTS || stepsExhausted()
+
+        // A superseded decode ends this pass as a spent budget would ([supersededNow]).
+        private val polled = stale != null
+        private var polls = 0
+        private var stopped = false
 
         // The stream pass's cost is trie walking, not DTW: the slow phone decodes ran hundreds
         // of thousands of gate checks for a handful of attempts, which the two budgets above
@@ -1532,14 +1763,15 @@ class WordPredictor(
                 lastIdx = -KineticaConstants.MONOTONE_SLACK, prevLetter = -1, tapPen = tapPen,
                 contactKeep = contactKeep, seg = seg, nextTi = 0,
             )
-            val times = streamCutTimes(token, origin)
-            val ownStart = ownFrom
+            val cuts = pieceCutsOf(token, origin)
+            val times = cuts.times
+            val ownStart = cuts.ownFrom
             if (times.isNotEmpty() && sCutsMade < KineticaConstants.STREAM_SEARCH_MAX_CUTS) {
                 for (i in times.indices) {
                     if (passExhausted()) break
                     val t = times[i]
                     if (t <= token.tStart || t >= token.tEnd) continue
-                    val halves = (if (i < ownStart) cutHalves(token, t) else ownHalves(token, t)) ?: continue
+                    val halves = cuts.halvesAt(i) { if (i < ownStart) cutHalves(token, t) else ownHalves(token, t) } ?: continue
                     sCutsMade++
                     sParked[s] = halves
                     sParkedOrigin[s] = origin
@@ -1574,6 +1806,29 @@ class WordPredictor(
         private var ownFrom = 0
 
         /**
+         * One piece's cut times and their halves, found once per pass. A piece opens again at every
+         * state that reaches it; looked up per open by (swipe, time), the halves cost a tenth of the
+         * stream pass in hashing and boxing. A token's origin never changes, so the token alone keys it.
+         */
+        private inner class PieceCuts(val times: LongArray, val ownFrom: Int) {
+            private val halves = arrayOfNulls<Halves>(times.size)
+            private val known = BooleanArray(times.size)
+
+            inline fun halvesAt(i: Int, build: () -> Halves?): Halves? {
+                if (!known[i]) {
+                    halves[i] = build()
+                    known[i] = true
+                }
+                return halves[i]
+            }
+        }
+
+        private val pieceCuts = java.util.IdentityHashMap<SwipeToken, PieceCuts>()
+
+        private fun pieceCutsOf(token: SwipeToken, origin: SwipeToken): PieceCuts =
+            pieceCuts[token] ?: streamCutTimes(token, origin).let { PieceCuts(it, ownFrom) }.also { pieceCuts[token] = it }
+
+        /**
          * The candidate cut times for [token]: the other thumb's events inside the whole
          * swipe, then, from [ownFrom], the token's own interior key boundaries.
          */
@@ -1596,6 +1851,7 @@ class WordPredictor(
                 Halves(Matcher.buildSegment(it.head, g), it, g)
             }
             perSwipe[t] = built
+            piecesBuilt++
             return built
         }
 
@@ -1839,6 +2095,7 @@ class WordPredictor(
                 Halves(Matcher.buildSegment(it.head, g), it, g)
             }
             perSwipe[t] = built
+            piecesBuilt++
             return built
         }
 
@@ -1928,6 +2185,9 @@ class WordPredictor(
             return if (twice == -1) null else twice
         }
 
+        /** [restOutside] for the piece being read; set by its first letter's call, restored after. */
+        private var pieceRest = 0
+
         private fun descend(
             node: Int,
             ti: Int,
@@ -1945,6 +2205,29 @@ class WordPredictor(
             seg: Matcher.Segment,
             nextTi: Int,
         ) {
+            if (lettersInSeg != 0) {
+                return descendLetters(node, ti, depth, segStartDepth, lettersInSeg, idealLen, lastIdx, prevLetter, tapPen, contactKeep, seg, nextTi)
+            }
+            val outer = pieceRest
+            pieceRest = restOutside(nextTi)
+            descendLetters(node, ti, depth, segStartDepth, lettersInSeg, idealLen, lastIdx, prevLetter, tapPen, contactKeep, seg, nextTi)
+            pieceRest = outer
+        }
+
+        private fun descendLetters(
+            node: Int,
+            ti: Int,
+            depth: Int,
+            segStartDepth: Int,
+            lettersInSeg: Int,
+            idealLen: Float,
+            lastIdx: Int,
+            prevLetter: Int,
+            tapPen: Float,
+            contactKeep: Float,
+            seg: Matcher.Segment,
+            nextTi: Int,
+        ) {
             if (branchExhausted()) {
                 if (traced) noteBudgetStop(depth)
                 return
@@ -1952,6 +2235,13 @@ class WordPredictor(
             if (depth >= KineticaConstants.MAX_WORD_LEN) return
             if (traced && depth > 0) visitsByFirst!![letters[0]]++
             if (streaming || rescue) steps++
+            if (polled && ++polls >= KineticaConstants.SUPERSEDED_POLL_STEPS) {
+                polls = 0
+                if (supersededNow()) {
+                    stopped = true
+                    return
+                }
+            }
             val m = seg
             // An elision head spelled and the stroke going on over the apostrophe key: the reading
             // may write `'` there and spell a new word from the trie's root.
@@ -1974,16 +2264,22 @@ class WordPredictor(
             ) {
                 possessiveOver(node, ti, depth, segStartDepth, lettersInSeg, idealLen, lastIdx, prevLetter, tapPen, contactKeep, seg, nextTi)
             }
-            val count = orderChildrenByFreq(node, depth)
-            if (count == 0) return
-            val order = childOrder[depth]
             // After an elision join the trie's lengths count from the join, not the reading's start.
             val joinedLetters = if (joinDepth >= 0) joinDepth + 1 else 0
             val shortest = if (KineticaConstants.LENGTH_BOUND_PRUNE) {
-                depth - joinedLetters + 1 + lettersStillNeeded(m, lettersInSeg + 1, nextTi)
+                depth - joinedLetters + 1 + maxOf(0, m.minLetters - (lettersInSeg + 1)) + pieceRest
             } else {
                 0
             }
+            // A piece's first letter on a strict start reads only the keys its start admits.
+            val strictStart = lettersInSeg == 0 && !m.softStart && !rescue && aposFloorT == Long.MIN_VALUE &&
+                !(ti == 0 && depth == 0)
+            val count = if (strictStart) orderStartChildren(node, depth, m) else orderChildrenByFreq(node, depth)
+            if (count == 0) {
+                if (strictStart && traced) traceSkippedStarts(node, depth, m, shortest, -1)
+                return
+            }
+            val order = childOrder[depth]
 
             // Root fairness: the key nearest the path's start point is the strongest geometric
             // signal, so its subtree is explored first with half the emit budget (deep words
@@ -2028,7 +2324,10 @@ class WordPredictor(
 
             for (i in 0 until count) {
                 if (passExhausted()) {
-                    if (traced) noteBudgetStop(depth)
+                    if (traced) {
+                        noteBudgetStop(depth)
+                        if (strictStart && i > 0) gateStart += startRefusals(node, m, shortest, order[i - 1])
+                    }
                     return
                 }
                 if (rootFairness && remainingStarts > 0) {
@@ -2190,6 +2489,58 @@ class WordPredictor(
                     remainingStarts--
                 }
             }
+            if (strictStart && traced) traceSkippedStarts(node, depth, m, shortest, order[count - 1])
+        }
+
+        /**
+         * The trace's start gate and budget stop as the loop over every child counts them, for a strict
+         * start that walked only [orderStartChildren]'s. A budget spent after [last] (-1: before any
+         * child) stops that loop at the next child, so it counts the refusals before [last] alone.
+         */
+        private fun traceSkippedStarts(node: Int, depth: Int, m: Matcher.Segment, shortest: Int, last: Int) {
+            if (!passExhausted()) {
+                gateStart += startRefusals(node, m, shortest, -1)
+                return
+            }
+            if (last < 0) {
+                if (trie.childCount(node) > 0) noteBudgetStop(depth)
+                return
+            }
+            gateStart += startRefusals(node, m, shortest, last)
+            if (childrenAfter > 0) noteBudgetStop(depth)
+        }
+
+        /** Children of the last [startRefusals] call that the full order puts after its `last`. */
+        private var childrenAfter = 0
+
+        /**
+         * Children [orderStartChildren] skips that the start gate refuses, as the full loop counts them:
+         * every key letter the length bound keeps that does not open the piece. With [last] >= 0, only
+         * those the stable frequency order puts before [last].
+         */
+        private fun startRefusals(node: Int, m: Matcher.Segment, shortest: Int, last: Int): Int {
+            val count = trie.childCount(node)
+            val first = trie.firstChild(node)
+            val lastFreq = if (last >= 0) trie.maxDescendantFreq(last) else 0
+            var refused = 0
+            var after = 0
+            for (i in 0 until count) {
+                val child = first + i
+                if (last >= 0) {
+                    val f = trie.maxDescendantFreq(child)
+                    val before = f > lastFreq || (f == lastFreq && child < last)
+                    if (!before) {
+                        if (child != last) after++
+                        continue
+                    }
+                }
+                val code = trie.letter(child)
+                if (code == alphabet.apostrophe || !g.hasKey(code) || m.isStart(code)) continue
+                if (trie.maxWordLen(child) < shortest && (joinHeads.isEmpty() || child !in joinHeads)) continue
+                refused++
+            }
+            childrenAfter = after
+            return refused
         }
 
         /**
@@ -2416,18 +2767,27 @@ class WordPredictor(
             return near
         }
 
+        /** Fills childOrder[depth] with [node]'s children best-first ([ChildOrder]) and returns their count. */
+        private fun orderChildrenByFreq(node: Int, depth: Int): Int = freqOrder.fill(node, childOrder[depth])
+
         /**
-         * Fills childOrder[depth] with [node]'s children sorted best-first by
-         * subtree frequency and returns the child count: if the candidate cap
-         * ever bites, it bites the rarest subtrees.
+         * [orderChildrenByFreq] for a piece's first letter on a strict start: only the children that
+         * may open it, a start key or the apostrophe read through, in the order the full sort gives
+         * them. The rest refuse at the start gate with no other work; ordering them first was most of
+         * the sort's cost in the stream pass. Under a trace [traceSkippedStarts] counts them.
          */
-        private fun orderChildrenByFreq(node: Int, depth: Int): Int {
+        private fun orderStartChildren(node: Int, depth: Int, m: Matcher.Segment): Int {
             val count = trie.childCount(node)
             if (count == 0) return 0
             val first = trie.firstChild(node)
             val order = childOrder[depth]
-            for (i in 0 until count) order[i] = first + i
-            for (i in 1 until count) {
+            var n = 0
+            for (i in 0 until count) {
+                val child = first + i
+                val code = trie.letter(child)
+                if (code == alphabet.apostrophe || (g.hasKey(code) && m.isStart(code))) order[n++] = child
+            }
+            for (i in 1 until n) {
                 val v = order[i]
                 val key = trie.maxDescendantFreq(v)
                 var j = i - 1
@@ -2437,7 +2797,7 @@ class WordPredictor(
                 }
                 order[j + 1] = v
             }
-            return count
+            return n
         }
 
         /**

@@ -112,6 +112,66 @@ class NextWordTest {
     }
 
     @Test
+    fun aPhraseTypedTwiceLeadsTheStrongestBundledPair() {
+        // A user's report: after `mała` the bar kept `dziewczynka` first, a pair they never type.
+        val w = listOf(Paths.get("src/main/assets/dictionaries/pl_wordlist.txt"), Paths.get("app/src/main/assets/dictionaries/pl_wordlist.txt"))
+            .firstOrNull { Files.exists(it) }
+        val b = listOf(Paths.get("src/main/assets/dictionaries/pl_bigrams.txt"), Paths.get("app/src/main/assets/dictionaries/pl_bigrams.txt"))
+            .firstOrNull { Files.exists(it) }
+        assumeTrue(w != null && b != null)
+        val d = Files.newBufferedReader(w!!).use { DictionaryLoader.load(it) }
+        val t = Files.newBufferedReader(b!!).use { DictionaryLoader.loadBigrams(it, d.trie) }
+        fun first(pairs: Map<String, Int>) =
+            WordPredictor(d.trie, t, g, d.forms, personalBigrams = pairs).nextWords("mała", 5, personal = true).map { it.word }
+        assertEquals("dziewczynka", first(emptyMap()).first())
+        assertEquals("kawa", first(mapOf(WordPredictor.pairKey("mała", "kawa") to 2)).first())
+        assertEquals("a bundled pair the user types", "jest", first(mapOf(WordPredictor.pairKey("mała", "jest") to 2)).first())
+        assertEquals("once is no proof", "dziewczynka", first(mapOf(WordPredictor.pairKey("mała", "kawa") to 1)).first())
+        val two = first(mapOf(WordPredictor.pairKey("mała", "kawa") to 2, WordPredictor.pairKey("mała", "kotka") to 9))
+        assertEquals("the more typed first", listOf("kotka", "kawa", "dziewczynka"), two.take(3))
+    }
+
+    @Test
+    fun aBundledPairNeverTakenStopsLeading() {
+        // A pair the user never uses kept first. Each pass over it fades it.
+        val w = listOf(Paths.get("src/main/assets/dictionaries/pl_wordlist.txt"), Paths.get("app/src/main/assets/dictionaries/pl_wordlist.txt"))
+            .firstOrNull { Files.exists(it) }
+        val b = listOf(Paths.get("src/main/assets/dictionaries/pl_bigrams.txt"), Paths.get("app/src/main/assets/dictionaries/pl_bigrams.txt"))
+            .firstOrNull { Files.exists(it) }
+        assumeTrue(w != null && b != null)
+        val d = Files.newBufferedReader(w!!).use { DictionaryLoader.load(it) }
+        val t = Files.newBufferedReader(b!!).use { DictionaryLoader.loadBigrams(it, d.trie) }
+        fun first(passes: Int, personal: Boolean = true) = WordPredictor(
+            d.trie, t, g, d.forms, nextPasses = mapOf(WordPredictor.pairKey("mała", "dziewczynka") to passes),
+        ).nextWords("mała", 5, personal).map { it.word }
+        assertEquals("dziewczynka", first(0).first())
+        assertEquals("one pass is no proof", "dziewczynka", first(1).first())
+        assertTrue("passed over ten times: ${first(10)}", first(10).first() != "dziewczynka")
+        assertTrue("still offered, lower: ${first(10)}", "dziewczynka" in first(10))
+        assertEquals("not where the field learns nothing", "dziewczynka", first(10, personal = false).first())
+    }
+
+    @Test
+    fun aLearnedPairPassedOverYieldsToTheOneTyped() {
+        // A pair typed for months held first through nine entries of another phrase.
+        fun first(passes: Int) = WordPredictor(
+            trie, BigramTable.EMPTY, g,
+            personalBigrams = mapOf(key("of", "cake") to 30, key("of", "course") to 3),
+            nextPasses = mapOf(key("of", "cake") to passes),
+        ).nextWords("of", 5, personal = true).map { it.word }
+        assertEquals(listOf("cake", "course"), first(0))
+        assertEquals("a habit holds through a few passes", "cake", first(5).first())
+        assertEquals("then the phrase typed instead leads", listOf("course", "cake"), first(30))
+    }
+
+    @Test
+    fun aPassOnAWordNotOfferedChangesNothing() {
+        val t = table(("of" to "the") to 500L, ("of" to "course") to 90L)
+        val p = WordPredictor(trie, t, g, nextPasses = mapOf(key("of", "cake") to 60, key("a", "the") to 60))
+        assertEquals(listOf("the", "course"), p.nextWords("of", 5, personal = true).map { it.word })
+    }
+
+    @Test
     fun aLearnedPairWithAccentsIsFound() {
         // The pair store was keyed unfolded while every lookup folds: `perché` never matched.
         assertEquals("perche\u0000citta", WordPredictor.pairKey("Perché", "Città"))

@@ -291,7 +291,7 @@ class ChordSettingsActivity : AppCompatActivity() {
         }
         // What the chord does, from ShortcutKinds, which builds it from EditorAction.entries so a
         // new action cannot be missing.
-        val kinds = ShortcutKinds.chords
+        val kinds = KaomojiOffer.shortcutKinds(ShortcutKinds.chords, KaomojiOffer.mode(PreferenceManager.getDefaultSharedPreferences(this)), existing?.expansion)
         val (wasAt, wasField) = ShortcutKinds.decodeIn(kinds, existing?.expansion)
         val wasKind = kinds[wasAt]
         val expansion = EditText(this).apply {

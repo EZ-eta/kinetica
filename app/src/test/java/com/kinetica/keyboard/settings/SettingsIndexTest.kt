@@ -121,4 +121,35 @@ class SettingsIndexTest {
     fun nothingMatchesWhenNothingMatches() {
         assertEquals(emptyList<SettingsIndex.Entry>(), SettingsIndex.match(tree, "xylophone"))
     }
+
+    @Test
+    fun aNestedRowIsNamedByItsFullPath() {
+        val deep = SettingsIndex.Entry(
+            "pref_motion_rings", "Tap circles", "", "pref_group_motion", "Motion",
+            path = listOf("Theme and look", "Motion"),
+        )
+        assertEquals("Theme and look › Motion", SettingsIndex.pathLabel(deep, "Settings"))
+        val home = SettingsIndex.Entry("pref_group_look", "Theme and look", "", null, "Settings")
+        assertEquals("a home row", "Settings", SettingsIndex.pathLabel(home, "Settings"))
+    }
+
+    @Test
+    fun aScreenOfItsOwnTakesThePathOfTheRowThatOpensIt() {
+        val opener = SettingsIndex.Entry(
+            "pref_chords", "Chords", "", "pref_group_shortcuts", "Shortcuts and gestures",
+            path = listOf("Shortcuts and gestures"),
+        )
+        assertEquals(listOf("Shortcuts and gestures", "Chords"), SettingsIndex.pathUnder(listOf(opener), "pref_chords", "Chord settings"))
+        assertEquals(listOf("Chord settings"), SettingsIndex.pathUnder(emptyList(), "pref_chords", "Chord settings"))
+    }
+
+    @Test
+    fun theTreeWalkCarriesEachScreensTitleDown() {
+        val rel = "src/main/java/com/kinetica/keyboard/settings/KeyboardPrefsFragment.kt"
+        val p = java.nio.file.Paths.get(rel).let { if (java.nio.file.Files.exists(it)) it else java.nio.file.Paths.get("app/$rel") }
+        val src = String(java.nio.file.Files.readAllBytes(p))
+        assertTrue(src.contains("collectEntries(child, key, title, path + title, out)"))
+        assertTrue(src.contains("path = path,"))
+        assertTrue(src.contains("SettingsIndex.pathLabel(entry, getString(R.string.settings_title))"))
+    }
 }

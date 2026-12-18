@@ -238,5 +238,71 @@ class PersonalWordRowsTest {
             listOf("Ma", "Dennis"),
             PersonalWordRows.ordered(caps, PersonalWordRows.Order.MOST_USED).map { it.word },
         )
+        // A lowercase set by hand is stored as the case, and is no capital.
+        val lock = PersonalWordRows.Row("will", 9, 1L, 2L, capital = "will", caseVotes = KineticaConstants.CASE_VOTES_LOCKED)
+        assertEquals(emptyList<PersonalWordRows.Row>(), PersonalWordRows.capitalsOnly(listOf(lock)))
+    }
+
+    private fun learned(word: String, capital: String?, votes: Int, list: Boolean = false) =
+        PersonalWordRows.Row(word, 5, 1L, 2L, capital = capital, caseVotes = votes, listLowercase = list)
+
+    @Test
+    fun aRowShowsTheSpellingItIsWrittenWith() {
+        val two = KineticaConstants.LEARNED_CAPITAL_MIN_VOTES
+        // A new word leads with its capital at two; a list word's capital is second there.
+        assertEquals("Pippo", PersonalWordRows.shown(learned("pippo", "Pippo", two)).word)
+        assertEquals("done", PersonalWordRows.shown(learned("done", "Done", two, list = true)).word)
+        assertEquals("Done", PersonalWordRows.shown(learned("done", "Done", KineticaConstants.LEARNED_CAPITAL_LIST_MIN_VOTES, list = true)).word)
+        assertEquals("will", PersonalWordRows.shown(learned("will", "will", KineticaConstants.CASE_VOTES_LOCKED, list = true)).word)
+    }
+
+    @Test
+    fun theCaseButtonMarksAndFlipsTheWord() {
+        val locked = KineticaConstants.CASE_VOTES_LOCKED
+        // Lowercase to its capital: the stored one kept (`GitHub`), else the first letter.
+        assertEquals("aa", PersonalWordRows.caseMark(learned("john", null, 0, list = true)))
+        assertEquals("John", PersonalWordRows.caseToggle(learned("john", null, 0, list = true)))
+        assertEquals("GitHub", PersonalWordRows.caseToggle(learned("github", "GitHub", 1)))
+        // A capital that leads goes lowercase, a locked one too.
+        val john = PersonalWordRows.shown(learned("john", "John", locked, list = true))
+        assertEquals("Aa", PersonalWordRows.caseMark(john))
+        assertEquals("john", PersonalWordRows.caseToggle(john))
+        // A capital second, short of its bar, is not how the word is written yet: the tap locks it in.
+        assertEquals("aa", PersonalWordRows.caseMark(learned("done", "Done", 2, list = true)))
+        assertEquals("Done", PersonalWordRows.caseToggle(learned("done", "Done", 2, list = true)))
+        assertTrue(PersonalWordRows.caseLocked(john))
+        assertFalse(PersonalWordRows.caseLocked(learned("done", "Done", 2)))
+        // A script with no case shows no button.
+        assertEquals(null, PersonalWordRows.caseMark(learned("שלום", null, 0)))
+    }
+
+    @Test
+    fun aRowShownCapitalizedFlipsToLowercaseOnTheFirstTap() {
+        // Capitals only shows a capital short of its bar by its spelling: the mark follows the
+        // row, so the first tap writes lowercase, not the capital locked in (the vc161 gate).
+        val done = PersonalWordRows.capitalsOnly(listOf(learned("done", "Done", 2, list = true))).single()
+        assertEquals("Done", done.word)
+        assertEquals("Aa", PersonalWordRows.caseMark(done))
+        assertEquals("done", PersonalWordRows.caseToggle(done))
+        // A word the list holds only capitalized is written so with no learned capital: shown
+        // `Paris`, marked `Aa`, a tap locks `paris`; locked lowercase, a tap brings the list's back.
+        val paris = PersonalWordRows.Row("paris", 5, 1L, 2L, listCapital = "Paris")
+        assertEquals("Paris", PersonalWordRows.shown(paris).word)
+        assertEquals("Aa", PersonalWordRows.caseMark(PersonalWordRows.shown(paris)))
+        assertEquals("paris", PersonalWordRows.caseToggle(PersonalWordRows.shown(paris)))
+        val iphone = PersonalWordRows.shown(
+            PersonalWordRows.Row("iphone", 5, 1L, 2L, capital = "iphone", caseVotes = KineticaConstants.CASE_VOTES_LOCKED, listCapital = "iPhone"),
+        )
+        assertEquals("iphone", iphone.word)
+        assertEquals("aa", PersonalWordRows.caseMark(iphone))
+        assertEquals("iPhone", PersonalWordRows.caseToggle(iphone))
+    }
+
+    @Test
+    fun theListsOnlyCapitalIsReadWhereItLacksTheLowercase() {
+        assertEquals("Paris", PersonalWordRows.listCapital("paris", listOf("Paris")))
+        assertEquals(null, PersonalWordRows.listCapital("will", listOf("will", "Will")))
+        // An accented spelling folded onto the key is another word, no capital of this one.
+        assertEquals(null, PersonalWordRows.listCapital("perche", listOf("perché")))
     }
 }

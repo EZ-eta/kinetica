@@ -110,6 +110,22 @@ class InputContainerView(
         addView(bottomGap, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, bottomGapPx))
         bottomGap.visibility = if (bottomGapPx == 0) GONE else VISIBLE
         wireHandle()
+        keyboardView.flightHost = this
+    }
+
+    // The flight crosses from the keys into the bar, so it is drawn here, over both.
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        keyboardView.drawFlight(canvas)
+    }
+
+    /** [written] flies to its cell in the bar, or to the middle of the words when it is not on the page shown. */
+    fun flyWord(written: String) {
+        val bar = suggestionBar
+        if (!bar.isShown) return
+        val cx = bar.flightTargetOf(written)
+        if (cx.isNaN()) return
+        keyboardView.flyWord(written, bar.left + cx, bar.top + bar.height / 2f, bar.wordTextPx)
     }
 
     /**

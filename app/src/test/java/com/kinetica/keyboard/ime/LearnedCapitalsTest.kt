@@ -24,6 +24,7 @@
 
 package com.kinetica.keyboard.ime
 
+import com.kinetica.keyboard.engine.DictionaryLoader.CapitalTier
 import com.kinetica.keyboard.engine.DictionaryLoader.LearnedCase
 import com.kinetica.keyboard.engine.KineticaConstants
 import org.junit.Assert.assertEquals
@@ -144,11 +145,49 @@ class LearnedCapitalsTest {
     }
 
     @Test
-    fun theLeadChangesOnlyWhenTheFloorIsCrossedOrTheSpellingMoves() {
+    fun theLeadChangesOnlyWhenABarIsCrossedOrTheSpellingMoves() {
         assertTrue(leadChanged(LearnedCase("Dennis", 1), LearnedCase("Dennis", 2)))
         assertTrue(leadChanged(LearnedCase("Dennis", 2), LearnedCase("Dennis", 1)))
-        assertFalse(leadChanged(LearnedCase("Dennis", 2), LearnedCase("Dennis", 3)))
+        // Past every bar: nothing the load reads has moved.
+        assertFalse(leadChanged(LearnedCase("Dennis", 3), LearnedCase("Dennis", 4)))
         assertFalse(leadChanged(null, LearnedCase("Dennis", 1)))
+        // A lock on a capital still second moves it to the lead; on one leading, nothing moves.
+        assertTrue(leadChanged(LearnedCase("Dennis", 2), LearnedCase("Dennis", KineticaConstants.CASE_VOTES_LOCKED)))
+        assertFalse(leadChanged(LearnedCase("Dennis", 4), LearnedCase("Dennis", KineticaConstants.CASE_VOTES_LOCKED)))
+    }
+
+    @Test
+    fun aTierChangeReloads() {
+        // A list word's capital moves from second to the lead at its own bar, so the vote reloads.
+        val bar = KineticaConstants.LEARNED_CAPITAL_LIST_MIN_VOTES
+        assertTrue(leadChanged(LearnedCase("Will", bar - 1), LearnedCase("Will", bar)))
+        assertTrue(leadChanged(LearnedCase("Will", bar), LearnedCase("Will", bar - 1)))
+    }
+
+    @Test
+    fun aListWordCapitalNeedsTheListBarToLead() {
+        val bar = KineticaConstants.LEARNED_CAPITAL_LIST_MIN_VOTES
+        assertNull(learnedCapital("done", LearnedCase("Done", bar - 1), listWord = true))
+        assertEquals(CapitalTier.SECOND, LearnedCase("Done", bar - 1).tier(listWord = true))
+        assertEquals("Done", learnedCapital("done", LearnedCase("Done", bar), listWord = true))
+        assertEquals(CapitalTier.NONE, LearnedCase("Done", KineticaConstants.LEARNED_CAPITAL_MIN_VOTES - 1).tier(true))
+    }
+
+    @Test
+    fun aNewWordCapitalLeadsAtTwo() {
+        val two = KineticaConstants.LEARNED_CAPITAL_MIN_VOTES
+        assertEquals("Zorbetta", learnedCapital("zorbetta", LearnedCase("Zorbetta", two), listWord = false))
+        assertEquals(CapitalTier.LEADS, LearnedCase("Zorbetta", two).tier(listWord = false))
+    }
+
+    @Test
+    fun aSecondCapitalPickedVotesUp() {
+        // `Will` is a form of `will` in the trie once it is offered second: still the user's pick.
+        val held = heldAsWritten("Will", holdsExactly = true, learned = "Will")
+        assertFalse(held)
+        assertEquals(CaseVote(1, "Will"), vote("Will", "will", held = held, learned = "Will"))
+        // A spelling the list holds as written still says nothing: German `Haus`.
+        assertTrue(heldAsWritten("Haus", holdsExactly = true, learned = null))
     }
 
     @Test
@@ -216,6 +255,35 @@ class LearnedCapitalsTest {
             case = nextCase(case, CaseVote(1, "Ma"))
         }
         assertFalse(settled(case))
+    }
+
+    @Test
+    fun aLockedCapitalIgnoresVotes() {
+        val locked = LearnedCase("Will", KineticaConstants.CASE_VOTES_LOCKED)
+        assertTrue(locked.locked)
+        assertNull(nextCase(locked, CaseVote(-1, null)))
+        assertNull(nextCase(locked, CaseVote(1, "Will")))
+        assertNull(nextCase(locked, CaseVote(1, "WIll")))
+        assertEquals("Will", learnedCapital("will", locked))
+    }
+
+    @Test
+    fun aLockedLowercaseIgnoresVotes() {
+        // Set lowercase by hand: two capitals mid-sentence do not bring the capital back.
+        var case: LearnedCase? = LearnedCase("done", KineticaConstants.CASE_VOTES_LOCKED)
+        repeat(3) {
+            val v = vote("Done", "done", learned = case?.display)
+            case = nextCase(case, v) ?: case
+        }
+        assertEquals(LearnedCase("done", KineticaConstants.CASE_VOTES_LOCKED), case)
+        assertNull(learnedCapital("done", case))
+        assertNull(nextCase(case, CaseVote.FORGET))
+    }
+
+    @Test
+    fun shiftDownDropsALockedCapital() {
+        val locked = LearnedCase("Will", KineticaConstants.CASE_VOTES_LOCKED)
+        assertEquals(LearnedCase("Will", KineticaConstants.CASE_VOTES_LOW), nextCase(locked, CaseVote.FORGET))
     }
 
     @Test

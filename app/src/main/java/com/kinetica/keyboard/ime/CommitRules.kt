@@ -26,6 +26,7 @@ package com.kinetica.keyboard.ime
 
 import com.kinetica.keyboard.engine.KineticaConstants
 import com.kinetica.keyboard.engine.models.WordCandidate
+import com.kinetica.keyboard.settings.EnterCorrects
 import com.kinetica.keyboard.ui.BarAdjust
 
 /**
@@ -39,6 +40,19 @@ internal fun stagedStillSelected(live: String?, staged: String, unreadableTail: 
     if (live == null) return true
     // Equal heads of equal drops: the lengths agree too.
     return live.dropLast(unreadableTail) == staged.dropLast(unreadableTail)
+}
+
+/**
+ * Whether the editor kept the slide's highlight but cut its start: [live] a shorter tail of
+ * [staged], still ending at the slide's [anchor]. WhatsApp's search field holds a character at
+ * offset 0 it never selects, so a span reaching the field's start comes back one short. The
+ * user saw that tail highlighted, so it is what goes. A cut into an unreadable selection is
+ * refused: its characters cannot be checked.
+ */
+internal fun stagedTailSelected(live: String?, staged: String, unreadableTail: Int, liveEnd: Int?, anchor: Int): Boolean {
+    if (live == null || liveEnd != anchor) return false
+    if (live.length <= unreadableTail || live.length >= staged.length) return false
+    return staged.dropLast(unreadableTail).endsWith(live.dropLast(unreadableTail))
 }
 
 /**
@@ -120,6 +134,31 @@ internal fun retypeSpan(
     else -> wordUnderCursor.length
 }
 
+/** The word the bar's word sheet opens on, the read that found it, and its language. */
+internal data class SheetTarget(val word: String, val source: String, val lang: String)
+
+/**
+ * The word sheet's word, by the retype's order: the word in hand, else the last commit
+ * while the editor still holds it ([commitHeld]), filed where it was learned, else the letters the
+ * cursor ends, else none (the sheet opens empty). Marks around a commit are not the word.
+ */
+internal fun wordSheetTarget(
+    inHand: String,
+    committed: String?,
+    commitHeld: Boolean,
+    runBeforeCursor: String,
+    active: String,
+    lastFiled: String?,
+): SheetTarget {
+    val commit = committed?.trim { !it.isLetter() && it != '\'' }.orEmpty()
+    return when {
+        inHand.isNotEmpty() -> SheetTarget(inHand, "tentative", active)
+        commitHeld && commit.isNotEmpty() -> SheetTarget(commit, "commit", lastFiled ?: active)
+        runBeforeCursor.isNotEmpty() -> SheetTarget(runBeforeCursor, "cursor", active)
+        else -> SheetTarget("", "none", active)
+    }
+}
+
 /**
  * Whether a retype goes on from the last one: the editor holds before the cursor exactly what
  * that retype left. Anything typed, deleted or moved since changes it, so no key path has to
@@ -160,10 +199,24 @@ internal fun userDictDemoted(countBefore: Int, countAfter: Int): Boolean =
 internal fun commitMayRewrite(addressField: Boolean, selection: Int): Boolean =
     !addressField && selection == 0
 
+/** Which Enter ends the word, if any: [NEWLINE] writes one, [ACTION] runs the field's action. */
+internal enum class EnterKind { NONE, NEWLINE, ACTION }
+
+/**
+ * Whether the delimiter [enter] lets a correction in under [choice]. Any other delimiter always
+ * does; Enter by the setting (#78), so a search runs on the letters typed.
+ */
+internal fun enterMayCorrect(choice: EnterCorrects, enter: EnterKind): Boolean = when {
+    enter == EnterKind.NONE -> true
+    choice == EnterCorrects.ALWAYS -> true
+    choice == EnterCorrects.NEW_LINE -> enter == EnterKind.NEWLINE
+    else -> false
+}
+
 /**
  * Whether a delimiter may still rewrite a word's letters: tapped only, letters to read, not a
- * private field, [commitMayRewrite]. Shared by the commit and by the bar's bold, so the two never
- * disagree.
+ * private field, [commitMayRewrite], and [enterAllows] ([enterMayCorrect]). Shared by the commit and
+ * by the bar's bold, so the two never disagree; the bold shows what a space writes, so it passes true.
  */
 internal fun tapCommitMayCorrect(
     hasSwipe: Boolean,
@@ -171,7 +224,8 @@ internal fun tapCommitMayCorrect(
     privateMode: Boolean,
     addressField: Boolean,
     selection: Int,
-): Boolean = !hasSwipe && literal.isNotEmpty() && !privateMode && commitMayRewrite(addressField, selection)
+    enterAllows: Boolean,
+): Boolean = !hasSwipe && literal.isNotEmpty() && !privateMode && commitMayRewrite(addressField, selection) && enterAllows
 
 /**
  * The word a space would write now, before its capital. A swipe writes its lead ([swipeLead]; with
@@ -190,7 +244,7 @@ internal fun spaceCommitWord(
     autocorrect: () -> String?,
 ): String {
     if (hasSwipe) return swipeLead ?: tentative
-    if (!asWritten && tapCommitMayCorrect(hasSwipe, literal, privateMode, addressField, selection)) {
+    if (!asWritten && tapCommitMayCorrect(hasSwipe, literal, privateMode, addressField, selection, enterAllows = true)) {
         autocorrect()?.let { return it }
     }
     return tentative

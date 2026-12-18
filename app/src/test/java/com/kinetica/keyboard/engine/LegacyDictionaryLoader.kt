@@ -102,13 +102,22 @@ object LegacyDictionaryLoader {
             if (AccentFolder.fold(lower) == lower && lower !in bundledSpellings && lower in bundledKeys) continue
             if (lower !in bundledSpellings) learned.add(lower)
             val variants = bundledCases[lower].orEmpty()
-            val case = cases[lower]?.takeIf {
-                it.votes >= KineticaConstants.LEARNED_CAPITAL_MIN_VOTES && it.display.lowercase() == lower
-            }
+            val case = cases[lower]?.takeIf { it.display.lowercase() == lower }
+            val tier = case?.tier(listWord = lower in variants) ?: DictionaryLoader.CapitalTier.NONE
             val target = when {
-                case != null -> {
+                tier == DictionaryLoader.CapitalTier.LEADS && case != null -> {
                     val strongest = variants.maxOfOrNull { countByDisplay[it] ?: 0 } ?: 0
-                    countByDisplay[case.display] = maxOf(countByDisplay[case.display] ?: 0, strongest) + count
+                    val lead = maxOf(countByDisplay[case.display] ?: 0, strongest) + count
+                    countByDisplay[case.display] = lead
+                    val behind = (lead * KineticaConstants.LEARNED_CAPITAL_SECOND_SHARE).toInt()
+                    for (v in variants) if (v != case.display) countByDisplay[v] = minOf(countByDisplay[v] ?: 0, behind)
+                    continue
+                }
+                tier == DictionaryLoader.CapitalTier.SECOND && case != null -> {
+                    val lowercase = (countByDisplay[lower] ?: 0) + count
+                    countByDisplay[lower] = lowercase
+                    val second = (lowercase * KineticaConstants.LEARNED_CAPITAL_SECOND_SHARE).toInt()
+                    countByDisplay[case.display] = maxOf(countByDisplay[case.display] ?: 0, second)
                     continue
                 }
                 variants.isNotEmpty() && lower !in variants -> variants.maxBy { countByDisplay[it] ?: 0 }

@@ -52,6 +52,12 @@ object EmojiSearch {
         AccentFolder.fold(query.lowercase()).split(SPLIT).filter { it.isNotEmpty() }
 
     /**
+     * One searched set: its [entries] and, per searched language, its words indexed by
+     * [EmojiCatalog.Entry.index]. The emoji are one source, kaomoji and symbols one each.
+     */
+    class Source(val entries: List<EmojiCatalog.Entry>, val words: List<List<EmojiCatalog.Words>>)
+
+    /**
      * [words] holds one list per searched language, each indexed by [EmojiCatalog.Entry.index].
      * Ties go to the emoji this user picks more ([uses]), then the shorter name, the more
      * generic emoji (`red heart` before `heart with arrow`), then Unicode order. An emoji's uses
@@ -64,34 +70,58 @@ object EmojiSearch {
         uses: Map<String, Int> = emptyMap(),
         limit: Int = RESULTS,
         shown: (EmojiCatalog.Entry) -> String = { it.ch },
+    ): List<EmojiCatalog.Entry> = rank(query, listOf(Source(entries, words)), uses, limit, shown)
+
+    /**
+     * Every source ranked on one score, so a kaomoji whose word is whole beats an emoji whose
+     * word only starts with the query. On an equal score the sources keep their order, before
+     * the name's length: `cat` lists the cat emoji, then the cat kaomoji.
+     */
+    fun rank(
+        query: String,
+        sources: List<Source>,
+        uses: Map<String, Int> = emptyMap(),
+        limit: Int = RESULTS,
+        shown: (EmojiCatalog.Entry) -> String = { it.ch },
     ): List<EmojiCatalog.Entry> {
         val q = words(query)
         if (q.isEmpty()) return emptyList()
-        class Hit(val entry: EmojiCatalog.Entry, val score: Int, val nameSize: Int) {
+        class Hit(val entry: EmojiCatalog.Entry, val source: Int, val score: Int, val nameSize: Int) {
             val used: Int = (uses[entry.ch] ?: 0) + shown(entry).let { if (it == entry.ch) 0 else uses[it] ?: 0 }
         }
         val hits = ArrayList<Hit>()
-        for (e in entries) {
-            var best = 0
-            var nameSize = Int.MAX_VALUE
-            for (lang in words) {
-                val w = lang.getOrNull(e.index) ?: continue
-                val s = score(q, w)
-                if (s > best || (s == best && s > 0 && w.name.size < nameSize)) {
-                    best = s
-                    nameSize = w.name.size
+        for ((si, source) in sources.withIndex()) {
+            for (e in source.entries) {
+                var best = 0
+                var nameSize = Int.MAX_VALUE
+                for (lang in source.words) {
+                    val w = lang.getOrNull(e.index) ?: continue
+                    val s = score(q, w)
+                    val size = nameSize(w)
+                    if (s > best || (s == best && s > 0 && size < nameSize)) {
+                        best = s
+                        nameSize = size
+                    }
                 }
+                if (best > 0) hits.add(Hit(e, si, best, nameSize))
             }
-            if (best > 0) hits.add(Hit(e, best, nameSize))
         }
         hits.sortWith(
             compareByDescending<Hit> { it.score }
                 .thenByDescending { it.used }
+                .thenBy { it.source }
                 .thenBy { it.nameSize }
                 .thenBy { it.entry.index },
         )
         return hits.take(limit).map { it.entry }
     }
+
+    /**
+     * The name's length for the generic-first tie. A set searched on its own lines has its words
+     * in the keyword tier only, so there the whole list counts: `half` finds ½ before the circles
+     * with a half black. Every emoji has a name, so its order is the one it had.
+     */
+    private fun nameSize(w: EmojiCatalog.Words): Int = if (w.name.isEmpty()) w.other.size else w.name.size
 
     /** Sum over the query words of each one's best match, or 0 when any word matches nothing. */
     private fun score(query: List<String>, w: EmojiCatalog.Words): Int {

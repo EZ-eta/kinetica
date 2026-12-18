@@ -24,6 +24,7 @@
 
 package com.kinetica.keyboard.ime
 
+import com.kinetica.keyboard.engine.WordPredictor
 import com.kinetica.keyboard.settings.Prefs
 
 /**
@@ -117,6 +118,14 @@ internal fun tailAfterLastApostrophe(word: String): String {
     val i = maxOf(word.lastIndexOf('\''), word.lastIndexOf('\u2019'))
     return if (i < 0) "" else word.substring(i + 1)
 }
+
+/**
+ * Whether tapped [literal] is a word in any resident list, or its tail: the lists the decode reads.
+ * The active list alone left an English word unspaced under Follow with Italian active (8 of 19 in
+ * one capture). Case as each list holds it, so `perche` is not `perché`.
+ */
+internal fun typedWordInAnyList(lists: List<WordPredictor>, literal: String): Boolean =
+    lists.any { it.isWord(literal) || it.holdsInTail(literal, ignoringCase = false) }
 
 /**
  * True when a word containing at least one swipe token has earned an automatic space.
@@ -446,6 +455,28 @@ internal fun autospaceWanted(
     if (c == ' ' || c == '\t') return !(after.length >= 2 && !after[1].isWhitespace())
     return true
 }
+
+/**
+ * Whether a held space waits for the next word: the hold was a closing quote or bracket
+ * after the cursor, which cannot tell a quote's last word from one in its middle.
+ */
+internal fun holdWaitsForNextWord(after: CharSequence?): Boolean =
+    !after.isNullOrEmpty() && after[0] in SENTENCE_CLOSERS
+
+/**
+ * Whether the space a closer held goes in before the next word: it starts at the held word's end
+ * ([atHeldCursor]), a word still before the cursor and the closer still after it. A swipe, or a
+ * swiped or picked word before, always; a tap after a tapped word only where the retract gate
+ * ([retractWhy], [retractRefusal]) would have kept a written space, so `hel`, `lo` stays as today.
+ */
+internal fun spacesAfterHold(
+    atHeldCursor: Boolean,
+    wordBefore: Boolean,
+    closerAfter: Boolean,
+    swipe: Boolean,
+    heldFromTaps: Boolean,
+    retractWhy: () -> String?,
+): Boolean = atHeldCursor && wordBefore && closerAfter && (swipe || !heldFromTaps || retractWhy() != null)
 
 /**
  * Whether the space just typed can become a sentence end.
