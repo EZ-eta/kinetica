@@ -1,10 +1,12 @@
 package com.kinetica.keyboard.engine
 
 import com.kinetica.keyboard.capture.CaptureCodec
+import com.kinetica.keyboard.capture.CaptureEligibility
 import com.kinetica.keyboard.capture.CaptureLabels
 import com.kinetica.keyboard.capture.CaptureRecorder
 import com.kinetica.keyboard.capture.CaptureReplay
 import com.kinetica.keyboard.capture.CaptureScope
+import com.kinetica.keyboard.capture.CaptureStore
 import com.kinetica.keyboard.capture.CapturedContext
 import com.kinetica.keyboard.capture.CapturedDecoderConfig
 import com.kinetica.keyboard.capture.CapturedEnvironment
@@ -249,6 +251,22 @@ class DecodeCaptureTest {
     }
 
     @Test
+    fun storeOnlyKeepsEligibleDefaultScopeAndRequiresExplicitRankingExport() {
+        val slot = CaptureStore(enabled = true)
+        val trajectory = liveCapture(CaptureScope.TRAJECTORY)
+        assertTrue(slot.publish(trajectory, CaptureEligibility()))
+        assertEquals(trajectory, slot.latest)
+
+        val ranking = liveCapture(CaptureScope.RANKING)
+        assertFalse(slot.publish(ranking, CaptureEligibility()))
+        assertEquals(null, slot.latest)
+        assertFalse(slot.publish(ranking, CaptureEligibility(passwordLike = true), rankingExportExplicit = true))
+        assertEquals(null, slot.latest)
+        assertTrue(slot.publish(ranking, CaptureEligibility(), rankingExportExplicit = true))
+        assertEquals(ranking, slot.latest)
+    }
+
+    @Test
     fun userConfirmedLabelIsOptionalAndDoesNotChangeReplay() {
         val raw = liveCapture()
         assertEquals(null, raw.label)
@@ -264,6 +282,39 @@ class DecodeCaptureTest {
             catch (_: InvalidCaptureException) { rejected = true }
             assertTrue("invalid label accepted: ${invalid.length} chars", rejected)
         }
+    }
+
+    @Test
+    fun exportHandoffFreezesChosenWordButSecureClearInvalidatesIt() {
+        val slot = CaptureStore(enabled = true)
+        val first = liveCapture()
+        val later = first.copy(appVersion = "newer-edit")
+        assertTrue(slot.publish(first, CaptureEligibility()))
+        assertTrue(slot.beginExport())
+        assertTrue(slot.publish(later, CaptureEligibility())) // Label entry or picker filename.
+        assertTrue(slot.labelIntendedWord("hello"))
+        assertEquals(first.copy(label = CapturedLabel("hello")), slot.finishExport())
+        assertEquals(later, slot.latest)
+        assertEquals(null, slot.finishExport())
+
+        assertTrue(slot.beginExport())
+        slot.clear() // Password/no-learning field entered while the picker was open.
+        assertFalse(slot.labelIntendedWord("secret"))
+        assertEquals(null, slot.finishExport())
+    }
+
+    @Test
+    fun disablingInspectionDropsBothTheLastGestureAndThePendingExport() {
+        val store = CaptureStore()
+        val capture = liveCapture()
+        assertFalse(store.publish(capture, CaptureEligibility()))
+        store.enabled = true
+        assertTrue(store.publish(capture, CaptureEligibility()))
+        assertTrue(store.beginExport())
+        store.enabled = false
+        assertEquals(null, store.latest)
+        assertEquals(null, store.finishExport())
+        assertFalse(store.publish(capture, CaptureEligibility()))
     }
 
     private fun assertInvalid(capture: DecodeCapture) {

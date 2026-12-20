@@ -547,6 +547,7 @@ internal class CaptureRecorder(
     private val environment: CapturedEnvironment,
 ) : GestureEngine.InputObserver {
     private val events = ArrayList<CapturedPointerEvent>()
+    val eventCount: Int get() = events.size
 
     override fun onInput(event: PointerEvent) {
         events += CapturedPointerEvent(
