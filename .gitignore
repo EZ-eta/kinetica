@@ -9,4 +9,5 @@ keystore.properties
 .DS_Store
 .kotlin/
 captures/
+!app/src/test/resources/captures/
 __pycache__/

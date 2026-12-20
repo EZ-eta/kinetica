@@ -1,0 +1,26 @@
+{
+  "format": "kinetica-decode-capture",
+  "version": 1,
+  "appVersion": "1.1.1",
+  "engineBuildId": "engine-golden",
+  "modelRevision": "model-golden",
+  "scope": "trajectory",
+  "layout": {
+    "unit": "key-width",
+    "midlineKw": 5.0,
+    "letterKeys": [
+      {"code": 0, "leftKw": 0.0, "topKw": 0.0, "rightKw": 1.0, "bottomKw": 1.0}
+    ]
+  },
+  "environment": {
+    "languages": ["en-US"],
+    "decoderConfig": {"revision": "gesture-engine-v1", "tapMaxDispKw": 0.5, "maxPointers": 1},
+    "integrationReplay": {"methodRevision": "quadrature-v1", "randomizationSeed": null},
+    "lexiconDigests": {},
+    "languageModelDigest": null,
+    "context": null,
+    "personalizationDigest": null
+  },
+  "events": [],
+  "observed": {"tokens": [], "contacts": [], "allPointersUpCount": 0}
+}
