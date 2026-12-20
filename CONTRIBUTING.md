@@ -127,7 +127,13 @@ if the result contains fewer than two suggestions.
 
 ```sh
 python3 tools/inspect_gesture.py capture.json --events --search --compare 1 2
+python3 tools/inspect_gesture.py capture.json --svg paths.svg
 ```
+
+The SVG shows the recorded keyboard, contact paths and overlapping time
+intervals. The numbers identify segments even if a pointer ID was reused.
+The printed tokens follow lift order. Check their key sequences against
+the paths before investigating scores. Keep the SVG as private as the JSON.
 
 The comparison uses one-based ranks in the composer result, before the
 editor filters suggestions. It checks each dictionary score against the
