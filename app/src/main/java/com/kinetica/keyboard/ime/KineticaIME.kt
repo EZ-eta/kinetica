@@ -44,7 +44,10 @@ import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputMethodSubtype
 import androidx.annotation.RequiresApi
 import androidx.preference.PreferenceManager
+import com.kinetica.keyboard.engine.DecodeReport
 import com.kinetica.keyboard.engine.DecodeTrace
+import com.kinetica.keyboard.capture.CaptureEligibility
+import com.kinetica.keyboard.capture.LiveCaptureSession
 import com.kinetica.keyboard.engine.Alphabet
 import com.kinetica.keyboard.engine.DictionaryLoader
 import com.kinetica.keyboard.engine.GestureEngine
@@ -54,6 +57,7 @@ import com.kinetica.keyboard.engine.LanguageMomentum
 import com.kinetica.keyboard.engine.SharedWordFiling
 import com.kinetica.keyboard.engine.WordComposer
 import com.kinetica.keyboard.engine.WordPredictor
+import com.kinetica.keyboard.engine.models.ContactSegment
 import com.kinetica.keyboard.engine.models.InputToken
 import com.kinetica.keyboard.engine.models.StreamId
 import com.kinetica.keyboard.engine.models.SwipeToken
@@ -156,6 +160,8 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
 
     internal val ich = InputConnectionHelper({ currentInputConnection }, raw = { editorState.raw })
     internal val engine = GestureEngine(this)
+    private val capture: LiveCaptureSession? = TraceRecorder.createSession()
+
     internal val shift = ShiftState()
     internal val residents = ResidentDictionaries(this, mainHandler, dbExecutor)
     // The last commits by place, each with what it taught.
@@ -201,7 +207,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         private set
     internal var suggestionBar: SuggestionBarView? = null
 
-    /** The DEV build's latency line per word buffer; null without a trace sink, so a release build marks nothing. */
+    /** Timing marks are collected only while inspecting an eligible field. */
     internal var latency: BufferLatency? = null
         private set
     internal var containerView: InputContainerView? = null
@@ -257,11 +263,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         contentResolver.registerContentObserver(
             Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, animatorScaleObserver,
         )
-        // Decode tracing, debug build only. Two-thumb gestures cannot be reproduced on
-        // the JVM, so a capture of the real token buffer is the evidence for them. The
-        // release source set's TraceRecorder is a stub that installs nothing.
         TraceRecorder.install(this)
-        if (DecodeTrace.enabled) latency = BufferLatency { line -> DecodeTrace.log { line } }
         learner.unlearned = tapCalibrator::unlearned
         // Lengths and flags only, never text: what a crash line records about the word in hand.
         TraceRecorder.crashState = {
@@ -383,6 +385,8 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
     }
 
     override fun onDestroy() {
+        capture?.endField()
+        capture?.store?.clear()
         contentResolver.unregisterContentObserver(animatorScaleObserver)
         prefListener?.let {
             PreferenceManager.getDefaultSharedPreferences(this)
@@ -409,10 +413,13 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             // A language that left (a switch from Polish) must not keep its standing.
             momentum.retain(residentLanguages())
             followCue.retain(residentLanguages())
+            capture?.finishWord()
+            composer?.inspectionSink = null
             composer = WordComposer(
                 p, decodeExecutor, mainExecutor, this, alternateDecodeExecutor, extraDecodeExecutor, tailExecutors,
             ).also {
                 it.alternatePredictor = residents.secondaryPredictor
+                it.inspectionSink = inspectionSink()
                 it.extraPredictor = residents.extraPredictor
                 it.languageWeights = equalWeights()
                 it.tailsByScore = config.barRareFirstPage
@@ -431,6 +438,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
      * with words typed, not with words thrown away.
      */
     internal fun wordEnded(beat: Boolean = true) {
+        capture?.finishWord()
         keyboardView?.releaseTrail()
         keyboardView?.flightWordEnded()
         if (beat) keyboardView?.meterBeat()
@@ -539,6 +547,14 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         }
         backspace.target = null
         commit.abandonWord()
+        capture?.let {
+            observeField(it, CaptureEligibility(
+                secureEditor = attribute == null || editorState.raw,
+                passwordLike = editorState.privateMode,
+                noPersonalizedLearning = editorState.noLearning,
+                ownAppUi = attribute?.packageName == packageName,
+            ))
+        }
         composer?.reset()
         barContents.recentWords.clear()
         commit.clearTypingSpeed()
@@ -618,8 +634,26 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         barContents.pushRecent()
     }
 
+    private fun inspectionSink(): ((DecodeReport) -> Unit)? {
+        val session = capture?.takeIf { it.recording } ?: return null
+        return { report -> session.store.attach(report) }
+    }
+
+    private fun observeField(session: LiveCaptureSession, field: CaptureEligibility?) {
+        if (engine.retainContacts) engine.cancelAll()
+        if (field == null) session.endField() else session.startField(field)
+        engine.inputObserver = session.takeIf { it.recording }
+        composer?.inspectionSink = inspectionSink()
+        latency = if (session.recording) BufferLatency().apply {
+            onDurations = session.store::attachDurations
+        } else null
+        composer?.latencySink = latency?.let { it::delivered }
+        suggestionBar?.drawProbe = latency?.let { SuggestionBarView.DrawProbe(it::barDrawn) }
+    }
+
     override fun onFinishInput() {
         commit.abandonWord()
+        capture?.let { observeField(it, null) }
         composer?.reset()
         // A notice belongs to the field it was shown in, not to the next one.
         commands.clearSpacebarNotice()
@@ -720,6 +754,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
     // -------------------------------------------------- engine listener (UI)
 
     override fun onTokenFinalized(token: InputToken) {
+        capture?.onTokenFinalized(token)
         // The lift's handling begins: its token's own time is the lift, on the uptime clock.
         val handleNs = if (latency != null) System.nanoTime() else 0L
         val handleUptime = if (latency != null) SystemClock.uptimeMillis() else 0L
@@ -836,7 +871,13 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         keyboardView?.onEngineKeyTransition(streamId, code)
     }
 
-    override fun onAllPointersUp() = Unit
+    override fun onAllPointersUp() {
+        capture?.onAllPointersUp()
+    }
+
+    override fun onContactEnded(contact: ContactSegment) {
+        capture?.onContactEnded(contact)
+    }
 
     // -------------------------------------------------- composer callbacks
 
@@ -1003,6 +1044,9 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
 
         override fun onGeometryChanged(geometry: KeyboardGeometry) {
             currentGeometry = geometry
+            capture?.onGeometryChanged(geometry,
+                KineticaConstants.TAP_MAX_DISP_DP * resources.displayMetrics.density / geometry.keyWidthPx,
+                engine.maxPointers)
             residents.setGeometry(geometry)
             tapCalibrator.apply("board")
         }

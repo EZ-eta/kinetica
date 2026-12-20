@@ -44,6 +44,7 @@ if (keystorePropsFile.exists()) {
 
 android {
     namespace 'com.kinetica.keyboard'
+    buildFeatures { buildConfig true }
     compileSdk 34
     // AGP 8.5.2 already defaults to these build-tools, so pinning changes
     // nothing locally. It matters because F-Droid rebuilds the tagged release

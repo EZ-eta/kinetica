@@ -8,18 +8,25 @@
     <string name="ime_name">Kinetica DEV Keyboard</string>
     <string name="app_pkg" translatable="false">com.kinetica.keyboard.dev</string>
 
-    <string name="trace_title">Kinetica DEV trace</string>
-    <string name="trace_recording">Recording decode traces</string>
-    <string name="trace_explain">Every gesture decoded by the DEV keyboard is written to a file on this device, including the words it produces. Nothing leaves the device and nothing is sent anywhere. This build exists to capture that file; the normal Kinetica build records nothing.</string>
-    <string name="trace_export">Export</string>
-    <string name="trace_clear">Clear</string>
-    <string name="trace_empty">Nothing recorded yet.</string>
-    <string name="trace_export_done">Trace exported</string>
-    <string name="trace_export_failed">Export failed</string>
-    <string name="trace_cleared">Trace cleared</string>
 
-    <plurals name="trace_stats">
-        <item quantity="one">%1$d line, %2$s</item>
-        <item quantity="other">%1$d lines, %2$s</item>
-    </plurals>
+    <string name="trace_title">Kinetica DEV inspector</string>
+    <string name="trace_recording">Inspect gestures in new text fields</string>
+    <string name="trace_explain">Keeps the last eligible gesture in memory. Open a new text field to begin. Touch paths, suggested words and scores can reveal what you type. Export only examples you want to share. Turning inspection off clears the gesture.</string>
+    <string name="trace_clear">Clear</string>
+    <string name="trace_empty">No gesture recorded</string>
+    <string name="trace_counts">%1$d contacts · %2$d events</string>
+    <string name="trace_match">Gesture replay matched the recorded tokens.</string>
+    <string name="trace_difference">Replay differed. Personal tap calibration is not exported.</string>
+    <string name="trace_no_result">No matching composer result for these contacts.</string>
+    <string name="trace_merge">Merge %1$s · tentative word %2$s</string>
+    <string name="trace_factors">Distance %1$.3f · frequency %2$.3f · geometry %3$.3f · bigram %4$.3f · personal %5$.3f · pair %6$.3f · contact %7$.3f</string>
+    <string name="capture_export_title">Export last gesture</string>
+    <string name="capture_export_unavailable">No eligible gesture to export</string>
+    <string name="capture_export_saved">Gesture saved</string>
+    <string name="capture_export_failed">Could not save gesture</string>
+    <string name="capture_export_label_hint">Intended word</string>
+    <string name="capture_export_label_explanation">Add the word you meant to type, or save the gesture without it. The file includes touch positions, timing, keys, suggestions and score factors.</string>
+    <string name="capture_export_with_label">Save with word</string>
+    <string name="capture_export_without_label">Save gesture only</string>
+    <string name="capture_export_invalid_label">Enter one word (up to 64 characters)</string>
 </resources>

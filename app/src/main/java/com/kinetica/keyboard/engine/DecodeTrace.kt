@@ -25,13 +25,9 @@
 package com.kinetica.keyboard.engine
 
 /**
- * Optional, default-off tracing of the decode path: token buffer, merge-split decisions,
- * candidates. Two-thumb timing and geometry can only be captured on a device, so the DEV
- * build's TraceRecorder points [sink] at Logcat and a file (`adb logcat -s KineticaTrace`).
- *
- * Engine-pure, so the sink is a plain function reference. Messages are built lazily, so a disabled
- * trace costs one null check per call site. The decode thread writes; the sink must be
- * thread-safe (Logcat is).
+ * Optional text diagnostics for engine tests. Neither app build installs a text sink.
+ * The DEV inspector receives structured [DecodeReport] records instead. A test sink
+ * can be invoked on multiple workers and must be thread-safe.
  */
 object DecodeTrace {
 
@@ -57,8 +53,6 @@ object DecodeTrace {
 
     /**
      * Nanoseconds this thread has spent building and writing lines, a running total read as differences.
-     * The DEV build appends every line to a file on the thread that writes it, so a decode's own time holds
-     * its lines' cost.
      */
     @PublishedApi
     internal val spent = object : ThreadLocal<LongArray>() {
