@@ -121,3 +121,18 @@ Replay checks the recorded path against the observed tokens. It does not
 recreate the phone's dictionaries, personal tap calibration or ranking.
 A missing result means the capture has no matching delivery for those
 contacts. Older trajectory-only exports still show the input timeline.
+
+Inspect a saved example locally with Python 3.9 or later. Omit `--compare`
+if the result contains fewer than two suggestions.
+
+```sh
+python3 tools/inspect_gesture.py capture.json --events --search --compare 1 2
+```
+
+The comparison uses one-based ranks in the composer result, before the
+editor filters suggestions. It checks each dictionary score against the
+product of its recorded factors. Language weights and merge rules can
+change the order. Search counts and pass timings cover the active dictionary.
+When measured, `liftToBar` ends at the first draw and `liftToWrite` ends
+at the editor write. These durations overlap. A budget stop means the
+search did not visit every branch.
