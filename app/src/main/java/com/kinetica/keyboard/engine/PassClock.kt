@@ -31,6 +31,9 @@ package com.kinetica.keyboard.engine
  */
 class PassClock {
 
+    internal var inspect = false
+    internal val searches = ArrayList<SearchReport>()
+
     var on = false
         private set
 
@@ -53,6 +56,7 @@ class PassClock {
     var tailWaitNs = -1L
 
     fun reset(enabled: Boolean) {
+        searches.clear()
         on = enabled
         if (!enabled) return
         ns.fill(0L)

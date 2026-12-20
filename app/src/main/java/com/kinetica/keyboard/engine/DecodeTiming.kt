@@ -31,6 +31,8 @@ package com.kinetica.keyboard.engine
  * Times are `System.nanoTime`; a span is -1 where its part did not run.
  */
 class DecodeTiming(val generation: Int, val requestNs: Long) {
+    internal var inspect = false
+    internal var searches: List<SearchReport> = emptyList()
 
     /** The decode thread took the request. */
     var startNs = 0L
@@ -78,6 +80,7 @@ class DecodeTiming(val generation: Int, val requestNs: Long) {
     fun copyPasses(clock: PassClock) {
         if (!clock.on) return
         clock.ns.copyInto(passNs)
+        if (inspect) searches = clock.searches.toList()
         ran = clock.ran
         orders = clock.orders
         listNs = clock.listNs

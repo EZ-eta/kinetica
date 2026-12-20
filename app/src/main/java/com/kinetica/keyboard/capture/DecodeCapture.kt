@@ -1,6 +1,7 @@
 package com.kinetica.keyboard.capture
 
 import com.kinetica.keyboard.engine.Alphabet
+import com.kinetica.keyboard.engine.DecodeReport
 import com.kinetica.keyboard.engine.GestureEngine
 import com.kinetica.keyboard.engine.KeyboardGeometry
 import com.kinetica.keyboard.engine.KineticaConstants
@@ -43,6 +44,10 @@ internal data class DecodeCapture(
     val observed: CapturedResult,
     /** Only populated by an explicit user confirmation at export time. */
     val label: CapturedLabel? = null,
+    /** Observed ranking only. The personal dictionary and surrounding text are never serialized. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val inspection: DecodeReport? = null,
 )
 
 @Serializable
@@ -217,6 +222,9 @@ internal data class CapturedResult(
     val contacts: List<CapturedContact> = emptyList(),
     val allPointersUpCount: Int = 0,
 ) {
+    fun liftedSegmentIds(): List<Long> =
+        contacts.mapNotNull { if (it.end == CapturedContactEnd.UP) it.segmentId else null }
+
     companion object {
         fun fromEngine(
             tokens: List<InputToken>,
@@ -352,6 +360,13 @@ internal object CaptureValidator {
         validateEnvironment(capture.environment, alphabet)
         validateEvents(capture.events)
         validateResult(capture.observed, alphabet)
+        capture.inspection?.let { report ->
+            val ids = capture.observed.liftedSegmentIds()
+            requireValid(ids.isNotEmpty() && ids == report.segmentIds, "inspection refers to different contacts")
+            requireValid(report.generation >= 0 && report.orders >= 0, "invalid inspection counters")
+            requireValid(report.activePassNs.values.all { it >= 0 } && report.durationsNs.values.all { it >= 0 },
+                "negative inspection duration")
+        }
         capture.label?.let { validateLabel(it) }
         return capture
     }

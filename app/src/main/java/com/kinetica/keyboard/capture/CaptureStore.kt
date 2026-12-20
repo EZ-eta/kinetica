@@ -1,5 +1,7 @@
 package com.kinetica.keyboard.capture
 
+import com.kinetica.keyboard.engine.DecodeReport
+
 /** Editor properties that decide whether a capture may be held for explicit export. */
 internal data class CaptureEligibility(
     val secureEditor: Boolean = false,
@@ -39,6 +41,18 @@ internal class CaptureStore(enabled: Boolean = false) {
             return false
         }
         latest = CaptureValidator.validate(capture)
+        return true
+    }
+
+    /** A late result must never describe a subsequent gesture, even after pointer reuse. */
+    fun attach(report: DecodeReport): Boolean {
+        val capture = latest ?: return false
+        val ids = capture.observed.liftedSegmentIds()
+        if (ids.isEmpty() || ids != report.segmentIds) return false
+        val previous = capture.inspection
+        if (previous != null && (previous.generation > report.generation ||
+            previous.generation == report.generation && previous.tailJoined && !report.tailJoined)) return false
+        latest = capture.copy(inspection = report)
         return true
     }
 

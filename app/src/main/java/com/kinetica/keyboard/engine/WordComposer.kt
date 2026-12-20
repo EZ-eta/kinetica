@@ -201,6 +201,9 @@ class WordComposer(
      */
     var latencySink: ((DecodeTiming) -> Unit)? = null
 
+    /** Only delivered generations reach this observer, on the same thread as the bar. */
+    internal var inspectionSink: ((DecodeReport) -> Unit)? = null
+
     val hasPendingWord: Boolean get() = tokens.isNotEmpty()
 
     /** When the last thumb lifted on the word in hand, or -1 with no token. Main thread. */
@@ -409,7 +412,9 @@ class WordComposer(
             alternate = alternatePredictor,
             extraLang = extraPredictor,
             langWeights = languageWeights,
-            timing = if (DecodeTrace.enabled) DecodeTiming(gen, System.nanoTime()) else null,
+            timing = if (DecodeTrace.enabled || inspectionSink != null) {
+                DecodeTiming(gen, System.nanoTime()).also { it.inspect = inspectionSink != null }
+            } else null,
         )
         val scheduleWorker = synchronized(decodeLock) {
             pendingDecode = request
@@ -596,9 +601,20 @@ class WordComposer(
         if (request.generation != generation.get()) return true
         val joined = ranked.join(listOf(tail) + otherTails, request.literal, held)
         mainExecutor.execute {
-            if (request.generation == generation.get()) callbacks.onTailJoined(joined.candidates, request.generation)
+            if (request.generation == generation.get()) {
+                inspect(request, joined, tailJoined = true)
+                callbacks.onTailJoined(joined.candidates, request.generation)
+            }
         }
         return true
+    }
+
+    private fun inspect(request: DecodeRequest, merged: Merged, tailJoined: Boolean) {
+        val sink = inspectionSink ?: return
+        val timing = request.timing ?: return
+        if (!timing.inspect) return
+        val ids = request.tokens.map { it.contactSegment?.id?.value ?: return }
+        sink(DecodeReport.from(ids, predictor.language, merged, timing, request.langWeights, tailJoined))
     }
 
     private fun deliver(request: DecodeRequest, merged: Merged, literalScore: Float = Float.NaN) {
@@ -611,6 +627,7 @@ class WordComposer(
             if (request.generation == generation.get()) {
                 val traceFrom = if (timing != null) DecodeTrace.spentNs() else 0L
                 if (timing != null) timing.mainStartNs = System.nanoTime()
+                inspect(request, merged, tailJoined = false)
                 callbacks.onCandidates(
                     merged.candidates, merged.tentative,
                     request.literal, request.generation, literalScore,
@@ -651,7 +668,12 @@ class WordComposer(
     private inline fun <T> timedActive(timing: DecodeTiming?, decode: () -> T): T {
         if (timing == null) return decode()
         val t0 = System.nanoTime()
-        val out = decode()
+        predictor.passes.inspect = timing.inspect
+        val out = try {
+            decode()
+        } finally {
+            predictor.passes.inspect = false
+        }
         timing.decNs = System.nanoTime() - t0
         timing.copyPasses(predictor.passes)
         return out
