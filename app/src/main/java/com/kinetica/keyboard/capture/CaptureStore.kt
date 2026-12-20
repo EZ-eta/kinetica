@@ -52,8 +52,20 @@ internal class CaptureStore(enabled: Boolean = false) {
         val previous = capture.inspection
         if (previous != null && (previous.generation > report.generation ||
             previous.generation == report.generation && previous.tailJoined && !report.tailJoined)) return false
-        latest = capture.copy(inspection = report)
+        // Joining a late tier must not erase a first draw that already happened.
+        val joined = if (previous?.generation == report.generation && report.tailJoined) {
+            report.copy(durationsNs = previous.durationsNs + report.durationsNs)
+        } else report
+        latest = capture.copy(inspection = joined)
         return true
+    }
+
+    /** The first draw and word end can arrive after another lift. */
+    fun attachDurations(generation: Int, lastSegment: Long, spansNs: Map<String, Long>) {
+        val capture = latest ?: return
+        val report = capture.inspection ?: return
+        if (report.generation != generation || report.segmentIds.lastOrNull() != lastSegment) return
+        latest = capture.copy(inspection = report.copy(durationsNs = report.durationsNs + spansNs))
     }
 
     /** Keep this gesture selected while the label dialog or document picker is open. */
