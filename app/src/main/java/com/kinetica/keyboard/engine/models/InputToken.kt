@@ -59,6 +59,7 @@ sealed class InputToken {
     abstract val streamId: StreamId
     abstract val tStart: Long
     abstract val tEnd: Long
+    abstract val contactSegment: ContactSegment?
 }
 
 /**
@@ -74,6 +75,7 @@ data class TapToken(
     val longPress: Boolean,
     override val tStart: Long,
     override val tEnd: Long,
+    override val contactSegment: ContactSegment? = null,
 ) : InputToken() {
     companion object {
         /** Far from every key, kw: a reader that measures a keyless tap against a letter finds it out of reach. */
@@ -118,4 +120,5 @@ class SwipeToken(
     val softStart: Boolean = false,
     val softEnd: Boolean = false,
     val dwells: List<Dwell> = emptyList(),
+    override val contactSegment: ContactSegment? = null,
 ) : InputToken()

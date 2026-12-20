@@ -1785,6 +1785,7 @@ class KeyboardView @JvmOverloads constructor(
     // ------------------------------------------------------------- touch
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked != MotionEvent.ACTION_MOVE) recordBoundarySamples(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val idx = ev.actionIndex
@@ -1801,9 +1802,34 @@ class KeyboardView @JvmOverloads constructor(
                     handleUp(pid, ev.getX(idx), ev.getY(idx), ev.eventTime)
                 }
             }
-            MotionEvent.ACTION_CANCEL -> cancelActivePointers()
+            MotionEvent.ACTION_CANCEL -> {
+                for (p in 0 until ev.pointerCount) {
+                    engine?.onPointerCancel(ev.getPointerId(p), ev.getX(p), ev.getY(p), ev.eventTime)
+                }
+                cancelActivePointers()
+            }
         }
         return true
+    }
+
+    private fun recordBoundarySamples(ev: MotionEvent) {
+        val e = engine ?: return
+        if (!e.retainContacts) return
+        for (h in 0 until ev.historySize) {
+            for (p in 0 until ev.pointerCount) {
+                e.onPointerSample(
+                    ev.getPointerId(p), ev.getHistoricalX(p, h), ev.getHistoricalY(p, h),
+                    ev.getHistoricalEventTime(h),
+                )
+            }
+        }
+        // The action pointer's endpoint is recorded by DOWN, UP, or CANCEL itself.
+        if (ev.actionMasked == MotionEvent.ACTION_CANCEL) return
+        for (p in 0 until ev.pointerCount) {
+            if (p != ev.actionIndex) {
+                e.onPointerSample(ev.getPointerId(p), ev.getX(p), ev.getY(p), ev.eventTime)
+            }
+        }
     }
 
     private fun handleDown(pid: Int, x: Float, y: Float, t: Long) {
@@ -2601,6 +2627,7 @@ class KeyboardView @JvmOverloads constructor(
                     fireChord(pid, t)
                 } else if (shortcut != null) {
                     // A designated edge swipe wins over gesture decoding.
+                    engine?.onPointerSample(pid, x, y, t)
                     engine?.cancelPointer(pid)
                     listener?.onEdgeSwipe(shortcut)
                 } else if (!holdTurnedTap[pid] && TouchRules.isRestingFinger(

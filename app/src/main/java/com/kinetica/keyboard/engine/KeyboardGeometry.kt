@@ -35,13 +35,9 @@ import kotlin.math.sqrt
 class KeyboardGeometry private constructor(
     val keyWidthPx: Float,
     /**
-     * The x that divides the left thumb's half of the board from the right
-     * one's, in view pixels. Used only by [GestureEngine.onPointerDown]'s
-     * stream assignment.
-     *
-     * The centre of the letter block, not half the view width: with side
-     * padding the keys no longer span the view, and a divider at half the view
-     * would misassign a thumb.
+     * The x that divides the left and right UI routing lanes, in view pixels.
+     * A lane does not identify a physical hand. Side padding moves the letter
+     * block away from the view centre, so routing uses the block centre.
      */
     val midlinePx: Float,
     /** The board's letters; a code here is a code of this alphabet. */
@@ -59,8 +55,21 @@ class KeyboardGeometry private constructor(
 ) {
     /** Letters this geometry can place: the alphabet's, keyed or not. */
     val letterCount: Int get() = alphabet.letterCount
+    val midlineKw: Float get() = midlinePx / keyWidthPx
+    // A Long keeps distinct bits for alphabets with more than 32 letters.
+    val physicalKeyMask: Long = (0 until letterCount).fold(0L) { mask, code ->
+        if (present[code]) mask or (1L shl code) else mask
+    }
 
-    fun hasKey(code: Int): Boolean = code in 0 until alphabet.letterCount && present[code]
+    /** Detached normalized rectangles, ordered by physical letter code. */
+    fun letterKeys(): List<LetterKey> = (0 until letterCount).filter(::hasKey).map {
+        val base = it * 4
+        LetterKey(it, rects[base], rects[base + 1], rects[base + 2], rects[base + 3])
+    }
+
+    data class LetterKey(val code: Int, val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+    fun hasKey(code: Int): Boolean = code in 0 until letterCount && present[code]
 
     fun centerX(code: Int): Float = centersX[code]
     fun centerY(code: Int): Float = centersY[code]
@@ -153,6 +162,26 @@ class KeyboardGeometry private constructor(
     }
 
     companion object {
+        /** Restores the input geometry without a lossy kw-to-pixel round trip. */
+        fun fromKeyWidths(
+            midlineKw: Float,
+            keys: List<LetterKey>,
+            alphabet: Alphabet = Alphabet.LATIN,
+        ): KeyboardGeometry {
+            require(midlineKw.isFinite())
+            require(keys.isNotEmpty() && keys.size <= alphabet.letterCount)
+            require(keys.map { it.code }.toSet().size == keys.size)
+            keys.forEach {
+                require(it.code in 0 until alphabet.letterCount)
+                require(listOf(it.left, it.top, it.right, it.bottom).all(Float::isFinite))
+                require(it.left < it.right && it.top < it.bottom)
+                require(((it.left + it.right) / 2f).isFinite() && ((it.top + it.bottom) / 2f).isFinite())
+            }
+            return fromPx(1f, midlineKw,
+                keys.map { floatArrayOf(it.left, it.top, it.right, it.bottom) },
+                keys.map { it.code }.toIntArray(), alphabet)
+        }
+
         /**
          * Builds geometry from pixel-space letter-key rects. Each entry is
          * (code, leftPx, topPx, rightPx, bottomPx). [keyWidthPx] is the width
