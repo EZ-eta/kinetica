@@ -24,10 +24,15 @@
 
 package com.kinetica.keyboard.engine
 
+import com.kinetica.keyboard.engine.models.ContactEnd
+import com.kinetica.keyboard.engine.models.ContactSegment
 import com.kinetica.keyboard.engine.models.Dwell
 import com.kinetica.keyboard.engine.models.InputToken
 import com.kinetica.keyboard.engine.models.KeyContact
+import com.kinetica.keyboard.engine.models.LaneId
 import com.kinetica.keyboard.engine.models.PathPoint
+import com.kinetica.keyboard.engine.models.PointerSample
+import com.kinetica.keyboard.engine.models.SegmentId
 import com.kinetica.keyboard.engine.models.StreamId
 import com.kinetica.keyboard.engine.models.SwipeToken
 import com.kinetica.keyboard.engine.models.TapToken
@@ -52,12 +57,15 @@ class GestureStream(
     val downCode: Int,
     /** The tap calibration in force when the pointer landed; read for a tap only. */
     internal val fit: TapCalibration.Fit? = null,
+    internal val segmentId: SegmentId? = null,
+    downIsNormalized: Boolean = false,
     private val onKeyTransition: (Int) -> Unit,
 ) {
     private val points = ArrayList<PathPoint>(128)
+    private val samples = segmentId?.let { ArrayList<PointerSample>(128) }
     private val contacts = ArrayList<KeyContact>(16)
-    private val downX = downXPx / geometry.keyWidthPx
-    private val downY = downYPx / geometry.keyWidthPx
+    private val downX = if (downIsNormalized) downXPx else downXPx / geometry.keyWidthPx
+    private val downY = if (downIsNormalized) downYPx else downYPx / geometry.keyWidthPx
     private val tapDispSqKw = tapDispKw * tapDispKw
     private var maxDispSqKw = 0f
     private var currentKey = downCode
@@ -76,6 +84,7 @@ class GestureStream(
 
     init {
         points.add(PathPoint(downX, downY, downTime))
+        samples?.add(PointerSample(downX, downY, downTime))
     }
 
     /** True once displacement rules out a tap (the UI uses this to start the trail). */
@@ -104,8 +113,11 @@ class GestureStream(
     val sampleCount: Int get() = points.size
 
     fun addPoint(xPx: Float, yPx: Float, t: Long) {
-        val x = xPx / geometry.keyWidthPx
-        val y = yPx / geometry.keyWidthPx
+        addPointKw(xPx / geometry.keyWidthPx, yPx / geometry.keyWidthPx, t)
+    }
+
+    internal fun addPointKw(x: Float, y: Float, t: Long) {
+        recordSampleKw(x, y, t)
         val last = points[points.size - 1]
         val dxl = x - last.x
         val dyl = y - last.y
@@ -138,6 +150,19 @@ class GestureStream(
         currentKey = newKey
         currentEnter = t
         onKeyTransition(newKey)
+    }
+
+    /** Also used for platform samples which must not change the tap/swipe classifier. */
+    internal fun recordSampleKw(x: Float, y: Float, t: Long) {
+        val samples = samples ?: return
+        require(t >= samples.last().timeMs) { "Contact timestamps must be non-decreasing" }
+        samples.add(PointerSample(x, y, t))
+    }
+
+    internal fun lastSample(): PointerSample? = samples?.last()
+
+    fun contactSnapshot(end: ContactEnd? = null): ContactSegment? = segmentId?.let {
+        ContactSegment(it, pointerId, LaneId(streamId.ordinal), checkNotNull(samples), end)
     }
 
     /**
@@ -183,8 +208,8 @@ class GestureStream(
     }
 
     fun finish(t: Long): InputToken {
-        // The open run is not closed: a pause with no following leg is not a boundary, so a
-        // thumb resting before it lifts must not segment the gesture.
+        val contact = contactSnapshot(ContactEnd.UP)
+        // A trailing rest has no following leg, so it is not an internal word boundary.
         if (currentKey != -1) contacts.add(KeyContact(currentKey, currentEnter, t))
         val dur = t - downTime
         if (maxDispSqKw < tapDispSqKw) {
@@ -195,6 +220,7 @@ class GestureStream(
                 streamId, TapCalibration.tapCode(fit, streamId, downX, downY, downCode, geometry), downX, downY,
                 longPress = dur >= KineticaConstants.TAP_MAX_MS,
                 tStart = downTime, tEnd = t,
+                contactSegment = contact,
             )
         }
         val resampled = FloatArray(2 * KineticaConstants.RESAMPLE_N)
@@ -202,6 +228,7 @@ class GestureStream(
         return SwipeToken(
             streamId, ArrayList(points), resampled, ArrayList(contacts),
             arcLen, downTime, t, dwells = ArrayList(dwells),
+            contactSegment = contact,
         )
     }
 

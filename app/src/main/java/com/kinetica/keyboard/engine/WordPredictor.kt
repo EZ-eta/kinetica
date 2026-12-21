@@ -506,7 +506,7 @@ class WordPredictor(
         beside: ExecutorService?,
         stale: (() -> Boolean)?,
     ): Split {
-        passes.reset(DecodeTrace.enabled)
+        passes.reset(DecodeTrace.enabled || passes.inspect)
         val t = tail ?: return Split(decodeList(tokens, context, beam), null, emptyList(), false, stale)
         t.geometry = geometry
         t.tapOnly = tapOnly
@@ -514,7 +514,7 @@ class WordPredictor(
         val list = decodeList(tokens, context, beam)
         if (running != null) return Split(list, running, null, superseded, stale)
         if (supersededNow()) return Split(list, null, emptyList(), true, stale)
-        val startNs = if (DecodeTrace.enabled) System.nanoTime() else 0L
+        val startNs = if (passes.on) System.nanoTime() else 0L
         val out = tailDecode(t, tokens, context, beam, stale)
         tailLines(out, System.nanoTime() - startNs)
         if (passes.on) {
@@ -544,7 +544,7 @@ class WordPredictor(
             out?.let { return it }
             val f = running ?: return emptyList()
             running = null
-            val waitNs = if (DecodeTrace.enabled) System.nanoTime() else 0L
+            val waitNs = if (passes.on) System.nanoTime() else 0L
             val got = awaitTail(f)
             val result = if (got == null || stopped || stale?.invoke() == true) {
                 emptyList()
@@ -644,7 +644,7 @@ class WordPredictor(
         if (g.alphabet !== trie.alphabet) return emptyList()
         if (tokens.isEmpty() || tokens.size > KineticaConstants.MAX_WORD_LEN) return emptyList()
         // Timed only under a trace sink, so a release build pays nothing for it.
-        val startNs = if (DecodeTrace.enabled) System.nanoTime() else 0L
+        val startNs = if (passes.on) System.nanoTime() else 0L
         DecodeTrace.log { "decode in$langTag: " + tokens.sortedBy { it.tStart }.joinToString(" ") { traceToken(it) } + " ctx=$context" }
         val prevWord = context.lastOrNull()?.let { AccentFolder.fold(it.lowercase()) }
         val prevWordId = prevWord?.let { trie.nodeFor(it) } ?: -1
@@ -1397,7 +1397,7 @@ class WordPredictor(
             heap.offer(
                 WordCandidate(
                     word, score, dTotal, fw, bmApplied, node, source, language, pb,
-                    keep, pbm, joinAt = prefixLen - 1,
+                    keep, pbm, joinAt = prefixLen - 1, geometricWeight = geo,
                 ),
             )
         } else {
@@ -1418,7 +1418,7 @@ class WordPredictor(
                 heap.offer(
                     WordCandidate(
                         prefix + v.display, score, dTotal, fwV, bmApplied, node, source, language, pbV,
-                        keep, pbmV, joinAt = prefixLen - 1,
+                        keep, pbmV, joinAt = prefixLen - 1, geometricWeight = geo,
                     ),
                 )
             }
@@ -1611,7 +1611,7 @@ class WordPredictor(
         // unspent; with the two budgets, attempts=853 and stops=0.
         // Allocated and counted only while a DecodeTrace sink is attached; the
         // flag is read once, so a disabled trace costs one field test per emit.
-        private val traced = DecodeTrace.enabled
+        private val traced = DecodeTrace.enabled || passes.inspect
         private var abandonedScore = 0
         private var abandonedIdeal = 0
         private var abandonedDtw = 0
@@ -1636,6 +1636,12 @@ class WordPredictor(
         fun run() {
             if (streaming) streamNext(trie.root, 0, basePenalty, 1f) else dfs(trie.root, 0, 0, basePenalty)
             if (traced) DecodeTrace.log { searchSummary() }
+            if (passes.inspect) passes.searches.add(SearchReport(
+                streaming, rescue, fuzzyAnchors, attempts, emitted, emitCap, budgetStops,
+                firstStopPrefix, abandonedScore, abandonedIdeal, abandonedDtw,
+                gateStart, gatePass, gateBandHi, gateBandLo, gateMinLetters, gateMaxLetters,
+                gateCloses, handbacks, gateHandover,
+            ))
         }
 
         // ---- the stream pass: one cursor per thumb ------------------------------------

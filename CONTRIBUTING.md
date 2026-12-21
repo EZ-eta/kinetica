@@ -100,3 +100,45 @@ translation is one folder and no code.
 - Check with `./gradlew lint test`. `TranslationTest` checks every
   `values-*` folder: names, format arguments, array lengths, quotes and the
   locale list.
+
+## Inspecting a gesture
+
+1. Install the debug build. Open **Kinetica DEV inspector** and turn on
+   **Inspect gestures in new text fields**. The switch resets on process exit.
+2. Open an ordinary text field in another app. Type a test word, lift both
+   thumbs and wait for the suggestions. Return to the inspector. Check the
+   contact count, replay result and candidate order. Try overlapping swipes
+   and lifting the second thumb first.
+3. Choose **Export last gesture**. The intended word is optional. The file
+   includes key positions, timing, suggestions and score factors that can
+   reveal what you typed. Review it before sharing.
+4. Open a password field or one that disables learning. Return to the
+   inspector and check that the capture is gone. Turning inspection off
+   also clears the capture. **Clear** removes the separate DEV crash report
+   and old trace files too. Files you exported remain where you saved them.
+
+Replay checks the recorded path against the observed tokens. It does not
+recreate the phone's dictionaries, personal tap calibration or ranking.
+A missing result means the capture has no matching delivery for those
+contacts. Older trajectory-only exports still show the input timeline.
+
+Inspect a saved example locally with Python 3.9 or later. Omit `--compare`
+if the result contains fewer than two suggestions.
+
+```sh
+python3 tools/inspect_gesture.py capture.json --events --search --compare 1 2
+python3 tools/inspect_gesture.py capture.json --svg paths.svg
+```
+
+The SVG shows the recorded keyboard, contact paths and overlapping time
+intervals. The numbers identify segments even if a pointer ID was reused.
+The printed tokens follow lift order. Check their key sequences against
+the paths before investigating scores. Keep the SVG as private as the JSON.
+
+The comparison uses one-based ranks in the composer result, before the
+editor filters suggestions. It checks each dictionary score against the
+product of its recorded factors. Language weights and merge rules can
+change the order. Search counts and pass timings cover the active dictionary.
+When measured, `liftToBar` ends at the first draw and `liftToWrite` ends
+at the editor write. These durations overlap. A budget stop means the
+search did not visit every branch.

@@ -65,6 +65,30 @@ class BufferLatencyTest {
     }
 
     @Test
+    fun structuredDurationsFollowTheDeliveredLiftThroughDrawAndEnd() {
+        val capture = com.kinetica.keyboard.engine.SwipeEngineCaptureFixture.capture("the", listOf("the"), segment = 31)
+        val token = com.kinetica.keyboard.capture.CaptureReplay.replay(capture).engineTokens.single()
+        val observer = BufferLatency(null)
+        val spans = mutableListOf<Map<String, Long>>()
+        observer.onDurations = { generation, segment, values ->
+            assertEquals(7, generation)
+            assertEquals(31L, segment)
+            spans.add(values)
+        }
+        observer.lift(token, h, token.tEnd + 4, 7, 1)
+        val t = timing(7)
+        observer.written(t.mainStartNs, t.mainStartNs + ms)
+        observer.delivered(t)
+        observer.barDrawn(t.mainStartNs, t.mainEndNs + ms, t.mainEndNs + 2 * ms)
+        observer.dropped(h + 300 * ms)
+        assertEquals(2, spans.size)
+        assertEquals(ms, spans.first()["write"])
+        assertEquals(ms, spans.first()["draw"])
+        assertEquals(t.mainEndNs + 6 * ms - h, spans.first()["liftToBar"])
+        assertEquals(304 * ms, spans.last()["liftToEnd"])
+    }
+
+    @Test
     fun aSwipedWordCommittedByTheAutomaticSpace() {
         val s = TestData.sloppySwipe("then", g, 700, 300, stream = StreamId.RIGHT)
         latency.lift(s, h, s.tEnd + 4, 7, 1)

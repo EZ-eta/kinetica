@@ -24,7 +24,12 @@
 
 package com.kinetica.keyboard.engine
 
+import com.kinetica.keyboard.engine.models.ContactEnd
+import com.kinetica.keyboard.engine.models.ContactSegment
 import com.kinetica.keyboard.engine.models.InputToken
+import com.kinetica.keyboard.engine.models.PointerAction
+import com.kinetica.keyboard.engine.models.PointerEvent
+import com.kinetica.keyboard.engine.models.SegmentId
 import com.kinetica.keyboard.engine.models.StreamId
 import com.kinetica.keyboard.engine.models.SwipeToken
 import com.kinetica.keyboard.engine.models.TapToken
@@ -42,7 +47,12 @@ import java.util.Locale
  * single-pointer tokens never overlap in time, so the dual-stream merge
  * machinery downstream degenerates to the identity.
  */
-class GestureEngine(private val listener: Listener) {
+class GestureEngine(private val listener: Listener, private val captureContacts: Boolean = false) {
+
+    /** Observes the accepted normalized input boundary without changing recognition. */
+    fun interface InputObserver {
+        fun onInput(event: PointerEvent)
+    }
 
     interface Listener {
         /** Main thread, fired at pointer lift. */
@@ -53,6 +63,9 @@ class GestureEngine(private val listener: Listener) {
 
         /** Last active pointer lifted; a decode snapshot is now consistent. */
         fun onAllPointersUp()
+
+        /** Detached raw contact; cancellation/discard never emits a word token. */
+        fun onContactEnded(contact: ContactSegment) {}
     }
 
     var maxPointers: Int = 1
@@ -62,11 +75,20 @@ class GestureEngine(private val listener: Listener) {
      * every tap on the key it landed on. Main thread, as every pointer call.
      */
     var calibration: TapCalibration.Fit? = null
+    var inputObserver: InputObserver? = null
+    internal val retainContacts: Boolean get() = captureContacts || inputObserver != null
 
     private var geometry: KeyboardGeometry? = null
     private var tapDispKw = 0.5f
-    private val streams = arrayOfNulls<GestureStream>(2)     // slot 0 = LEFT, 1 = RIGHT
+    private val streams = arrayOfNulls<GestureStream>(2)     // UI lanes, not physical hands
     private val slotByPointer = IntArray(MAX_POINTER_ID) { -1 }
+    private var nextSegmentId = 0L
+
+    /** Capture replay restores the identifier of this word's first contact. */
+    internal fun setFirstSegmentIdForReplay(id: Long) {
+        require(id >= 0L && activeCount() == 0)
+        nextSegmentId = id
+    }
 
     fun setGeometry(g: KeyboardGeometry, tapMaxDispPx: Float) {
         geometry = g
@@ -83,33 +105,51 @@ class GestureEngine(private val listener: Listener) {
     }
 
     /**
-     * Returns false when this pointer is not the engine's to track (not on a
-     * letter key, over the pointer budget, or unknown id); the caller routes
-     * it to a special-key controller.
+     * Returns false when this pointer is outside the letter block, exceeds
+     * the pointer budget, or has an unknown id. The caller routes it to a
+     * special-key controller.
      */
     fun onPointerDown(pointerId: Int, xPx: Float, yPx: Float, t: Long, snap: Boolean = false): Boolean {
         val g = geometry ?: return false
+        return onPointerDownKw(pointerId, xPx / g.keyWidthPx, yPx / g.keyWidthPx, t, g, snap)
+    }
+
+    /** Same input boundary as [onPointerDown], already expressed in key-width units. */
+    fun onPointerDownKw(pointerId: Int, xKw: Float, yKw: Float, t: Long): Boolean {
+        val g = geometry ?: return false
+        return onPointerDownKw(pointerId, xKw, yKw, t, g, snap = true)
+    }
+
+    private fun onPointerDownKw(
+        pointerId: Int,
+        xKw: Float,
+        yKw: Float,
+        t: Long,
+        g: KeyboardGeometry,
+        snap: Boolean,
+    ): Boolean {
         if (pointerId !in 0 until MAX_POINTER_ID) return false
+        if (isTracking(pointerId)) return false
         if (activeCount() >= maxPointers) return false
-        // [snap]: the view found no key of its own under the touch, so the nearest letter takes it.
-        // Never set over a key: a shift or a comma there is not a letter's.
-        val code = if (snap) letterNear(xPx, yPx) else g.keyAt(xPx / g.keyWidthPx, yPx / g.keyWidthPx)
+        val code = if (snap) g.letterNear(xKw, yKw) else g.keyAt(xKw, yKw)
         if (code == -1) return false
-        if (snap && g.keyAt(xPx / g.keyWidthPx, yPx / g.keyWidthPx) == -1) {
-            DecodeTrace.log { "  tap snapped key=${g.alphabet.charOf(code)} x=${xPx.toInt()} y=${yPx.toInt()}" }
+        if (snap && g.keyAt(xKw, yKw) == -1) {
+            DecodeTrace.log { "  tap snapped key=${g.alphabet.charOf(code)} x=${(xKw * g.keyWidthPx).toInt()} y=${(yKw * g.keyWidthPx).toInt()}" }
         }
 
-        // The letter block's centre, not half the view: with side padding the keys do not span
-        // the view.
-        var slot = if (xPx < g.midlinePx) 0 else 1
+        // Side padding moves the letter block's centre away from the view's centre.
+        var slot = if (xKw < g.midlineKw) 0 else 1
         if (streams[slot] != null) slot = 1 - slot
         if (streams[slot] != null) return false
         val streamId = if (slot == 0) StreamId.LEFT else StreamId.RIGHT
         streams[slot] = GestureStream(
-            streamId, pointerId, g, tapDispKw, xPx, yPx, t, code, calibration,
+            streamId, pointerId, g, tapDispKw, xKw, yKw, t, code, calibration,
+            segmentId = if (retainContacts) SegmentId(nextSegmentId++) else null,
+            downIsNormalized = true,
         ) { keyCode -> listener.onKeyTransition(streamId, keyCode) }
         slotByPointer[pointerId] = slot
-        streams[1 - slot]?.let { other -> DecodeTrace.log { nearLine("down", streamId, xPx, yPx, other, g) } }
+        streams[1 - slot]?.let { other -> DecodeTrace.log { nearLine("down", streamId, xKw, yKw, other) } }
+        observe(PointerAction.DOWN, pointerId, xKw, yKw, t)
         return true
     }
 
@@ -121,31 +161,43 @@ class GestureEngine(private val listener: Listener) {
     private fun nearLine(
         what: String,
         streamId: StreamId,
-        xPx: Float,
-        yPx: Float,
+        xKw: Float,
+        yKw: Float,
         other: GestureStream,
-        g: KeyboardGeometry,
     ): String {
-        val dx = xPx / g.keyWidthPx - other.lastX
-        val dy = yPx / g.keyWidthPx - other.lastY
+        val dx = xKw - other.lastX
+        val dy = yKw - other.lastY
         return "pointer $what stream=$streamId other=${other.streamId} " +
             "dist=${"%.2f".format(kotlin.math.sqrt(dx * dx + dy * dy))}kw"
     }
 
     fun onPointerMove(pointerId: Int, xPx: Float, yPx: Float, t: Long) {
+        val width = geometry?.keyWidthPx ?: return
+        onPointerMoveKw(pointerId, xPx / width, yPx / width, t)
+    }
+
+    fun onPointerMoveKw(pointerId: Int, xKw: Float, yKw: Float, t: Long) {
         val stream = streamFor(pointerId) ?: return
-        stream.addPoint(xPx, yPx, t)
+        stream.addPointKw(xKw, yKw, t)
+        observe(PointerAction.MOVE, pointerId, xKw, yKw, t)
     }
 
     /** Finishes the pointer's stream; the token it gave, or null when the pointer was not tracked. */
     fun onPointerUp(pointerId: Int, xPx: Float, yPx: Float, t: Long): InputToken? {
+        val width = geometry?.keyWidthPx ?: return null
+        return onPointerUpKw(pointerId, xPx / width, yPx / width, t)
+    }
+
+    fun onPointerUpKw(pointerId: Int, xKw: Float, yKw: Float, t: Long): InputToken? {
         val stream = streamFor(pointerId) ?: return null
-        stream.addPoint(xPx, yPx, t)
-        val g = geometry
-        val other = streams[1 - slotByPointer[pointerId]]
-        if (g != null && other != null) DecodeTrace.log { nearLine("up", stream.streamId, xPx, yPx, other, g) }
+        stream.addPointKw(xKw, yKw, t)
+        streams[1 - slotByPointer[pointerId]]?.let { other ->
+            DecodeTrace.log { nearLine("up", stream.streamId, xKw, yKw, other) }
+        }
+        observe(PointerAction.UP, pointerId, xKw, yKw, t)
         val token = stream.finish(t)
-        if (g != null && DecodeTrace.enabled) {
+        if (DecodeTrace.enabled) {
+            val g = checkNotNull(geometry)
             if (token is SwipeToken) tracePath(token, g)
             if (token is TapToken) {
                 traceTap(token, g, stream.peakDispKw, stream.sampleCount)
@@ -155,6 +207,7 @@ class GestureEngine(private val listener: Listener) {
             }
         }
         release(pointerId)
+        token.contactSegment?.let(listener::onContactEnded)
         listener.onTokenFinalized(token)
         if (activeCount() == 0) listener.onAllPointersUp()
         return token
@@ -200,13 +253,47 @@ class GestureEngine(private val listener: Listener) {
     }
 
     fun cancelPointer(pointerId: Int) {
-        if (streamFor(pointerId) != null) release(pointerId)
+        val stream = streamFor(pointerId) ?: return
+        stream.lastSample()?.let { last ->
+            observe(PointerAction.DISCARD, pointerId, last.x, last.y, last.timeMs)
+        }
+        endContact(pointerId, ContactEnd.DISCARDED)
+    }
+
+    /** Raw-only coordinates carried by another pointer's DOWN/UP or by CANCEL. */
+    fun onPointerSample(pointerId: Int, xPx: Float, yPx: Float, t: Long) {
+        val width = geometry?.keyWidthPx ?: return
+        onPointerSampleKw(pointerId, xPx / width, yPx / width, t)
+    }
+
+    fun onPointerSampleKw(pointerId: Int, xKw: Float, yKw: Float, t: Long) {
+        val stream = streamFor(pointerId) ?: return
+        stream.recordSampleKw(xKw, yKw, t)
+        observe(PointerAction.SAMPLE, pointerId, xKw, yKw, t)
+    }
+
+    fun contactSnapshot(pointerId: Int): ContactSegment? = streamFor(pointerId)?.contactSnapshot()
+
+    fun onPointerCancel(pointerId: Int, xPx: Float, yPx: Float, t: Long) {
+        val width = geometry?.keyWidthPx ?: return
+        onPointerCancelKw(pointerId, xPx / width, yPx / width, t)
+    }
+
+    fun onPointerCancelKw(pointerId: Int, xKw: Float, yKw: Float, t: Long) {
+        val stream = streamFor(pointerId) ?: return
+        stream.recordSampleKw(xKw, yKw, t)
+        observe(PointerAction.CANCEL, pointerId, xKw, yKw, t)
+        endContact(pointerId, ContactEnd.CANCEL)
     }
 
     fun cancelAll() {
-        streams[0] = null
-        streams[1] = null
-        java.util.Arrays.fill(slotByPointer, -1)
+        for (slot in streams.indices) streams[slot]?.let { cancelPointer(it.pointerId) }
+    }
+
+    private fun endContact(pointerId: Int, end: ContactEnd) {
+        val contact = streamFor(pointerId)?.contactSnapshot(end)
+        release(pointerId)
+        contact?.let(listener::onContactEnded)
     }
 
     fun isTracking(pointerId: Int): Boolean = streamFor(pointerId) != null
@@ -226,6 +313,10 @@ class GestureEngine(private val listener: Listener) {
     fun contactCount(pointerId: Int): Int = streamFor(pointerId)?.contactCount ?: 1
 
     fun hasActivePointers(): Boolean = activeCount() > 0
+
+    private fun observe(action: PointerAction, pointerId: Int, xKw: Float, yKw: Float, t: Long) {
+        inputObserver?.onInput(PointerEvent(action, pointerId, xKw, yKw, t))
+    }
 
     /** Whether both thumbs are taken, so another touch cannot start a stream. */
     fun atCapacity(): Boolean = activeCount() >= maxPointers

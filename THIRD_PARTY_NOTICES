@@ -361,3 +361,11 @@ kotlinx.coroutines and JetBrains annotations (by JetBrains) and Guava's
 listenablefuture (by Google), all under the same license.
 
 License: Apache License, Version 2.0, full text in entry 5.
+
+--------------------------------------------------------------------------
+7. Gesture capture serialization
+
+  org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3
+
+JetBrains, https://github.com/Kotlin/kotlinx.serialization
+License: Apache License, Version 2.0, full text in entry 5.

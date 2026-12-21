@@ -32,12 +32,14 @@ import com.kinetica.keyboard.engine.models.SwipeToken
 import java.util.Locale
 
 /**
- * The DEV build's latency line, one per word buffer: where the time went from the last lift to the word on
+ * Timing of one word buffer, from lift to commit. The optional test sink formats a line showing where the time went from the last lift to the word on
  * the bar, into the editor and committed. Main thread only. Every mark is `System.nanoTime`, but the lift,
  * the token's own `tEnd` (uptime ms), placed on that clock when the main thread takes the token.
  * The spans from `disp` to `draw` add up to `to_bar`, less the gaps between stamps.
  */
-internal class BufferLatency(private val write: (String) -> Unit) {
+internal class BufferLatency(private val write: ((String) -> Unit)? = null) {
+    var onDurations: ((generation: Int, lastSegment: Long, spansNs: Map<String, Long>) -> Unit)? = null
+    private var lastSegment: Long? = null
 
     /** Buffers since the process started: the first are typed by cold code. */
     private var buffers = 0
@@ -90,6 +92,7 @@ internal class BufferLatency(private val write: (String) -> Unit) {
         this.handleNs = handleNs
         liftNs = handleNs - dispMs * 1_000_000L
         liftGen = generation
+        lastSegment = token.contactSegment?.id?.value
         timing = null
         writeStartNs = 0L
         writeEndNs = 0L
@@ -127,6 +130,7 @@ internal class BufferLatency(private val write: (String) -> Unit) {
         drawSetNs = setNs
         drawStartNs = startNs
         drawEndNs = endNs
+        publishDurations()
     }
 
     fun autospaceArmed(delayMs: Long, waitMs: Long, nowNs: Long) {
@@ -154,7 +158,30 @@ internal class BufferLatency(private val write: (String) -> Unit) {
         nextVia = null
         if (!open) return
         open = false
-        write(line(via, nowNs))
+        write?.invoke(line(via, nowNs))
+        publishDurations(nowNs)
+    }
+
+    private fun publishDurations(endedNs: Long? = null) {
+        val sink = onDurations ?: return
+        val segment = lastSegment ?: return
+        val t = timing ?: return
+        val spans = buildMap {
+            put("dispatch", handleNs - liftNs)
+            put("preDecode", t.requestNs - handleNs)
+            put("ui", t.mainEndNs - t.mainStartNs)
+            if (writeEndNs != 0L) {
+                put("write", writeEndNs - writeStartNs)
+                put("liftToWrite", writeEndNs - liftNs)
+            }
+            if (drawEndNs != 0L) {
+                put("frame", drawStartNs - t.mainEndNs)
+                put("draw", drawEndNs - drawStartNs)
+                put("liftToBar", drawEndNs - liftNs)
+            }
+            if (endedNs != null) put("liftToEnd", endedNs - liftNs)
+        }
+        sink(liftGen, segment, spans.filterValues { it >= 0 })
     }
 
     /** A commit: a pick, else the path [nextVia] names, else a key the user pressed. */

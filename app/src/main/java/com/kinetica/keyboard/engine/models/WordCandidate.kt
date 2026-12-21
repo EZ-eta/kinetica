@@ -82,6 +82,8 @@ data class WordCandidate(
     val joinAt: Int = -1,
     /** Decoded from the language's tail, the rows past its list: it joins the list's words, never ahead of their lead. */
     val tail: Boolean = false,
+    /** Applied geometric term, including any saturation for this reading. */
+    val geometricWeight: Float = 1f,
 ) {
     enum class Source {
         EXACT_TAP, SWIPE, MERGED, FUZZY_TAP,

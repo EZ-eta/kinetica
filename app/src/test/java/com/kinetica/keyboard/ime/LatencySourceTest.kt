@@ -32,7 +32,7 @@ import org.junit.Test
 
 /**
  * The latency line's marks sit where the service runs each part: no JVM reach, so the source is read.
- * Every mark is `latency?.`, made only under a trace sink, so a release build marks nothing.
+ * Every mark is `latency?.`, made only while inspecting a gesture, so a release build marks nothing.
  */
 class LatencySourceTest {
 
@@ -49,7 +49,7 @@ class LatencySourceTest {
 
     @Test
     fun theRecordExistsOnlyUnderASink() {
-        assertTrue(ime.contains("if (DecodeTrace.enabled) latency = BufferLatency { line -> DecodeTrace.log { line } }"))
+        assertTrue(ime.contains("latency = if (session.recording) BufferLatency().apply"))
         assertTrue(ime.contains("latency?.let { l -> it.latencySink = l::delivered }"))
         assertTrue(ime.contains("latency?.let { l -> bar.drawProbe = SuggestionBarView.DrawProbe(l::barDrawn) }"))
     }

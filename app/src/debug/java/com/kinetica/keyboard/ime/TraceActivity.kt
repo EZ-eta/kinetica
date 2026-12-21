@@ -24,18 +24,24 @@
 
 package com.kinetica.keyboard.ime
 
-import android.net.Uri
+import android.content.DialogInterface
 import android.os.Bundle
+import android.text.InputType
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.view.setPadding
 import com.kinetica.keyboard.R
+import com.kinetica.keyboard.capture.CaptureCodec
+import com.kinetica.keyboard.capture.CaptureReplay
+import com.kinetica.keyboard.ime.TraceRecorder.captures
 import java.io.IOException
 
 /**
@@ -49,55 +55,130 @@ import java.io.IOException
 class TraceActivity : AppCompatActivity() {
 
     private lateinit var stats: TextView
+    private lateinit var crashView: TextView
 
-    private val createExport =
-        registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-            if (uri != null) export(uri)
+    private var exportPickerLaunched = false
+    private val exportDocument = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        exportPickerLaunched = false
+        val capture = captures.finishExport()
+        if (uri == null) return@registerForActivityResult
+        if (capture == null) {
+            Toast.makeText(this, R.string.capture_export_unavailable, Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
         }
+        Thread {
+            val success = try {
+                val bytes = CaptureCodec.encodeUtf8(capture)
+                contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
+                    ?: throw IOException("Could not open capture destination")
+                true
+            } catch (error: Exception) {
+                android.util.Log.w("KineticaCapture", "Capture export failed", error)
+                false
+            }
+            runOnUiThread {
+                if (!isDestroyed) Toast.makeText(this,
+                    if (success) R.string.capture_export_saved else R.string.capture_export_failed,
+                    Toast.LENGTH_SHORT).show()
+            }
+        }.start()
+    }
+
+    private fun exportLastCapture() {
+        if (!captures.beginExport()) {
+            Toast.makeText(this, R.string.capture_export_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val word = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL
+            setSingleLine(true)
+            hint = getString(R.string.capture_export_label_hint)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(64))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.capture_export_title)
+            .setMessage(R.string.capture_export_label_explanation)
+            .setView(word)
+            .setPositiveButton(R.string.capture_export_with_label, null)
+            .setNeutralButton(R.string.capture_export_without_label) { _, _ -> launchCapturePicker() }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> captures.cancelPending() }
+            .setOnCancelListener { captures.cancelPending() }
+            .create()
+        dialog.show()
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            try {
+                if (captures.labelIntendedWord(word.text.toString())) {
+                    launchCapturePicker()
+                    dialog.dismiss()
+                } else {
+                    dialog.dismiss()
+                    Toast.makeText(this, R.string.capture_export_unavailable, Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: IllegalArgumentException) {
+                word.error = getString(R.string.capture_export_invalid_label)
+            }
+        }
+    }
+
+    private fun launchCapturePicker() {
+        exportPickerLaunched = true
+        try {
+            exportDocument.launch("kinetica-capture.json")
+        } catch (error: RuntimeException) {
+            exportPickerLaunched = false
+            captures.cancelPending()
+            Toast.makeText(this, R.string.capture_export_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("capturePickerLaunched", exportPickerLaunched)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        if (!exportPickerLaunched) captures.cancelPending()
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = getString(R.string.trace_title)
-        val pad = (16 * resources.displayMetrics.density).toInt()
-
-        stats = TextView(this).apply { textSize = 15f }
-
-        val toggle = SwitchCompat(this).apply {
-            text = getString(R.string.trace_recording)
-            textSize = 16f
-            isChecked = TraceRecorder.recording
-            setOnCheckedChangeListener { _, on -> TraceRecorder.recording = on }
-        }
-
-        // Shown on the screen itself: this build writes down what is typed on it.
-        val explain = TextView(this).apply {
-            text = getString(R.string.trace_explain)
-            textSize = 13f
-        }
-
-        val exportButton = Button(this).apply {
-            text = getString(R.string.trace_export)
-            setOnClickListener { createExport.launch("kinetica_trace.log") }
-        }
-
-        val clearButton = Button(this).apply {
-            text = getString(R.string.trace_clear)
-            setOnClickListener {
-                TraceRecorder.clear()
-                refresh()
-                Toast.makeText(this@TraceActivity, R.string.trace_cleared, Toast.LENGTH_SHORT).show()
-            }
-        }
-
+        exportPickerLaunched = savedInstanceState?.getBoolean("capturePickerLaunched") == true
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad)
-            addView(toggle)
-            addView(stats)
-            addView(exportButton)
-            addView(clearButton)
-            addView(explain)
+            setPadding((16 * resources.displayMetrics.density).toInt())
         }
+        stats = TextView(this).apply { textSize = 16f; setTextIsSelectable(true) }
+        column.addView(SwitchCompat(this).apply {
+            text = getString(R.string.trace_recording)
+            isChecked = captures.enabled
+            setOnCheckedChangeListener { _, on ->
+                captures.enabled = on
+                refresh()
+            }
+        })
+        column.addView(TextView(this).apply { text = getString(R.string.trace_explain) })
+        column.addView(Button(this).apply {
+            text = getString(R.string.capture_export_title)
+            setOnClickListener { exportLastCapture() }
+        })
+        column.addView(Button(this).apply {
+            text = getString(R.string.trace_clear)
+            setOnClickListener {
+                captures.clear()
+                TraceRecorder.clear(this@TraceActivity)
+                crashView.text = null
+                refresh()
+            }
+        })
+        column.addView(stats)
+        column.addView(TextView(this).apply {
+            text = TraceRecorder.lastCrash(this@TraceActivity)
+            setTextIsSelectable(true)
+            crashView = this
+        })
         setContentView(ScrollView(this).apply { addView(column) })
     }
 
@@ -107,34 +188,32 @@ class TraceActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
-        val bytes = TraceRecorder.sizeBytes()
-        stats.text = if (bytes == 0L) {
-            getString(R.string.trace_empty)
-        } else {
-            resources.getQuantityString(
-                R.plurals.trace_stats,
-                TraceRecorder.lines.toInt(),
-                TraceRecorder.lines,
-                readableSize(bytes),
-            )
+        val capture = captures.latest
+        if (capture == null) {
+            stats.text = getString(R.string.trace_empty)
+            return
         }
-    }
-
-    private fun export(uri: Uri) {
-        val ok = try {
-            contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
-                it.write(TraceRecorder.readAll())
-            } != null
-        } catch (e: IOException) {
-            false
+        stats.text = buildString {
+            appendLine(getString(R.string.trace_counts, capture.observed.contacts.size, capture.events.size))
+            val matches = try {
+                CaptureReplay.replay(capture).observedMatches
+            } catch (_: IllegalArgumentException) {
+                false
+            }
+            appendLine(getString(if (matches) R.string.trace_match else R.string.trace_difference))
+            val report = capture.inspection
+            if (report == null) {
+                appendLine(getString(R.string.trace_no_result))
+                return@buildString
+            }
+            appendLine(getString(R.string.trace_merge, report.mergeReason, report.tentative ?: "–"))
+            report.candidates.forEachIndexed { i, c ->
+                appendLine("${i + 1}. ${c.word} [${c.language}] ${c.source}  ${c.score}")
+                appendLine(getString(R.string.trace_factors, c.distance, c.frequency, c.geometry,
+                    c.bigram, c.personal, c.personalPair, c.contact))
+            }
+            report.durationsNs.forEach { (stage, ns) -> appendLine("$stage  ${ns / 1000} µs") }
+            report.activePassNs.forEach { (pass, ns) -> appendLine("$pass  ${ns / 1000} µs") }
         }
-        val msg = if (ok) R.string.trace_export_done else R.string.trace_export_failed
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-    }
-
-    private fun readableSize(bytes: Long): String = when {
-        bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / (1024f * 1024f))
-        bytes >= 1024 -> "${bytes / 1024} KB"
-        else -> "$bytes B"
     }
 }
