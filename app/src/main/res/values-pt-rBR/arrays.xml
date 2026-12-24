@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <!-- An entries array is translated with the same count and order as its values array, which
+         holds what is stored and is never translated. -->
+    <!-- Step tables for SteppedSliderPreference, in ms. Dense where a few milliseconds
+         are felt, sparse where they are not; each holds its setting's default exactly and
+         ends where the old linear slider ended. TimingStepsTest reads them. -->
+
+    <string-array name="popup_shape_entries">
+        <item>Linha única</item>
+        <item>3 x 3</item>
+        <item>4 x 3</item>
+        <item>5 x 3</item>
+    </string-array>
+
+    <string-array name="emoji_tone_entries">
+        <item>Sem variação (amarelo)</item>
+        <item>Claro</item>
+        <item>Médio-claro</item>
+        <item>Médio</item>
+        <item>Médio-escuro</item>
+        <item>Escuro</item>
+    </string-array>
+    <string-array name="kaomoji_entries">
+        <item>Desativado (somente emojis)</item>
+        <item>Abas no painel de emojis</item>
+        <item>Painel próprio</item>
+    </string-array>
+    <!-- Order and names as ExtraCatalog.MODES. -->
+        <!-- Order and names as EmojiTone.NAMES. -->
+
+    <string-array name="landscape_arrangement_entries">
+        <item>Dividido até as bordas</item>
+        <item>Centralizado</item>
+        <item>Largura total</item>
+    </string-array>
+
+    <string-array name="layout_mode_entries">
+        <item>Largura total</item>
+        <item>Alinhado à direita</item>
+        <item>Alinhado à esquerda</item>
+        <item>Dividido</item>
+        <item>Modo de uma mão (direita)</item>
+        <item>Modo de uma mão (esquerda)</item>
+    </string-array>
+
+    <string-array name="swipe_look_entries">
+        <item>Rastro</item>
+        <item>Teclas iluminadas</item>
+        <item>Ambos</item>
+    </string-array>
+        <string-array name="trail_gradient_entries">
+        <item>Desativado</item>
+        <item>Ao longo do rastro</item>
+        <item>De acordo com a velocidade</item>
+        <item>Uma cor por dedo</item>
+    </string-array>
+        <!-- In FeelPreset's order (FeelPresetTest). -->
+    <string-array name="feel_entries">
+        <item>Padrão</item>
+        <item>Suave</item>
+        <item>Rápido</item>
+        <item>Dinâmico</item>
+    </string-array>
+    <string-array name="feel_summaries">
+        <item>Configuração original do teclado: espaço em 300 ms, uma vibração por tecla e nenhuma animação</item>
+        <item>A barra de espaço responde mais tarde, com uma vibração suave e sem animações</item>
+        <item>A barra de espaço responde mais cedo, com um leve toque a cada tecla percorrida e um efeito circular a cada toque</item>
+        <item>Todas as animações ativadas: rastro fosforescente, toques táteis e medidor de ritmo</item>
+    </string-array>
+    <string-array name="trail_style_entries">
+        <item>Clássico</item>
+        <item>Feixe fosforescente</item>
+        <item>Forma de onda</item>
+    </string-array>
+        <string-array name="trail_color_entries">
+        <item>Arco-íris</item>
+        <item>Arco-íris compartilhado</item>
+        <item>Vermelho</item>
+        <item>Laranja</item>
+        <item>Verde</item>
+        <item>Ciano</item>
+        <item>Violeta</item>
+        <item>Cor personalizada</item>
+        <item>Cor do tema</item>
+    </string-array>
+
+    <string-array name="theme_color_entries">
+        <item>Azul do Kinetica</item>
+        <item>Vermelho</item>
+        <item>Rosa</item>
+        <item>Roxo</item>
+        <item>Roxo-escuro</item>
+        <item>Índigo</item>
+        <item>Azul</item>
+        <item>Ciano</item>
+        <item>Verde-azulado</item>
+        <item>Verde</item>
+        <item>Âmbar</item>
+        <item>Laranja</item>
+        <item>Marrom</item>
+    </string-array>
+
+    <!-- The learned-words list's orders, as PersonalWordRows.Order lists them. -->
+    <string-array name="dict_words_order_entries">
+        <item>Mais usadas</item>
+        <item>Ordem alfabética (A–Z)</item>
+        <item>Adicionadas recentemente</item>
+        <item>Usadas mais recentemente</item>
+    </string-array>
+    <string-array name="dict_blocked_order_entries">
+        <item>Ordem alfabética (A–Z)</item>
+        <item>Bloqueadas mais recentemente</item>
+    </string-array>
+    <string-array name="reinforce_entries">
+        <item>Pequeno (+1)</item>
+        <item>Médio (+5)</item>
+        <item>Grande (+10)</item>
+    </string-array>
+    <string-array name="beside_count_entries">
+        <item>Uma palavra</item>
+        <item>Duas palavras</item>
+        <item>Três palavras</item>
+    </string-array>
+
+    <string-array name="comma_mode_entries">
+        <item>Vírgula (padrão)</item>
+        <item>Remover (a barra de espaço fica mais larga)</item>
+        <item>Caractere personalizado</item>
+        <item>Texto personalizado</item>
+        <item>Colar</item>
+        <item>Selecionar tudo</item>
+        <item>Seletor de emojis</item>
+        <item>Kaomojis e símbolos</item>
+    </string-array>
+    <string-array name="trigger_case_entries">
+        <item>Correspondência exata: usar o gatilho como foi escrito</item>
+        <item>Ignorar maiúsculas e minúsculas: Andor também é acionado por andor</item>
+        <item>Preservar maiúsculas e minúsculas: Andor gera And/or</item>
+    </string-array>
+        <string-array name="period_mode_entries">
+        <item>Ponto (padrão)</item>
+        <item>Remover (a barra de espaço fica mais larga)</item>
+        <item>Caractere personalizado</item>
+        <item>Texto personalizado</item>
+        <item>Colar</item>
+        <item>Selecionar tudo</item>
+        <item>Seletor de emojis</item>
+        <item>Kaomojis e símbolos</item>
+    </string-array>
+
+    <string-array name="autocorrect_entries">
+        <item>Desativada</item>
+        <item>Normal</item>
+        <item>Agressiva</item>
+    </string-array>
+
+    <string-array name="enter_corrects_entries">
+        <item>Sempre</item>
+        <item>Somente ao iniciar uma nova linha</item>
+        <item>Nunca</item>
+    </string-array>
+    <string-array name="motion_rings_at_entries">
+        <item>Na posição do dedo</item>
+        <item>Sobre a tecla</item>
+    </string-array>
+    <string-array name="shift_slide_entries">
+        <item>Nenhuma ação</item>
+        <item>Trocar a etapa</item>
+        <item>Selecionar texto</item>
+    </string-array>
+    <string-array name="word_slide_stops_entries">
+        <item>Palavras inteiras</item>
+        <item>Partes de palavras</item>
+        <item>A cada marca</item>
+    </string-array>
+    <string-array name="language_mode_entries">
+        <item>Um idioma por vez</item>
+        <item>Combinar os idiomas ativados (experimental)</item>
+        <item>Acompanhar o idioma em que estou digitando (experimental)</item>
+    </string-array>
+    <!-- An ISO date keeps its hyphens: an en dash would not parse. -->
+    <string-array name="date_style_entries" tools:ignore="TypographyDashes">
+        <item>Conforme o formato do celular</item>
+        <item>Padrão ISO, 2025-12-31</item>
+        <item>2025 12 31</item>
+        <item>31.12.2025</item>
+        <item>20251231</item>
+        <item>Personalizado</item>
+    </string-array>
+    <!-- NowPreset.Kind.DATE, in its order. -->
+        <string-array name="time_style_entries">
+        <item>Conforme o formato do celular</item>
+        <item>23:59</item>
+        <item>23:59:30</item>
+        <item>235930</item>
+        <item>Personalizado</item>
+    </string-array>
+        <string-array name="stamp_style_entries" tools:ignore="TypographyDashes">
+        <item>2025-12-31 23:59:30</item>
+        <item>20251231-235930</item>
+        <item>Personalizado</item>
+    </string-array>
+
+    <string-array name="language_entries">
+        <item>English</item>
+        <item>Italiano</item>
+        <item>Español</item>
+        <item>Polski</item>
+        <item>Čeština</item>
+        <item>Nederlands</item>
+        <item>Deutsch</item>
+        <item>Français</item>
+        <item>Norsk</item>
+        <item>Română</item>
+        <item>Português (Brasil)</item>
+        <item>Português (Portugal)</item>
+        <item>Русский (em fase experimental)</item>
+        <item>Українська (em fase experimental)</item>
+        <item>עברית (em fase experimental)</item>
+        <item>العربية (em fase experimental)</item>
+    </string-array>
+        <!-- The enabled set's default: every language but the experimental ones (Prefs). -->
+
+
+    <string-array name="theme_brightness_entries">
+        <item>Escuro</item>
+        <item>Claro</item>
+        <item>Seguir o sistema</item>
+    </string-array>
+
+    <string-array name="key_arrangement_entries">
+        <item>QWERTY</item>
+        <item>QWERTZ (Y e Z invertidos)</item>
+        <item>QZERTY (Z e W invertidos)</item>
+        <item>AZERTY (layout francês)</item>
+    </string-array>
+    </resources>
