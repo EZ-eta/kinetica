@@ -95,15 +95,15 @@ class LearnTipsTest {
 
     @Test
     fun theTipsAreTranslated() {
-        val it = Paths.get(
-            if (Files.exists(Paths.get("src/main/res/values-it/strings.xml"))) "src/main/res/values-it/strings.xml"
-            else "app/src/main/res/values-it/strings.xml",
-        )
-        assumeTrue("values-it not found", Files.exists(it))
-        val text = Files.newBufferedReader(it).use { r -> r.readText() }
-        for (tip in tips().keys) {
-            for (part in listOf("title", "summary")) {
-                assertTrue("${tip}_$part has no Italian", text.contains("<string name=\"${tip}_$part\""))
+        for (dir in listOf("values-it", "values-pt-rBR")) {
+            val direct = Paths.get("src/main/res/$dir/strings.xml")
+            val file = if (Files.exists(direct)) direct else Paths.get("app/src/main/res/$dir/strings.xml")
+            assumeTrue("$dir not found", Files.exists(file))
+            val text = Files.newBufferedReader(file).use { r -> r.readText() }
+            for (tip in tips().keys) {
+                for (part in listOf("title", "summary")) {
+                    assertTrue("$dir lacks ${tip}_$part", text.contains("<string name=\"${tip}_$part\""))
+                }
             }
         }
     }

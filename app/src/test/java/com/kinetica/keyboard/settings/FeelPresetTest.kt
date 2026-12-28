@@ -63,8 +63,11 @@ class FeelPresetTest {
             Prefs.AUTOSPACE_DELAY_MS, Prefs.AUTOSPACE_TAP_DELAY_MS, Prefs.VIBRATION, Prefs.VIBRATION_INTENSITY,
             Prefs.SWIPE_TICKS, Prefs.SWIPE_TICK_STRENGTH, Prefs.SWIPE_TICK_GAP_MS,
             Prefs.TRAIL_STYLE, Prefs.nightTwin(Prefs.TRAIL_STYLE),
-        ) + Prefs.MOTION_KEYS
+        ) + Prefs.FEEL_MOTION_KEYS
         assertEquals(expected, FeelPreset.KEYS)
+        assertEquals(Prefs.MOTION_KEYS - Prefs.MOTION_SURFACE - Prefs.MOTION_DRIFT, Prefs.FEEL_MOTION_KEYS)
+        assertTrue("the drift in no feel: it costs frames at rest", Prefs.MOTION_DRIFT !in FeelPreset.KEYS)
+        assertTrue("the surface in no feel: it costs frames at rest", Prefs.MOTION_SURFACE !in FeelPreset.KEYS)
         assertTrue("no key renamed", Prefs.FEEL !in FeelPreset.KEYS)
     }
 
@@ -97,7 +100,7 @@ class FeelPresetTest {
         assertEquals(30, swift.swipeTickStrength)
         assertEquals(Motion(rings = true), swift.motion)
         val lively = config(FeelPreset.LIVELY)
-        assertEquals(Motion(rings = true, spring = true, pill = true, wind = true, flight = true, meter = true), lively.motion)
+        assertEquals(Motion(rings = true, ripple = true, spring = true, pill = true, wind = true, flight = true, flash = true, meter = true), lively.motion)
         assertEquals(TrailStyle.PHOSPHOR, lively.trailStyle)
         assertEquals(50, lively.swipeTickStrength)
         assertEquals(SwipeTicks.DEFAULT_GAP_MS, lively.swipeTickGapMs)
@@ -110,6 +113,10 @@ class FeelPresetTest {
         assertEquals(FeelPreset.CALM, FeelPreset.matching(FeelPreset.CALM.values + (Prefs.FEEL to "lively")))
         assertNull(FeelPreset.matching(FeelPreset.LIVELY.values + (Prefs.AUTOSPACE_DELAY_MS to 350)))
         assertNull(FeelPreset.matching(mapOf(Prefs.MOTION_WIND to true)))
+        // The surface is left as it is: on, it keeps the feel's name.
+        assertEquals(FeelPreset.LIVELY, FeelPreset.matching(FeelPreset.LIVELY.values + (Prefs.MOTION_SURFACE to true)))
+        assertEquals(FeelPreset.STANDARD, FeelPreset.matching(mapOf(Prefs.MOTION_SURFACE to true)))
+        assertEquals(FeelPreset.LIVELY, FeelPreset.matching(FeelPreset.LIVELY.values + (Prefs.MOTION_DRIFT to true)))
         // A key outside the feels changes nothing.
         assertEquals(FeelPreset.SWIFT, FeelPreset.matching(FeelPreset.SWIFT.values + (Prefs.TRAIL_WIDTH to 4)))
     }
@@ -127,9 +134,11 @@ class FeelPresetTest {
         // The dialog reads each name by the preset's place: the English names are the presets' own.
         assertEquals(FeelPreset.values().map { it.pref.replaceFirstChar(Char::uppercase) }, items(en, "feel_entries"))
         assertEquals(FeelPreset.values().size, items(en, "feel_summaries").size)
-        val it = arrays("values-it/arrays.xml")
-        assertEquals(FeelPreset.values().size, items(it, "feel_entries").size)
-        assertEquals(FeelPreset.values().size, items(it, "feel_summaries").size)
+        for (dir in listOf("values-it", "values-pt-rBR")) {
+            val t = arrays("$dir/arrays.xml")
+            assertEquals(dir, FeelPreset.values().size, items(t, "feel_entries").size)
+            assertEquals(dir, FeelPreset.values().size, items(t, "feel_summaries").size)
+        }
     }
 
     @Test

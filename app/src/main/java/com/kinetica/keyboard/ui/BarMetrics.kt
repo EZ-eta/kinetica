@@ -62,6 +62,15 @@ object BarMetrics {
     /** Ceiling, roughly two default bars; past that it is wasted screen. */
     const val MAX_DP = 72f
 
+    /**
+     * A large screen's ceiling: 72 dp is 17.5% of a 411 dp phone's short side, 96 dp is 16% of a
+     * 600 dp one. A tablet user asked for larger recent words, and their text follows the bar.
+     */
+    const val MAX_LARGE_DP = 96f
+
+    /** The height setting's ceiling on a large screen ([inner]) or a phone's. */
+    fun maxDp(inner: Boolean): Float = if (inner) MAX_LARGE_DP else MAX_DP
+
     /** Word text height as a fraction of the bar. */
     const val TEXT_FRACTION = 0.40f
 
@@ -82,11 +91,11 @@ object BarMetrics {
 
     /**
      * The recent-word columns' own text size setting, as a percentage like [TEXT_PCT_DEFAULT].
-     * 150 by default, the size they had under the default bar text. 170 is the ceiling: three
-     * rows to a column, and there the rows' font boxes meet.
+     * 150 by default, the size they had under the default bar text. 180 is the ceiling: three
+     * rows to a column, and near 181 the bottom row's descenders reach the bar's edge.
      */
     const val RECENT_PCT_MIN = 60
-    const val RECENT_PCT_MAX = 170
+    const val RECENT_PCT_MAX = 180
     const val RECENT_PCT_DEFAULT = 150
 
     fun recentTextScale(pct: Int): Float = pct.coerceIn(RECENT_PCT_MIN, RECENT_PCT_MAX) / 100f
@@ -94,11 +103,56 @@ object BarMetrics {
     /** A third of the bar is small for text; a recent row draws this much larger. */
     const val RECENT_TEXT_SCALE = 1.25f
 
+    /** Bar width each recent-word column takes at most: two leave three fifths to the live words. */
+    const val RECENT_COLUMN_FRACTION = 0.2f
+
     /**
-     * The gap between two words in compact spacing, as a fraction of the text size: close enough
-     * to read as one line of words, wide enough that a word's edge is still its own target.
+     * A recent column's width at most, in text sizes: a 12-letter word with its badge and the
+     * chip's padding. On a phone held upright a fifth of the bar is narrower; on a tablet a fifth
+     * was mostly empty space.
      */
-    const val COMPACT_GAP_FRACTION = 0.75f
+    const val RECENT_COLUMN_EMS = 8f
+
+    /**
+     * A recent column's width at least: one letter and its badge, still a target. At 40 `we` was
+     * held to nearly the width of `morning`.
+     */
+    const val RECENT_COLUMN_MIN_DP = 28f
+
+    /**
+     * A recent column's width at least, compact off: past the 48 dp of a touch target. Two of them
+     * at 45 dp were tight under a thumb.
+     */
+    const val RECENT_COLUMN_ROOMY_MIN_DP = 56f
+
+    /** What a column adds to its word's own width, compact off: 6 dp a side. */
+    const val RECENT_COLUMN_ROOMY_PAD_DP = 12f
+
+    /** The most one recent column takes on a [barW] bar whose recent rows draw [textPx] text. */
+    fun recentColumnPx(barW: Float, textPx: Float): Float =
+        minOf(barW * RECENT_COLUMN_FRACTION, textPx * RECENT_COLUMN_EMS)
+
+    /** One recent column's width: its own widest word's [wordPx], between [minPx] and the most. */
+    fun recentColumnPx(barW: Float, textPx: Float, wordPx: Float, minPx: Float): Float {
+        val most = recentColumnPx(barW, textPx)
+        return wordPx.coerceIn(minOf(minPx, most), most)
+    }
+
+    /** The column under [x], px from the first one's left edge; past the last, the last. */
+    fun recentColumnAt(x: Float, widths: FloatArray): Int {
+        var right = 0f
+        for (i in widths.indices) {
+            right += widths[i]
+            if (x < right) return i
+        }
+        return (widths.size - 1).coerceAtLeast(0)
+    }
+
+    /**
+     * The gap a page of compact words is filled at, as a fraction of the text size; the page's free
+     * room is then shared. At 0.75 a page held a word fewer than fitted.
+     */
+    const val COMPACT_GAP_FRACTION = 0.5f
 
     /**
      * Multiplier turning a dp ornament size into its size on a bar of [heightPx]; 1.0 when the

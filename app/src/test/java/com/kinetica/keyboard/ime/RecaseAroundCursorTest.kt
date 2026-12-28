@@ -111,4 +111,24 @@ class RecaseAroundCursorTest {
         assertEquals("Hel" to "lo", WordCase.TITLE.applyAround("hEL", "LO"))
         assertEquals("STRA" to "SSE", WordCase.UPPER.applyAround("Stra", "ße"))
     }
+
+    // A user: shift cycled the case at `|word`, but not after a letter was typed in front of it.
+    @Test
+    fun aLetterTypedInFrontOfAWordJoinsItForTheShiftTap() {
+        // The letter in hand, glued to the word after it: the tap re-cases the whole.
+        assertEquals(ShiftTapAct.INSIDE, shiftTapAct(1, "x", "word"))
+        assertEquals(ShiftTapAct.INSIDE, shiftTapAct(1, "say x", "word else"))
+        assertEquals(ShiftTapAct.INSIDE, shiftTapAct(2, "line\nxy", "word"))
+        // A word in hand with nothing glued after keeps shift's own tap, the next letter's case.
+        assertEquals(ShiftTapAct.SHIFT, shiftTapAct(3, "say hel", ""))
+        assertEquals(ShiftTapAct.SHIFT, shiftTapAct(3, "say hel", " word"))
+        // The closing quote an editor adds by itself is not the word going on.
+        assertEquals(ShiftTapAct.SHIFT, shiftTapAct(3, "'hel", "'"))
+        assertEquals(ShiftTapAct.SHIFT, shiftTapAct(3, "'hel", "' else"))
+        assertEquals(ShiftTapAct.INSIDE, shiftTapAct(1, "l", "'altro"))
+        // No word in hand: inside a word, else the word the cursor touches from the left.
+        assertEquals(ShiftTapAct.INSIDE, shiftTapAct(0, "wo", "rd"))
+        assertEquals(ShiftTapAct.AFTER, shiftTapAct(0, "", "word"))
+        assertEquals(ShiftTapAct.AFTER, shiftTapAct(0, "line\n", "word"))
+    }
 }

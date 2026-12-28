@@ -140,6 +140,15 @@ object Backup {
     private val NOT_CARRIED = (IMAGE_KEYS + IMAGE_KEYS.map(Prefs::nightTwin) + Prefs.SETUP_STEP + Prefs.SETUP_DONE +
         Prefs.CLIP_HISTORY + Prefs.TAP_CALIBRATION + DAILY_KEYS).toSet()
 
+    /**
+     * The settings of an import's undo file: [prefs], and an empty own-symbols list where the phone never
+     * had one. A restore removes no setting, so without the line an undone import left its symbols behind.
+     * Never in a backup the user keeps: there it would empty another phone's list.
+     */
+    internal fun undoPrefs(prefs: List<Pref>): List<Pref> =
+        if (prefs.any { it.key == Prefs.OWN_SYMBOLS }) prefs
+        else prefs + Pref(Prefs.OWN_SYMBOLS, PrefType.STRING, "")
+
     /** True when [s] can survive a round trip: no separator, no newline. */
     fun encodable(s: String): Boolean = s.none { it == '\t' || it == '\n' || it == '\r' }
 

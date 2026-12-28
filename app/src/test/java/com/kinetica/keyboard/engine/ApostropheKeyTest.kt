@@ -783,6 +783,98 @@ class ApostropheKeyTest {
         }
     }
 
+    /**
+     * The `'` tapped before the stroke lifts, then the rest of the contraction: one word. With nothing after it
+     * the stroke reads no English word with a `'` in it, so the keyboard has to ask for the stroke alone.
+     */
+    @Test
+    fun anApostropheTappedBeforeTheStrokeLiftsStaysInItsWord() {
+        val l = com.kinetica.keyboard.engine.models.StreamId.LEFT
+        val r = com.kinetica.keyboard.engine.models.StreamId.RIGHT
+        val en = predictor("en")
+        com.kinetica.keyboard.ime.strokeApostrophes(en, true)
+        try {
+            for ((board, g) in listOf("key" to gK, "keyless" to g0)) for (o in listOf(0f, 0.25f, 0.45f)) {
+                val don = TestData.sloppySwipe("don", g, 1_000L, 500L, o, l)
+                val apos = TestData.tap('\'', g, 1_460L, r)
+                val at = "$board @$o"
+                assertEquals(at, "don't", leadOf("en", listOf(don, apos, TestData.tap('t', g, 1_700L, l)), g))
+                val hello = listOf(TestData.sloppySwipe("helo", g, 1_000L, 500L, o, r), TestData.tap('\'', g, 1_460L, r))
+                assertEquals(at, "hello", leadOf("en", hello.take(1), g))
+                assertTrue(at, leadOf("en", hello, g).let { it == null || '\'' in it })
+            }
+        } finally {
+            com.kinetica.keyboard.ime.strokeApostrophes(en, false)
+            en.geometry = g0
+        }
+    }
+
+    /**
+     * The words with a `'` tapped inside the stroke, measured against the stroke's own in both languages: a
+     * contraction or an elision keeps it, a plain word (a closing quote given early) is not bent around it (`T'in`
+     * for `thumb`, which only English fits). Known: an elision on the same path is still taken (`s'empire` on
+     * `sempre`), as nothing in the stroke tells the two apart.
+     */
+    @Test
+    fun aTappedApostropheStaysOnlyInAWordThatFitsItsStroke() {
+        val l = com.kinetica.keyboard.engine.models.StreamId.LEFT
+        val r = com.kinetica.keyboard.engine.models.StreamId.RIGHT
+        val both = listOf("en", "it").map { predictor(it) }
+        fun kept(w: String, o: Float, at: Long): String? {
+            val drawn = w.replace("'", "").let { s -> s.filterIndexed { i, c -> i == 0 || s[i - 1] != c } }
+            val toks = listOf(TestData.sloppySwipe(drawn, gK, 1_000L, 600L, o, l), TestData.tap('\'', gK, at, r))
+            val lead = both.flatMap { it.decode(toks, emptyList()) }.maxByOrNull { it.score } ?: return null
+            val alone = both.map { p -> p.strokeAlone!!.also { assertEquals(at, it.apostropheAt) }.fit }
+            return lead.word.takeIf { com.kinetica.keyboard.ime.rideFits(lead.dtwDistance, alone) }
+        }
+        try {
+            for (p in both) {
+                p.geometry = gK
+                com.kinetica.keyboard.ime.strokeApostrophes(p, true)
+                p.elisionHeads = com.kinetica.keyboard.ime.elisionHeadsFor(listOf("it"))
+            }
+            for (o in listOf(0.25f, 0.45f)) for (at in listOf(1_300L, 1_480L)) {
+                for (w in listOf("we're", "it's", "c'era", "l'uomo", "un'amica")) assertEquals("$w @$o $at", w, kept(w, o, at))
+                for (w in listOf("thumb", "hello", "friend", "quando", "tempo")) assertEquals("$w @$o $at", null, kept(w, o, at))
+            }
+        } finally {
+            for (p in both) {
+                p.geometry = g0
+                com.kinetica.keyboard.ime.strokeApostrophes(p, false)
+                p.elisionHeads = emptySet()
+            }
+        }
+        assertTrue(com.kinetica.keyboard.ime.rideFits(3f, emptyList()))
+    }
+
+    /**
+     * A contraction finished after a swiped word: `we` drawn and lifted, `'` tapped, then `re` drawn or tapped,
+     * `don` then `t`. On the board with the key and on the one without, where `'` comes from the symbols page.
+     */
+    @Test
+    fun aTappedApostropheAfterASwipedWordTakesTheRestOfItsContraction() {
+        val l = com.kinetica.keyboard.engine.models.StreamId.LEFT
+        val r = com.kinetica.keyboard.engine.models.StreamId.RIGHT
+        val en = predictor("en")
+        com.kinetica.keyboard.ime.strokeApostrophes(en, true)
+        try {
+            for ((board, g) in listOf("key" to gK, "keyless" to g0)) for (o in listOf(0f, 0.25f, 0.45f)) {
+                fun apos(t: Long) = TestData.tap('\'', g, t, r)
+                val we = TestData.sloppySwipe("we", g, 1_000L, 200L, o, l)
+                val don = TestData.sloppySwipe("don", g, 1_000L, 400L, o, r)
+                val tries = listOf(
+                    "we're" to listOf(we, apos(1_350L), TestData.sloppySwipe("re", g, 1_550L, 150L, o, l)),
+                    "we're" to listOf(we, apos(1_350L), TestData.tap('r', g, 1_550L, l), TestData.tap('e', g, 1_700L, l)),
+                    "don't" to listOf(don, apos(1_550L), TestData.tap('t', g, 1_750L, l)),
+                )
+                for ((i, t) in tries.withIndex()) assertEquals("$board try $i @$o", t.first, leadOf("en", t.second, g))
+            }
+        } finally {
+            com.kinetica.keyboard.ime.strokeApostrophes(en, false)
+            en.geometry = g0
+        }
+    }
+
     /** The beam alone on [tokens] with [p] as it stands. */
     private fun beamOf(p: WordPredictor, tokens: List<com.kinetica.keyboard.engine.models.InputToken>): List<com.kinetica.keyboard.engine.models.WordCandidate> {
         val seq = MergeAlternatives.sequences(tokens, DtwMatcher()).first()

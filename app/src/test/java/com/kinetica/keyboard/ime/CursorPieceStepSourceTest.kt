@@ -42,11 +42,11 @@ class CursorPieceStepSourceTest {
         val body = src.substring(start, src.indexOf("\n    }\n", start))
         assertTrue(
             "the forward step ignores the choice",
-            body.contains("DeleteSpan.forward(after, config.wordSlideStops.granularity)"),
+            body.contains("DeleteSpan.forward(after, config.wordSlideStops.granularity, reopen::holdsHyphenated)"),
         )
         assertTrue(
             "the back step ignores the choice",
-            body.contains("DeleteSpan.back(before, config.wordSlideStops.granularity)"),
+            body.contains("DeleteSpan.back(before, config.wordSlideStops.granularity, reopen::holdsHyphenated)"),
         )
     }
 }

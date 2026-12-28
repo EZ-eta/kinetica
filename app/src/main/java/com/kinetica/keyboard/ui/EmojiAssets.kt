@@ -58,26 +58,54 @@ class EmojiAssets(private val context: Context) {
         read("emoji/emoji.tsv") { EmojiCatalog.parse(it, ::canDraw) } ?: EmojiCatalog(emptyList())
     }
 
-    private fun drawsAsText(text: String): Boolean = EmojiCatalog.drawsAsText(text, ::canDraw)
-
     /**
      * The hand-written kaomoji and the text symbols: the second set ([ExtraCatalog]). Text, not
      * emoji: checked a character at a time, never as one glyph.
      */
-    val kaomoji: EmojiCatalog by lazy {
-        read("emoji/kaomoji.tsv") { EmojiCatalog.parse(it, ::drawsAsText) } ?: EmojiCatalog(emptyList())
+    val kaomoji: EmojiCatalog by lazy { readText("emoji/kaomoji.tsv") }
+
+    val symbols: EmojiCatalog by lazy { readText("emoji/symbols.tsv") }
+
+    /** Every other symbol Unicode has. A set of its own, so [symbols], the common ones, lead a search. */
+    val symbolsMore: EmojiCatalog by lazy { readText("emoji/symbols_more.tsv") }
+
+    /** A set of the second kind. A Paint of its own: [warm] reads these off the main thread. */
+    private fun readText(path: String): EmojiCatalog {
+        val paint = Paint()
+        return read(path) { lines -> EmojiCatalog.parse(lines) { EmojiCatalog.drawsAsText(it, paint::hasGlyph) } }
+            ?: EmojiCatalog(emptyList())
     }
 
-    val symbols: EmojiCatalog by lazy {
-        read("emoji/symbols.tsv") { EmojiCatalog.parse(it, ::drawsAsText) } ?: EmojiCatalog(emptyList())
+    /** Reads the whole second set and its search words, so neither the pane nor a query waits. */
+    fun warm() {
+        bundledSources
     }
 
-    /** Both, searched in English on their own lines' words. */
-    val extraSources: List<EmojiSearch.Source> by lazy {
-        listOf(kaomoji, symbols).map { EmojiSearch.Source(it.entries, listOf(it.ownWords())) }
-    }
+    /** All three, searched in English on their own lines' words. */
+    private val bundledSources: List<EmojiSearch.Source> by lazy { listOf(kaomoji, symbols, symbolsMore).map(::source) }
 
-    fun isExtra(text: String): Boolean = text in kaomoji.texts || text in symbols.texts
+    private fun source(set: EmojiCatalog) = EmojiSearch.Source(set.entries, listOf(set.ownWords()))
+
+    /** The user's own kaomoji and symbols, set as a pane or a search opens. Main thread only. */
+    var own: EmojiCatalog = EmojiCatalog(emptyList())
+        set(value) {
+            field = value
+            ownSource = source(value)
+        }
+
+    private var ownSource = source(EmojiCatalog(emptyList()))
+
+    /** The second set as a search reads it: the user's own first, then the bundled. */
+    val extraSources: List<EmojiSearch.Source> get() = listOf(ownSource) + bundledSources
+
+    /** Whether a result needs a cell as wide as its text: a kaomoji, or an entry of the user's own. */
+    fun isWide(text: String): Boolean = text in kaomoji.texts || text in own.texts
+
+    fun isExtra(text: String): Boolean = text in own.texts || text in kaomoji.texts || text in symbols.texts || text in symbolsMore.texts
+
+    /** A pane's frequently used, from [uses]: [ExtraCatalog.recents] over these sets and this font. */
+    fun recents(uses: Collection<EmojiRecents.Use>, mode: String, pane: ExtraCatalog.Pane): List<String> =
+        ExtraCatalog.recents(uses, mode, pane, catalog::holdsEmoji, ::isExtra, ::canDraw)
 
     private val words = HashMap<String, List<EmojiCatalog.Words>>()
 

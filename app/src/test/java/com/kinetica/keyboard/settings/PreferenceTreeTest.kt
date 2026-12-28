@@ -168,13 +168,16 @@ class PreferenceTreeTest {
         val dayRows = PrefsXml.keysIn(PrefsXml.category(xml, LookGroups.DAY_ROWS))
         val nightRows = PrefsXml.keysIn(PrefsXml.category(xml, LookGroups.NIGHT_ROWS))
         val expected = (Prefs.NIGHT_TWINS - (Prefs.BACKDROP_CROPS + Prefs.BACKDROP).toSet()) +
-            listOf("pref_theme_preview", "pref_backdrop_image")
+            listOf("pref_theme_preview", Prefs.THEME_PRESET, "pref_backdrop_image")
         assertEquals(expected.toSet(), dayRows.toSet())
         assertEquals("the same rows in the same order", dayRows.map(Prefs::nightTwin), nightRows)
-        // Same row, same defaults and bounds: only the key, and the border width's dependency, differ.
+        // Same row, same defaults and bounds: only the key, and a border row's dependency, differ.
         fun dep(k: String) = "android:dependency=\"$k\""
         for (k in dayRows) {
-            val day = PrefsXml.openTag(xml, k).replace(dep(Prefs.KEY_BORDERS), dep(Prefs.nightTwin(Prefs.KEY_BORDERS)))
+            val day = PrefsXml.openTag(xml, k)
+                .replace(dep(Prefs.KEY_BORDERS), dep(Prefs.nightTwin(Prefs.KEY_BORDERS)))
+                .replace(dep(Prefs.KEY_BORDER_OWN), dep(Prefs.nightTwin(Prefs.KEY_BORDER_OWN)))
+                .replace(dep(Prefs.KEY_TEXT_OWN), dep(Prefs.nightTwin(Prefs.KEY_TEXT_OWN)))
             val night = PrefsXml.openTag(xml, Prefs.nightTwin(k)).replace("\"${Prefs.nightTwin(k)}\"", "\"$k\"")
             assertEquals(k, day, night)
         }

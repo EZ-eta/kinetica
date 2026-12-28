@@ -58,9 +58,9 @@ internal object WordListRows {
      * whole list. Substring, not prefix: a word worth hunting is often remembered in part.
      */
     fun <T> filtered(rows: List<T>, query: String, word: (T) -> String): List<T> {
-        val q = AccentFolder.fold(query.trim().lowercase())
+        val q = AccentFolder.foldText(query.trim().lowercase())
         if (q.isEmpty()) return rows
-        return rows.filter { AccentFolder.fold(word(it).lowercase()).contains(q) }
+        return rows.filter { AccentFolder.foldText(word(it).lowercase()).contains(q) }
     }
 
     /**

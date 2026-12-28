@@ -56,6 +56,9 @@ internal class BarContents(private val ime: KineticaIME) {
         refreshPredictions()
     }
 
+    /** The calculator's result on the bar, or null; a pick asks it first ([CommitPath.onSuggestionPicked]). */
+    var calcOffer: CalcOffer? = null
+
     /** What the idle bar is offering as next-word predictions; empty when it offers none. */
     var barPredictions: List<WordPredictor.NextWord> = emptyList()
 
@@ -101,7 +104,7 @@ internal class BarContents(private val ime: KineticaIME) {
             return
         }
         val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
-        val aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+        val aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word }, curly = ime.config.apostropheStrokes)
         val skip = if (ime.lastCommit.stripWord != null) 1 else 0
         val cols = ArrayList<SuggestionBarView.RecentColumn>(RECENT_BAR_COLUMNS)
         for (back in skip until minOf(aligned.size, skip + RECENT_BAR_COLUMNS)) {
@@ -117,7 +120,7 @@ internal class BarContents(private val ime: KineticaIME) {
                     back,
                     // The counts behind the badges and the slide, each in its own language.
                     listOf(alts.getOrNull(0), e.word, alts.getOrNull(1)).map { w ->
-                        if (w == null) 0 else ime.countsFor(e.languages[w.lowercase()] ?: ime.languageOf(w))[w.lowercase()] ?: 0
+                        if (w == null) 0 else ime.countsFor(e.languages[w.lowercase()] ?: ime.languageOf(w))[ime.lexical(w).lowercase()] ?: 0
                     },
                 ),
             )
@@ -139,7 +142,7 @@ internal class BarContents(private val ime: KineticaIME) {
         }
         val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
         var entries = recentWords.entries()
-        var aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+        var aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word }, curly = ime.config.apostropheStrokes)
         // None of the words kept is where the cursor is: a field opened on text already written,
         // or a cursor moved elsewhere. The words before it are the ones to offer.
         if (aligned.isEmpty()) {
@@ -150,13 +153,15 @@ internal class BarContents(private val ime: KineticaIME) {
                 RECENT_WORDS_KEPT,
                 letterAfter = after != null && after.isNotEmpty() && after[0].isLetter(),
                 cut = before.length >= RECENT_TAIL_CHARS,
+                curly = ime.config.apostropheStrokes,
+                held = ime.reopen::holdsHyphenated,
             )
             if (found.isNotEmpty()) {
                 DecodeTrace.log { "  recent seeded n=${found.size}" }
                 recentWords.seedFromText(found)
                 entries = recentWords.entries()
                 fillSeededAlternatives(entries)
-                aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+                aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word }, curly = ime.config.apostropheStrokes)
             }
         }
         if (entries.isEmpty()) {
@@ -187,7 +192,7 @@ internal class BarContents(private val ime: KineticaIME) {
         val now = SystemClock.uptimeMillis()
         val jobs = seeded.mapIndexedNotNull { i, e ->
             val taps = tapAnchors(e.word, g, now) ?: return@mapIndexedNotNull null
-            Triple(e, taps, seeded.subList(maxOf(0, i - 2), i).map { it.word })
+            Triple(e, taps, seeded.subList(maxOf(0, i - 2), i).map { ime.lexical(it.word) })
         }
         if (jobs.isEmpty()) return
         ime.onDecodeThread({
@@ -195,15 +200,22 @@ internal class BarContents(private val ime: KineticaIME) {
             DecodeTrace.quiet { jobs.map { (e, taps, context) -> e to p.decode(taps, context).map { it.word } } }
         }) { results ->
             var filled = false
-            for ((e, words) in results) if (recentWords.fillAlternatives(e, words)) filled = true
+            for ((e, words) in results) if (recentWords.fillAlternatives(e, words.map { spelledLike(e.word, it) })) filled = true
             DecodeTrace.log { "  recent seeded alternatives filled=$filled" }
             if (filled) pushRecent()
         }
     }
 
     /** A recent word's alternative as its column shows it: cased like the word, then the pronoun rule. */
-    private fun recentAlternate(written: CharSequence, alt: String, languages: Map<String, String>): String =
-        AutoCapitalization.forWord(matchCase(written, alt), ime.pronounLanguage(), languages[alt.lowercase()] ?: ime.config.language, ime.config.capitalizeI)
+    private fun recentAlternate(written: CharSequence, alt: String, languages: Map<String, String>): String {
+        val cased = ime.lexical(matchCase(written, alt))
+        val shown = AutoCapitalization.forWord(cased, ime.pronounLanguage(), languages[alt.lowercase()] ?: ime.config.language, ime.config.capitalizeI)
+        return spelledLike(alt, shown)
+    }
+
+    /** [word] with the apostrophe [written] has ([withApostropheOf]), with the apostrophe in strokes on. */
+    private fun spelledLike(written: CharSequence, word: String): String =
+        if (ime.config.apostropheStrokes) withApostropheOf(written, word) else word
 
     /**
      * Swaps a recent word for one it beat, where the editor still holds it: the text from the
@@ -217,7 +229,7 @@ internal class BarContents(private val ime: KineticaIME) {
         }
         val entries = recentWords.entries()
         val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
-        val aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+        val aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word }, curly = ime.config.apostropheStrokes)
         if (back !in aligned.indices) {
             DecodeTrace.log { "  recent refused back=$back" }
             pushRecent()
@@ -239,7 +251,7 @@ internal class BarContents(private val ime: KineticaIME) {
         val oldLang = swapTakeBackLanguage(entry, ime.languageOf(entry.word))
         recentWords.onReplaced(back, replacement, lang)
         if (back == 0) ime.lastCommit.onReplaced(replacement)
-        ime.composer?.replaceCommit(back, entry.word.lowercase(), replacement.lowercase())
+        ime.composer?.replaceCommit(back, ime.lexical(entry.word).lowercase(), ime.lexical(replacement).lowercase())
         DecodeTrace.log { "  recent pick back=$back old=${entry.word} new=$replacement from=$oldLang to=$lang" }
         ime.learner.learnWord(replacement, lang = lang)
         if (!entry.word.equals(replacement, ignoreCase = true)) ime.learner.unlearnWord(entry.word, filed = oldLang)
@@ -278,7 +290,7 @@ internal class BarContents(private val ime: KineticaIME) {
         val now = recentWords.entries()
         val e = now.getOrNull(now.size - 1 - back) ?: return pushRecent()
         val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
-        val aligned = alignRecent(before, ime.wordState.tentativeLength, now.map { it.word })
+        val aligned = alignRecent(before, ime.wordState.tentativeLength, now.map { it.word }, curly = ime.config.apostropheStrokes)
         if (back !in aligned.indices) return pushRecent()
         val span = aligned[back]
         // The word as the editor holds it, which a capital at a sentence start can differ from.
@@ -325,7 +337,7 @@ internal class BarContents(private val ime: KineticaIME) {
         val now = if (chosen == null) -1 else recentWords.backOf(chosen)
         val entries = recentWords.entries()
         val before = ime.ich.textBeforeCursor(RECENT_TAIL_CHARS) ?: ""
-        val aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word })
+        val aligned = alignRecent(before, ime.wordState.tentativeLength, entries.map { it.word }, curly = ime.config.apostropheStrokes)
         if (now !in aligned.indices) {
             DecodeTrace.log { "  recent retype refused back=$back now=$now" }
             pushRecent()
@@ -356,7 +368,7 @@ internal class BarContents(private val ime: KineticaIME) {
      */
     fun onWordUnlearned(word: String) {
         if (ime.editorState.teachesNothing || word.isEmpty()) return
-        val lower = word.lowercase()
+        val lower = ime.lexical(word).lowercase()
         val langs = (ime.config.enabledLanguages + ime.config.language).distinct()
         for (lang in langs) ime.countsFor(lang).remove(lower)
         ime.learner.forgetCase(word)
@@ -392,6 +404,7 @@ internal class BarContents(private val ime: KineticaIME) {
         val idle = quiet && ime.config.nextWord && !ime.editorState.privateMode && !ime.editorState.raw &&
             ime.wordState.tentativeLength == 0 &&
             ime.composer?.hasPendingWord != true
+        if (offerCalc(bar, quiet)) return
         if (!idle) {
             if (showBeside(bar)) return
             if (barPredictions.isNotEmpty()) {
@@ -401,7 +414,7 @@ internal class BarContents(private val ime: KineticaIME) {
             if (quiet) offerKeptEmoji()
             return
         }
-        val prev = previousWordForPrediction(ime.ich.textBeforeCursor(PREDICT_TAIL_CHARS))
+        val prev = previousWordForPrediction(ime.ich.textBeforeCursor(PREDICT_TAIL_CHARS), ime.config.apostropheStrokes, ime.reopen::holdsHyphenated)
         val found = if (prev == null) emptyList() else predictNext(prev).filter { it.word.lowercase() !in ime.residents.blockedSpellings }
         // The pronoun's own capital, which a prediction never went through displayWord for.
         val shown = found.map { AutoCapitalization.forWord(it.word, ime.pronounLanguage(), it.language.ifEmpty { ime.config.language }, ime.config.capitalizeI) }
@@ -428,6 +441,44 @@ internal class BarContents(private val ime: KineticaIME) {
     }
 
     /**
+     * A sum before the cursor puts its result up alone, ahead of the next words, which follow no
+     * word there. True when it did. An offer that ends takes its zone down and leaves the bar to
+     * the rest of the refresh. The next-word switch does not gate it.
+     */
+    private fun offerCalc(bar: SuggestionBarView, quiet: Boolean): Boolean {
+        val can = quiet && ime.wordState.tentativeLength == 0 && ime.composer?.hasPendingWord != true
+        val offer = if (can) readCalc() else null
+        val shown = calcOffer
+        if (offer == null) {
+            if (shown != null) {
+                calcOffer = null
+                if (bar.showsWords(listOf(shown.text))) bar.clearSuggestions()
+            }
+            return false
+        }
+        barPredictions = emptyList()
+        if (offer != shown || !bar.showsWords(listOf(offer.text))) {
+            bar.setSuggestions(listOf(calcSuggestion(offer)))
+            DecodeTrace.log { "  bar calc span=${offer.span} result=${offer.text} approx=${!offer.exact}" }
+        }
+        calcOffer = offer
+        return true
+    }
+
+    /**
+     * The calculator's offer for the text before the cursor now, in the chosen number format; none where
+     * [calcOffered] refuses. The pick reads it again, so a selection made under an offer refuses it too.
+     */
+    fun readCalc(): CalcOffer? {
+        if (!calcOffered(ime.config.barCalculator, ime.editorState.privateMode, ime.editorState.raw, ime.selectionLength())) return null
+        val before = ime.ich.textBeforeCursor(CALC_TAIL_CHARS) ?: return null
+        return Calculator.offer(before, ime.config.calcFormat)
+    }
+
+    private fun calcSuggestion(offer: CalcOffer) =
+        SuggestionBarView.Suggestion(offer.text, tier = 0, mark = if (offer.exact) BarMark.RESULT else BarMark.ROUNDED)
+
+    /**
      * The strip's first alternatives beside the next words, after a commit: up after every commit
      * with an alternative, the strip kept the next words off the bar. False, and the bar left as
      * it is, when [showsBeside] refuses, so the strip stays.
@@ -441,7 +492,7 @@ internal class BarContents(private val ime: KineticaIME) {
             return false
         }
         val zones = ime.lastCommit.besideWords(ime.config.nextWordBesideCount)
-        val prev = previousWordForPrediction(ime.ich.textBeforeCursor(PREDICT_TAIL_CHARS))
+        val prev = previousWordForPrediction(ime.ich.textBeforeCursor(PREDICT_TAIL_CHARS), ime.config.apostropheStrokes, ime.reopen::holdsHyphenated)
         val found = if (prev == null || zones.isEmpty()) {
             emptyList()
         } else {
@@ -505,8 +556,8 @@ internal class BarContents(private val ime: KineticaIME) {
         val literal = literalZone(
             typed,
             autocorrects = ime.config.autocorrectConfidence != null,
-            leavesAccentsOff = ime.residents.predictor?.leavesAccentsOff(typed) == true,
-            blocked = typed.lowercase() in ime.residents.blockedSpellings,
+            leavesAccentsOff = ime.residents.predictor?.leavesAccentsOff(ime.lexical(typed)) == true,
+            blocked = ime.lexical(typed).lowercase() in ime.residents.blockedSpellings,
         )
         val decoded = ime.wordState.lastCandidates.map { ime.displayWord(it.word) }
         val spaceBold = ime.config.barSpaceBold
@@ -527,24 +578,28 @@ internal class BarContents(private val ime: KineticaIME) {
     fun offerStripEmoji() = offerEmoji(ime.lastCommit.stripWord)
 
     /**
-     * The last commit's emoji on the idle bar, with Keep the emoji after the word on. Called after
-     * the next words are up; with nothing to keep the bar is left as it is.
+     * The last commit's emoji on the idle bar, under Emoji for the word ([offerEmoji] asks it).
+     * Autospace and a swipe commit the word before its cells are read, so they are kept after it.
+     * Called after the next words are up; with nothing to keep the bar is left as it is. Where no
+     * emoji are offered it ends before the editor is read: every refresh of the bar passes here.
      */
     private fun offerKeptEmoji() {
-        if (!ime.config.barEmojiKeep) return
+        if (!emojiOffers() && ime.suggestionBar?.emoji.isNullOrEmpty()) return
         val inHand = ime.wordState.tentativeLength > 0 || ime.composer?.hasPendingWord == true
         if (inHand) return
         val word = ime.lastCommit.retypeWord
         val before = word?.let { ime.ich.textBeforeCursor(it.length + KineticaIME.COMMIT_TAIL_CHARS) }
         // Null clears the cells: a kept word no longer last before the cursor offers nothing.
-        offerEmoji(keptEmojiWord(true, word, false, before), kept = true)
+        offerEmoji(keptEmojiWord(word, false, before), kept = true)
     }
+
+    private fun emojiOffers(): Boolean =
+        emojiOffered(ime.config.barEmoji, ime.editorState.privateMode, ime.editorState.raw, ime.emojiSearch.active)
 
     /** Emoji cells for [word] after the bar's words ([BarEmoji]); none clears them. */
     private fun offerEmoji(word: String?, kept: Boolean = false) {
         val bar = ime.suggestionBar ?: return
-        val offers = emojiOffered(ime.config.barEmoji, ime.editorState.privateMode, ime.editorState.raw, ime.emojiSearch.active)
-        val cells = ime.barEmoji.offer(word, offers)
+        val cells = ime.barEmoji.offer(word?.let(ime::lexical), emojiOffers())
         // A refresh offers the kept cells again: the line marks cells going up, not every refresh.
         val changed = cells != bar.emoji
         bar.emoji = cells
@@ -576,7 +631,7 @@ internal class BarContents(private val ime: KineticaIME) {
     }
 
     fun barSuggestion(display: String): SuggestionBarView.Suggestion {
-        val count = ime.countsFor(ime.languageOf(display))[display.lowercase()] ?: 0
+        val count = ime.countsFor(ime.languageOf(display))[ime.lexical(display).lowercase()] ?: 0
         return SuggestionBarView.Suggestion(
             display,
             tier = KineticaConstants.personalTier(count),
@@ -590,12 +645,13 @@ internal class BarContents(private val ime: KineticaIME) {
         val langs = ime.residentLanguages()
         val lexicons = langs.mapNotNull { ime.predictorFor(it) }
         if (lexicons.isEmpty()) return BarMark.NONE
-        val w = display.lowercase()
+        val spelled = ime.lexical(display)
+        val w = spelled.lowercase()
         return wordMark(
-            inList = lexicons.any { it.holdsListSpelling(display) },
+            inList = lexicons.any { it.holdsListSpelling(spelled) },
             // A learned-only spelling is in the trie but not the list; a count below the merge floor
             // is in the counts only.
-            personal = langs.any { (ime.countsFor(it)[w] ?: 0) > 0 } || lexicons.any { it.holdsSpelling(display) },
+            personal = langs.any { (ime.countsFor(it)[w] ?: 0) > 0 } || lexicons.any { it.holdsSpelling(spelled) },
             learnable = learnable(w),
             teachesNothing = ime.editorState.teachesNothing,
             blocked = w in ime.residents.blockedSpellings,
@@ -625,7 +681,7 @@ internal class BarContents(private val ime: KineticaIME) {
             DecodeTrace.log { "  weight refused word=$word src=expansion" }
             return
         }
-        val lower = word.lowercase()
+        val lower = ime.lexical(word).lowercase()
         val langs = (ime.config.enabledLanguages + ime.config.language).distinct()
         val now = System.currentTimeMillis()
         // Drop it from the live count maps now, so the badge and any personal boost stop
@@ -764,5 +820,8 @@ internal class BarContents(private val ime: KineticaIME) {
 
         /** Editor text read to find the word a prediction follows: one long word and its space. */
         const val PREDICT_TAIL_CHARS = 48
+
+        /** More than a sum can hold, so a longer run is seen whole and refused, never cut to fit. */
+        const val CALC_TAIL_CHARS = Calculator.MAX_CHARS + 8
     }
 }

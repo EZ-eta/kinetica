@@ -44,6 +44,29 @@ class AccentFoldingTest {
     }
 
     @Test
+    fun hyphenIsSilentInTheKey() {
+        // European Portuguese lists `diz-me` and `dá-lo`: the stroke spells the letters only, so
+        // the key drops the hyphen and the display keeps it, as `perché` keeps its accent.
+        assertEquals("dizme", AccentFolder.fold("diz-me"))
+        assertEquals("segundafeira", AccentFolder.fold("segunda-feira"))
+        val d = dict("diz-me" to 900, "dizer" to 500)
+        val node = d.trie.nodeFor("dizme")
+        assertTrue("diz-me has no key", node >= 0)
+        assertEquals(listOf("diz-me"), d.forms[node]?.map { it.display })
+        val p = WordPredictor(d.trie, BigramTable.EMPTY, g, d.forms)
+        val out = p.decode(listOf(TestData.swipe("dizme", g, 0, 500)), emptyList())
+        assertEquals("diz-me", out.firstOrNull()?.word)
+    }
+
+    @Test
+    fun aSearchKeepsTheHyphenAKeyDrops() {
+        assertEquals("dizme", AccentFolder.fold("diz-me"))
+        assertEquals("plus-minus", AccentFolder.foldText("Plus-Minus"))
+        assertEquals("-", AccentFolder.foldText("-"))
+        assertEquals("strasse", AccentFolder.foldText("Straße"))
+    }
+
+    @Test
     fun foldMapsAccentsAndSharpS() {
         assertEquals("perche", AccentFolder.fold("perché"))
         assertEquals("citta", AccentFolder.fold("città"))

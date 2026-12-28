@@ -41,7 +41,8 @@ import org.junit.Test
  *
  * `KINETICA_LISTS=1` to run; `KINETICA_LISTS_LANG=de`; `KINETICA_LISTS_ARMS=n100=<path>,n200=<path>`,
  * the last the largest; `KINETICA_LISTS_TIER=1` adds `tier`, the bundled list with the tail it ships, as
- * the keyboard decodes them, its rows sampled past the list's. Prints `LISTS` lines.
+ * the keyboard decodes them, its rows sampled past the list's. `KINETICA_LISTS_PER_BAND` rows a band (150);
+ * `KINETICA_LISTS_NAMED=diz-me,bem-vindo` the words read by name. Prints `LISTS` lines.
  */
 class ListSizeProbe {
 
@@ -66,13 +67,16 @@ class ListSizeProbe {
         val common = baseKeys.filter { it.length >= 2 }.take(COMMON)
         // Rows the largest list adds, sampled per band of its rank.
         val largest = if (tierPath != null) keysInOrder(paths.first().second) + keysInOrder(tierPath) else keysInOrder(arms.last().path)
-        val bands = listOf(50_000 to 75_000, 75_000 to 100_000, 100_000 to 150_000, 150_000 to 200_000, 200_000 to 300_000)
+        // 0-50k: rows a list of the same length adds inside it (pt_pt's hyphenated words); empty for a longer list.
+        val bands = listOf(0 to 50_000, 50_000 to 75_000, 75_000 to 100_000, 100_000 to 150_000, 150_000 to 200_000, 200_000 to 300_000)
+        val perBand = System.getenv("KINETICA_LISTS_PER_BAND")?.toIntOrNull() ?: PER_BAND
         val rnd = Random(lang.hashCode())
         val tail = bands.associateWith { (lo, hi) ->
             largest.withIndex().filter { (i, w) -> i in lo until hi && w !in base.keys }.map { it.value }
-                .shuffled(rnd).take(PER_BAND)
+                .shuffled(rnd).take(perBand)
         }.filterValues { it.isNotEmpty() }
-        val four = if (lang == "de") listOf("vollstandigkeit", "wirkungsgrad", "fernsehauftritt", "steuerreform") else emptyList()
+        val named = System.getenv("KINETICA_LISTS_NAMED")?.split(',')?.map { AccentFolder.fold(it.lowercase()) }
+        val four = named ?: if (lang == "de") listOf("vollstandigkeit", "wirkungsgrad", "fernsehauftritt", "steuerreform") else emptyList()
 
         val modes = listOf("stroke25", "taps")
         // word -> mode -> arm -> rank of the word in the candidates, -1 when absent

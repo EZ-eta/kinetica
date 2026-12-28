@@ -43,6 +43,7 @@ class FrameBurst {
     private var slowGaps = 0
     private var slowDraws = 0
     private var fx = 0
+    private var paced = false
 
     fun reset() {
         frames = 0
@@ -52,18 +53,28 @@ class FrameBurst {
         slowGaps = 0
         slowDraws = 0
         fx = 0
+        paced = false
     }
 
     /** A vsync at [frameTimeNs], as the clock's callback receives it. */
     fun frame(frameTimeNs: Long) {
-        if (frames > 0) {
+        if (frames > 0 && !paced) {
             val gap = frameTimeNs - lastFrameNs
             worstGapNs = maxOf(worstGapNs, gap)
             if (gap > SLOW_GAP_NS) slowGaps++
         }
         lastFrameNs = frameTimeNs
+        paced = false
         frames++
     }
+
+    /** The next frame waits out the ambient effects' cap ([ambientOnly]): its gap is not jank. */
+    fun paced() {
+        paced = true
+    }
+
+    /** The burst has run long enough to write its line now, so an endless drift still traces. */
+    fun full(): Boolean = frames >= MAX_FRAMES
 
     /** One draw took [ns]. */
     fun drew(ns: Long) {
@@ -105,8 +116,21 @@ class FrameBurst {
         const val FX_WIND = 1 shl 6
         const val FX_FLIGHT = 1 shl 7
         const val FX_METER = 1 shl 8
+        const val FX_RIPPLE = 1 shl 9
+        const val FX_GLOW = 1 shl 10
+        const val FX_SURFACE = 1 shl 11
+        const val FX_DRIFT = 1 shl 12
+
+        /**
+         * Whether [mask] moves only by itself, for as long as the keyboard is up: the drift, the surface or
+         * both. These frames are paced; one a thumb started takes every vsync.
+         */
+        fun ambientOnly(mask: Int): Boolean = mask != 0 && mask and (FX_DRIFT or FX_SURFACE).inv() == 0
+
+        /** 10 s of drift at 30 fps; every other burst ends far sooner. */
+        const val MAX_FRAMES = 300
 
         /** In bit order; the gate reads these names in the trace. */
-        val FX_NAMES = listOf("trail", "burst", "wake", "ring", "spring", "pill", "wind", "flight", "meter")
+        val FX_NAMES = listOf("trail", "burst", "wake", "ring", "spring", "pill", "wind", "flight", "meter", "ripple", "glow", "surface", "drift")
     }
 }

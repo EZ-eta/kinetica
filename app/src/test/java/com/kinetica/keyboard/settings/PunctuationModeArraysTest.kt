@@ -66,13 +66,13 @@ class PunctuationModeArraysTest {
 
     @Test
     fun everyTranslationNamesTheRightKeyForEveryValue() {
-        for (dir in listOf("values", "values-it")) {
+        for (dir in listOf("values", "values-it", "values-pt-rBR")) {
             val arrays = res("$dir/arrays.xml")
             val values = items(res("values/arrays.xml"), "comma_mode_values")
             val period = items(arrays, "period_mode_entries")
             assertEquals("$dir period entries", values.size, period.size)
             assertEquals("$dir comma entries", values.size, items(arrays, "comma_mode_entries").size)
-            assertTrue("$dir period default", !period.first().contains("omma") && !period.first().contains("irgola"))
+            assertTrue("$dir period default", listOf("omma", "irgola", "írgula").none { it in period.first() })
         }
     }
 }

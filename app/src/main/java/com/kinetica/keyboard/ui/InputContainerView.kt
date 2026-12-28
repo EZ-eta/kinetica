@@ -88,6 +88,15 @@ class InputContainerView(
     private val backdropDst = Rect()
     private var backdropCut: FloatArray? = null
 
+    /**
+     * The drawn image's bottom edge, its mean colour ([BarShade]), or null with no image. The
+     * navigation bar meets this edge; [onBackdropEdge] hears each change, at a fit, not a frame.
+     */
+    var backdropEdge: Int? = null
+        private set
+    var onBackdropEdge: (() -> Unit)? = null
+    private val edgeSamples = IntArray(BarShade.MAX_COLUMNS * EDGE_ROWS_MAX)
+
     // The bar's place holds the bar, or the autofill strip while it has pills; a panel or the
     // emoji picker covers both, and its close gives the place back to whichever was there.
     private var autofillStrip: View? = null
@@ -155,16 +164,42 @@ class InputContainerView(
         backdropPaint.alpha = alpha
         backdropCut = cut
         setWillNotDraw(bitmap == null)
-        fitBackdrop()
+        // The bar's colour also follows the opacity, which leaves the edge as it was.
+        if (!fitBackdrop()) onBackdropEdge?.invoke()
         theme?.let { applyTheme(it) }
         invalidate()
     }
 
-    private fun fitBackdrop() {
-        val b = backdrop ?: return
+    /** Fits the crop to the view; true when that moved the bar's edge colour and told the IME. */
+    private fun fitBackdrop(): Boolean {
+        val b = backdrop ?: return setBackdropEdge(null)
         val r = BackdropCrop.source(backdropCut, b.width, b.height, width, height)
         backdropSrc.set(r[0], r[1], r[2], r[3])
         backdropDst.set(0, 0, width, height)
+        return setBackdropEdge(sampleEdge(b, backdropSrc))
+    }
+
+    /** The mean of the crop's bottom rows, read off the bitmap a sample per column step. */
+    private fun sampleEdge(b: Bitmap, src: Rect): Int? {
+        if (src.width() <= 0 || src.height() <= 0 || b.isRecycled) return null
+        val rows = (src.height() * BarShade.EDGE_SHARE).toInt().coerceIn(1, EDGE_ROWS_MAX)
+        val step = ((src.width() + BarShade.MAX_COLUMNS - 1) / BarShade.MAX_COLUMNS).coerceAtLeast(1)
+        var n = 0
+        for (y in (src.bottom - rows).coerceAtLeast(src.top) until src.bottom.coerceAtMost(b.height)) {
+            var x = src.left
+            while (x < src.right.coerceAtMost(b.width) && n < edgeSamples.size) {
+                edgeSamples[n++] = b.getPixel(x, y)
+                x += step
+            }
+        }
+        return if (n == 0) null else BarShade.mean(edgeSamples, n)
+    }
+
+    private fun setBackdropEdge(edge: Int?): Boolean {
+        if (edge == backdropEdge) return false
+        backdropEdge = edge
+        onBackdropEdge?.invoke()
+        return true
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -361,3 +396,6 @@ class InputContainerView(
     }
 
 }
+
+/** Image rows read for the bar's colour, at most: 2% of a tall crop is plenty. */
+private const val EDGE_ROWS_MAX = 4

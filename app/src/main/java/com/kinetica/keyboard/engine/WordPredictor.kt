@@ -114,6 +114,16 @@ class WordPredictor(
      */
     @Volatile var ridesApostrophes: Boolean = false
 
+    /** The [fit] (DTW distance) of a lone stroke's best word without the `'` tapped in it at [apostropheAt]. */
+    class StrokeAlone(val apostropheAt: Long, val fit: Float)
+
+    /**
+     * The last lone stroke a `'` rode, read without it. The words with the `'` are measured against it once every
+     * language has answered: one language alone fits another's word badly either way.
+     */
+    @Volatile var strokeAlone: StrokeAlone? = null
+        private set
+
     /**
      * True with Typing > Tap tolerance on: a word typed with taps only reads each tap out to
      * [KineticaConstants.TAP_ONLY_RADIUS_KW]. The tail takes it from its list at each decode.
@@ -676,9 +686,15 @@ class WordPredictor(
         val riding = ridingApostrophes(tokens)
         if (riding.isEmpty()) return decodeBuffer(tokens, g, prevWordId, prevWord, beam)
         DecodeTrace.log { "  apostrophe rides t=${riding.joinToString(",") { it.tStart.toString() }}" }
+        val rest = tokens.filter { it !in riding }
+        val stroke = rest.singleOrNull() as? SwipeToken
+        if (stroke != null) {
+            val own = decodeBuffer(rest, g, prevWordId, prevWord, beam).firstOrNull()?.dtwDistance ?: Float.MAX_VALUE
+            strokeAlone = StrokeAlone(riding.first().tStart, own)
+        }
         carried = riding.size
         try {
-            return decodeBuffer(tokens.filter { it !in riding }, g, prevWordId, prevWord, beam)
+            return decodeBuffer(rest, g, prevWordId, prevWord, beam)
         } finally {
             carried = 0
         }
@@ -940,8 +956,10 @@ class WordPredictor(
     /** The ranked list's trace lines, which every decode ends with. */
     private fun finish(out: List<WordCandidate>, startNs: Long): List<WordCandidate> {
         // Full score components per candidate: rank upsets are usually decided by fw/boost
-        // arithmetic, not geometry. Every factor of score = fw * geometricTerm(d) * bm * pb * ck
-        // is printed, so a captured row closes arithmetically. `bm` and `pb` are the applied
+        // arithmetic, not geometry. Every factor of score = fw * geo * bm * pb * pbm * ck is
+        // printed, so a captured row closes arithmetically. `geo` is the term as applied: the
+        // buffer's cap (0.5, or 0.9 on a long stroke) or none for a beam reading, so it is not a
+        // function of `d` alone. It comes after the source, so older parsers' groups hold. `bm` and `pb` are the applied
         // values, after their fit conditions (appliedBoost): `pb` reads 1.0 on a word with no
         // commits and on a reinforced word whose fit landed past GEO_SATURATION_KW, and `bm`
         // reads its attenuated value there. A `bm` or `pb` between 1.0 and its raw value shows
@@ -968,7 +986,8 @@ class WordPredictor(
                 "bm=${(it.bigramMultiplier * 100).toInt() / 100f}," +
                 "pb=${(it.personalBoost * 100).toInt() / 100f}," +
                 "ck=${(it.contactKeep * 100).toInt() / 100f}," +
-                "pbm=${(it.personalBigram * 100).toInt() / 100f},${it.source})"
+                "pbm=${(it.personalBigram * 100).toInt() / 100f},${it.source}," +
+                "geo=${(it.geo * 1000).toInt() / 1000f})"
         }
 
     /**
@@ -1397,7 +1416,7 @@ class WordPredictor(
             heap.offer(
                 WordCandidate(
                     word, score, dTotal, fw, bmApplied, node, source, language, pb,
-                    keep, pbm, joinAt = prefixLen - 1,
+                    keep, pbm, joinAt = prefixLen - 1, geo = geo,
                 ),
             )
         } else {
@@ -1418,7 +1437,7 @@ class WordPredictor(
                 heap.offer(
                     WordCandidate(
                         prefix + v.display, score, dTotal, fwV, bmApplied, node, source, language, pbV,
-                        keep, pbmV, joinAt = prefixLen - 1,
+                        keep, pbmV, joinAt = prefixLen - 1, geo = geo,
                     ),
                 )
             }

@@ -107,6 +107,26 @@ class WordComposerTest {
     }
 
     @Test
+    fun theContextFollowsTheTextNotTheLastCommit() {
+        val composer = WordComposer(predictor, direct, direct, Capture())
+        composer.commitWord("a")
+        composer.commitWord("little")
+        // The text agrees: both words stay.
+        composer.followText("Little")
+        assertEquals(listOf("a", "little"), composer.contextSnapshot())
+        composer.followText("a")
+        assertEquals(listOf("a"), composer.contextSnapshot())
+        // A sent message, or every word deleted.
+        composer.followText(null)
+        assertEquals(emptyList<String>(), composer.contextSnapshot())
+        // An elision committed whole is two words here and one in the text.
+        composer.commitWord("nell'altro")
+        composer.replaceLastContext(listOf("nell", "altro"))
+        composer.followText("nell'altro")
+        assertEquals(listOf("nell", "altro"), composer.contextSnapshot())
+    }
+
+    @Test
     fun aReopenedCommitLeavesTheContext() {
         // `Fake`, an automatic space, then `C`: the word is in progress again, so it is not the
         // previous word of its own decode, nor of the pair the next commit learns.
@@ -345,6 +365,23 @@ class WordComposerTest {
         assertFalse(typed.bufferSeeded)
         typed.commitWord("com")
         assertFalse(typed.bufferSeeded)
+    }
+
+    @Test
+    fun aStrokeIsDecodedWithoutItsTappedApostrophe() {
+        val cap = Capture()
+        val composer = WordComposer(predictor, direct, direct, cap)
+        composer.onToken(TestData.tap('\'', g, 1_200L, StreamId.RIGHT))
+        // Alone, or with none, there is nothing to read without it.
+        assertFalse(composer.decodeWithoutApostrophe())
+        assertEquals(1, composer.tokenCount)
+        composer.onToken(TestData.sloppySwipe("the", g, 1_000L, 400L, 0.25f, StreamId.LEFT))
+        assertTrue(composer.decodeWithoutApostrophe())
+        assertEquals(1, composer.tokenCount)
+        assertEquals("the", cap.tentative?.word)
+        val calls = cap.calls
+        assertFalse(composer.decodeWithoutApostrophe())
+        assertEquals(calls, cap.calls)
     }
 
     @Test

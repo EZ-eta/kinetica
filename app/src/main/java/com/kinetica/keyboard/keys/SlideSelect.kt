@@ -55,11 +55,12 @@ object SlideSelect {
         before: CharSequence,
         after: CharSequence,
         granularity: DeleteSpan.Granularity,
+        held: (String) -> Boolean = NOT_HELD,
     ): Int {
         val text = if (direction > 0) after else before
         if (text.isEmpty()) return 0
         if (byWord) {
-            val n = if (direction > 0) DeleteSpan.forward(after, granularity) else DeleteSpan.back(before, granularity)
+            val n = if (direction > 0) DeleteSpan.forward(after, granularity, held) else DeleteSpan.back(before, granularity, held)
             if (n > 0) return n.coerceAtMost(text.length)
         }
         return if (direction > 0) {

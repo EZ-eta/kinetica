@@ -137,6 +137,46 @@ class EuropeanPortugueseDictionaryTest {
     }
 
     @Test
+    fun hyphenatedWordsDecodeWithTheirHyphen() {
+        // The list's hyphenated rows (`generate_assets.py --hyphen-rows`): stroked as their
+        // letters, written with the hyphen. Each leads at every overshoot value; measured first,
+        // `cala-te` reads `calhar` (the doubled key, not the hyphen).
+        val predictor = predictor("pt_pt")
+        val words = mapOf(
+            "dizme" to "diz-me",
+            "dame" to "dá-me",
+            "sintome" to "sinto-me",
+            "deixame" to "deixa-me",
+            "pequenoalmoco" to "pequeno-almoço",
+            "fimdesemana" to "fim-de-semana",
+            "bemvindo" to "bem-vindo",
+            "segundafeira" to "segunda-feira",
+            "fazelo" to "fazê-lo",
+        )
+        for ((folded, expected) in words) {
+            for (overshoot in listOf(0f, 0.25f, 0.4f, 0.5f)) {
+                val token = if (overshoot == 0f) {
+                    TestData.swipe(folded, g, 0, 100L * folded.length)
+                } else {
+                    TestData.sloppySwipe(folded, g, 0, 100L * folded.length, overshootKw = overshoot)
+                }
+                val result = predictor.decode(listOf(token), emptyList())
+                assertTrue("'$expected' ($overshoot) produced no candidates", result.isNotEmpty())
+                assertEquals("'$expected' ($overshoot) lost top-1 to ${result[0].word}", expected, result[0].word)
+            }
+        }
+        assertFalse("the key is a word", predictor.isWord("dizme"))
+        // A plain word keeps its key; the `disseste` typo class is not on it.
+        val dict = load("pt_pt")
+        // Two real words on one key, in the subtitles' order (25 525 against 2 586).
+        assertEquals(listOf("lembras-te", "lembraste"), dict.forms[dict.trie.nodeFor("lembraste")]?.map { it.display })
+        val shown = dict.forms[dict.trie.nodeFor("disseste")]?.map { it.display } ?: listOf("disseste")
+        assertEquals(listOf("disseste"), shown)
+        val rows = Files.readAllLines(assetPath("pt_pt_wordlist.txt")).map { it.substringBefore('\t') }.toHashSet()
+        for (typo in listOf("disses-te", "ouvis-te", "percebes-te")) assertFalse("$typo kept", typo in rows)
+    }
+
+    @Test
     fun accentRestoredThroughDecodeForms() {
         // "nao" is a left-off spelling the wordlist dropped.
         val predictor = predictor("pt_pt")

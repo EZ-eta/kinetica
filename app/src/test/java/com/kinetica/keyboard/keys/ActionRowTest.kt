@@ -232,6 +232,63 @@ class ActionRowTest {
         assertEquals("split", ActionRow.oneHandedToggle("split", null).remember)
     }
 
+    // ---- the one-handed cycle -------------------------------------------------------
+
+    @Test
+    fun theCycleGoesLeftThenRightThenFullWidth() {
+        // Three presses from full width visit both sides and come back.
+        val first = ActionRow.oneHandedCycle(ActionRow.FULL)
+        assertEquals(ActionRow.ONE_HANDED_LEFT, first.mode)
+        val second = ActionRow.oneHandedCycle(first.mode)
+        assertEquals(ActionRow.DEFAULT_ONE_HANDED, second.mode)
+        val third = ActionRow.oneHandedCycle(second.mode)
+        assertEquals(ActionRow.FULL, third.mode)
+    }
+
+    @Test
+    fun theCycleStartsAtLeftFromEveryOtherMode() {
+        for (mode in listOf("split", "left", "right", "something_new")) {
+            assertEquals(mode, ActionRow.ONE_HANDED_LEFT, ActionRow.oneHandedCycle(mode).mode)
+        }
+    }
+
+    @Test
+    fun theCycleRemembersTheSideSoTheToggleKeepsIt() {
+        assertEquals(ActionRow.ONE_HANDED_LEFT, ActionRow.oneHandedCycle(ActionRow.FULL).remember)
+        assertEquals(ActionRow.DEFAULT_ONE_HANDED, ActionRow.oneHandedCycle(ActionRow.ONE_HANDED_LEFT).remember)
+        // Leaving the right side for full width remembers the right, never full.
+        assertEquals(ActionRow.DEFAULT_ONE_HANDED, ActionRow.oneHandedCycle(ActionRow.DEFAULT_ONE_HANDED).remember)
+        // The toggle then hands back the side the cycle left.
+        val back = ActionRow.oneHandedToggle(ActionRow.FULL, ActionRow.oneHandedCycle(ActionRow.DEFAULT_ONE_HANDED).remember)
+        assertEquals(ActionRow.DEFAULT_ONE_HANDED, back.mode)
+    }
+
+    @Test
+    fun theButtonTogglesUnlessTheCycleIsChosen() {
+        // The default and any unknown stored value keep the old toggle, so an upgrade changes nothing.
+        for (action in listOf(ActionRow.ONE_HANDED_TOGGLE, "", "garbage")) {
+            assertEquals(action, "one_handed_left", ActionRow.oneHandedNext(action, ActionRow.FULL, "one_handed_left").mode)
+            assertEquals(action, ActionRow.FULL, ActionRow.oneHandedNext(action, "one_handed_left", null).mode)
+        }
+        assertEquals(ActionRow.ONE_HANDED_LEFT, ActionRow.oneHandedNext(ActionRow.ONE_HANDED_CYCLE, ActionRow.FULL, ActionRow.DEFAULT_ONE_HANDED).mode)
+        assertEquals(ActionRow.DEFAULT_ONE_HANDED, ActionRow.oneHandedNext(ActionRow.ONE_HANDED_CYCLE, ActionRow.ONE_HANDED_LEFT, null).mode)
+    }
+
+    @Test
+    fun theNoticeNamesTheModeTheCycleReaches() {
+        val before = ActionRow.KeyboardState(
+            autospace = true, languages = listOf("en"), language = "en",
+            layoutMode = ActionRow.ONE_HANDED_LEFT, rememberedOneHanded = null,
+            oneHandedAction = ActionRow.ONE_HANDED_CYCLE,
+        )
+        assertEquals(ActionRow.Notice.Layout(ActionRow.DEFAULT_ONE_HANDED), ActionRow.notice(EditorAction.ONE_HANDED, before))
+        // Under the toggle the same state goes to full width.
+        assertEquals(
+            ActionRow.Notice.Layout(ActionRow.FULL),
+            ActionRow.notice(EditorAction.ONE_HANDED, before.copy(oneHandedAction = ActionRow.ONE_HANDED_TOGGLE)),
+        )
+    }
+
     // ---- the spacebar notice
 
     private fun state(

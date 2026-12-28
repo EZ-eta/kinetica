@@ -35,10 +35,10 @@ package com.kinetica.keyboard.keys
  * Kept beside [AutoCapitalization] because the language decides here too, not the position: `e`
  * is a word in Italian and not in English, `y` in Spanish and nowhere else here.
  *
- * [lang] is the active language code. Cost: with per-word
- * auto-detect on, Italian typed while English is active gets the English set, so an Italian `e`
- * does not space. A union of the enabled languages would import each language's risk into the
- * others, and a wrong fire costs a space the user has to delete.
+ * [lang] is the active language or, under Follow, also the one the typing leans to
+ * (`typedLoneLetter`). Cost: the first word after a switch still gets the old language's set. A
+ * union of the enabled languages would import each language's risk into the others, and a wrong
+ * fire costs a space the user has to delete.
  *
  * A one-letter word is weaker evidence than a word, so `autospacesTappedWord` waits longer before
  * spacing it.

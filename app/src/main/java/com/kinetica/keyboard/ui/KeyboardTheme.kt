@@ -39,9 +39,11 @@ import kotlin.math.min
  *  - "dynamic": the Android 12+ Material You palette, read from android.R.color.system_*
  *    (no Material Components dependency: the keyboard is a Canvas surface, not themed views)
  *  - "custom": every role derived from one user-typed colour by fixed HSV transforms
+ *  - "palette": a published palette's own role table ([ThemePalette]), light or dark by its flavour
  *
  * and, separately, light or dark (the BRIGHTNESS_* values). Crossing the two gives "Material
- * You but light" and "my own hue but light" without a named theme for every pair.
+ * You but light" and "my own hue but light" without a named theme for every pair. A palette
+ * ignores the brightness: Latte is light and Mocha dark as their authors made them.
  *
  * Static colors only: zen mode's animation gating is untouched by theming.
  */
@@ -59,6 +61,40 @@ class KeyboardTheme(
     val popupBg: Int,
     val accent: Int,
 ) {
+    /**
+     * Special keys (shift, backspace, `?123`, space, enter) [pct] of the way from the letter keys'
+     * colour to their own: 100 is the palette as designed, 0 one colour for every key, so an
+     * exact board reads as one surface.
+     */
+    fun withSpecialShade(pct: Int): KeyboardTheme {
+        val p = pct.coerceIn(SPECIAL_SHADE_MIN, SPECIAL_SHADE_MAX)
+        if (p == SPECIAL_SHADE_MAX) return this
+        return withRoles(keySpecial = blendArgb(key, keySpecial, p))
+    }
+
+    /**
+     * Labels and bar words in [own], hints the same colour at [HINT_ALPHA]; null keeps the palette's.
+     * The bar's lead word keeps its stronger shade, so it still stands apart.
+     */
+    fun withText(own: Int?): KeyboardTheme {
+        if (own == null) return this
+        val hint = (own and 0x00FFFFFF) or (HINT_ALPHA shl 24)
+        return withRoles(keyText = own, keyHint = hint, suggestionText = own)
+    }
+
+    private fun withRoles(
+        background: Int = this.background,
+        keySpecial: Int = this.keySpecial,
+        suggestionBg: Int = this.suggestionBg,
+        keyText: Int = this.keyText,
+        keyHint: Int = this.keyHint,
+        suggestionText: Int = this.suggestionText,
+    ) = KeyboardTheme(
+        background = background, key = key, keySpecial = keySpecial, keyPressed = keyPressed,
+        keyText = keyText, keyHint = keyHint, suggestionBg = suggestionBg, suggestionText = suggestionText,
+        suggestionPrimary = suggestionPrimary, chip = chip, popupBg = popupBg, accent = accent,
+    )
+
     /** Trail hue matching the theme accent, for the "theme" trail option. */
     val accentHue: Float
         get() = Hsv.hueOf(accent)
@@ -67,6 +103,7 @@ class KeyboardTheme(
         const val MODE_DEFAULT = "default"
         const val MODE_DYNAMIC = "dynamic"
         const val MODE_CUSTOM = "custom"
+        const val MODE_PALETTE = "palette"
 
         const val BRIGHTNESS_DARK = "dark"
         const val BRIGHTNESS_LIGHT = "light"
@@ -126,20 +163,80 @@ class KeyboardTheme(
             (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) !=
                 Configuration.UI_MODE_NIGHT_YES
 
+        /**
+         * [exact]: a custom look's board in [customPrimary] itself ([exactBackground]). [palette]: the
+         * [ThemePalette] id a palette look draws.
+         */
         fun resolve(
             context: Context,
             mode: String,
             customPrimary: Int,
             brightness: String = BRIGHTNESS_DARK,
+            exact: Boolean = false,
+            palette: String? = null,
         ): KeyboardTheme {
+            paletteLook(mode, palette)?.let { return it }
             val light = isLight(context, brightness)
             return when {
                 mode == MODE_DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
                     fromDynamic(context, light)
+                mode == MODE_CUSTOM && exact -> exactBackground(customPrimary)
                 mode == MODE_CUSTOM -> fromPrimary(customPrimary, light)
                 else -> fromResources(context, light)
             }
         }
+
+        /**
+         * The board and the bar in [primary] itself, such as pure white or black, which the
+         * derived surfaces never reach (90% and 10% value at most). The other roles come from the
+         * table the colour's own luminance asks for, not the brightness setting: white text on a
+         * white board would be unreadable.
+         */
+        fun exactBackground(primary: Int): KeyboardTheme {
+            val opaque = primary or 0xFF000000.toInt()
+            return fromPrimary(opaque, light = Hsv.luminance(opaque) > 0.5)
+                .withRoles(background = opaque, suggestionBg = opaque)
+        }
+
+        /** 40%: a hint shows the long-press default without competing with the label. */
+        const val HINT_ALPHA = 102
+
+        const val SPECIAL_SHADE_MIN = 0
+        const val SPECIAL_SHADE_MAX = 100
+
+        /** [from] moved [pct] percent of the way to [to], every channel alpha included. */
+        internal fun blendArgb(from: Int, to: Int, pct: Int): Int {
+            var out = 0
+            for (shift in intArrayOf(24, 16, 8, 0)) {
+                val a = (from ushr shift) and 0xFF
+                val b = (to ushr shift) and 0xFF
+                out = out or (((a * (100 - pct) + b * pct + 50) / 100) shl shift)
+            }
+            return out
+        }
+
+        /** The palette [mode] draws, ignoring the brightness; null for every other mode. */
+        fun paletteLook(mode: String, palette: String?): KeyboardTheme? =
+            if (mode == MODE_PALETTE) fromPalette(ThemePalette.fromId(palette)) else null
+
+        /**
+         * A palette's roles as drawn: the hint is the label colour at [HINT_ALPHA], as an own text
+         * colour's is, since some palettes (Dracula) have no dim text that reads on their keys.
+         */
+        fun fromPalette(p: ThemePalette): KeyboardTheme = KeyboardTheme(
+            background = p.base,
+            key = p.surface,
+            keySpecial = p.special,
+            keyPressed = p.raised,
+            keyText = p.text,
+            keyHint = (p.text and 0x00FFFFFF) or (HINT_ALPHA shl 24),
+            suggestionBg = p.mantle,
+            suggestionText = p.subtext,
+            suggestionPrimary = p.text,
+            chip = p.raised,
+            popupBg = p.raised,
+            accent = p.accent,
+        )
 
         fun fromResources(context: Context, light: Boolean = false): KeyboardTheme {
             fun c(id: Int) = ContextCompat.getColor(context, id)

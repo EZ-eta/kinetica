@@ -27,6 +27,7 @@ Produces:
   app/src/main/assets/emoji/emoji.tsv       group headers and one line per emoji
   app/src/main/assets/emoji/kw_<lang>.tsv   search words, line N for the emoji on line N
   app/src/main/assets/emoji/symbols.tsv     text symbols by block, each with its Unicode name
+  app/src/main/assets/emoji/symbols_more.tsv  every other symbol Unicode has, the same shape
 
 Sources (downloaded, pinned):
   - Unicode emoji-test.txt 16.0 (Unicode License v3): the set, its order and its groups.
@@ -61,7 +62,9 @@ symbols.tsv, the emoji.tsv shape with a column count on each group line:
 A code point emoji-test.txt lists fully-qualified on its own draws as an emoji whatever
 follows it, so it is left out. One listed unqualified takes U+FE0E, the text presentation,
 so the phone draws it as a symbol beside the emoji pane's coloured form.
---symbols-only writes this file alone and fetches nothing from CLDR.
+symbols_more.tsv is a file of its own so the common symbols lead a search: in one set `upper
+half block` beats the fraction for `half`. --symbols-only writes these two and fetches nothing
+from CLDR.
 """
 
 from __future__ import annotations
@@ -128,8 +131,48 @@ SYMBOL_GROUPS = (
         (0x2010, 0x205E),
     )),
 )
+# Every symbol SYMBOL_GROUPS leaves, by tab: ranges as above, or a general category for whatever
+# is left of it. The first tab to name a code point keeps it. The last one takes the rest of the
+# four symbol categories, so a symbol of no block here is still offered.
+MORE_GROUPS = (
+    ("More arrows", "\u27f3", (
+        (0x27F0, 0x27FF), (0x2900, 0x297F), (0x2B00, 0x2B11), (0x2B30, 0x2B4F), (0x2B5A, 0x2B95),
+        (0x2B98, 0x2BB9), (0x2794, 0x2794), (0x2798, 0x27AF), (0x27B1, 0x27BE), (0x1F800, 0x1F8FF),
+    )),
+    ("More math", "\u2a0c", (
+        (0x27C0, 0x27EF), (0x2980, 0x29FF), (0x2A00, 0x2AFF),
+        # The bold and italic nabla and partial differential, among letters that are no symbols.
+        *((cp, cp) for cp in (0x1D6C1, 0x1D6DB, 0x1D6FB, 0x1D715, 0x1D735, 0x1D74F, 0x1D76F, 0x1D789, 0x1D7A9, 0x1D7C3)),
+        "Sm",
+    )),
+    ("More shapes", "\u2b22", ((0x2B12, 0x2B2F), (0x2B50, 0x2B59), (0x2B96, 0x2BFF), (0x1F780, 0x1F7FF))),
+    ("Enclosed", "\u2460", ((0x2460, 0x24FF), (0x2776, 0x2793), (0x1F100, 0x1F1AD))),
+    ("Music", "\u266a", ((0x2669, 0x266F), (0x1D100, 0x1D1FF), (0x1D000, 0x1D0FF), (0x1D200, 0x1D24F), (0x1CF00, 0x1CFCF))),
+    ("Games", "\u265e", ((0x2654, 0x265F), (0x2680, 0x2685), (0x26C0, 0x26C3), (0x1F000, 0x1F0FF), (0x1FA00, 0x1FA6F))),
+    ("Signs", "\u2602\ufe0e", ((0x2600, 0x26FF), (0x1F300, 0x1F64F), (0x1F680, 0x1F6FF), (0x1F900, 0x1F9FF))),
+    ("Dingbats", "\u2766", ((0x2700, 0x27BF), (0x1F650, 0x1F67F))),
+    ("Hieroglyphs", "\U000131fc", ((0x13000, 0x1342F),)),
+    ("Technical", "\u2318", ((0x2300, 0x23FF), (0x2400, 0x244F))),
+    ("Boxes and blocks", "\u2592", ((0x2500, 0x259F),)),
+    ("Braille", "\u283f", ((0x2800, 0x28FF),)),
+    ("Hexagrams", "\u4dc0", ((0x4DC0, 0x4DFF), (0x1D300, 0x1D35F))),
+    ("Alchemy", "\U0001f70d", ((0x1F700, 0x1F77F),)),
+    ("Ideographs", "\u3020", (
+        (0x3001, 0x3004), (0x3008, 0x3020), (0x3036, 0x3037), (0x303D, 0x303F), (0x2E80, 0x2FFF),
+        (0x3190, 0x319F), (0x31C0, 0x31EF), (0x3200, 0x33FF), (0x1F200, 0x1F2FF), (0xA490, 0xA4CF),
+    )),
+    ("More currency", "\u0e3f", ("Sc",)),
+    ("Accents", "\u02da", ("Sk",)),
+    ("Legacy computing", "\U0001fb8c", ((0x1FB00, 0x1FBFF), (0x1CC00, 0x1CEBF))),
+    ("SignWriting", "\U0001d800", ((0x1D800, 0x1DAAF),)),
+    ("Ancient", "\U00010190", ((0x10100, 0x101FF),)),
+    ("Other", "\u0f13", ("So",)),
+)
+# A skin tone recolours the emoji before it and two regional indicators join into a flag; U+FFFC
+# stands for an attachment, and the blank Braille pattern draws nothing.
+MORE_LEFT_OUT = frozenset((*range(0x1F3FB, 0x1F400), *range(0x1F1E6, 0x1F200), 0xFFFC, 0x2800))
 # Format, control, marks and spaces type nothing a user can see in a cell.
-SYMBOL_SKIP_CATEGORIES = ("Cc", "Cf", "Mn", "Me", "Zs", "Zl", "Zp")
+SYMBOL_SKIP_CATEGORIES = ("Cc", "Cf", "Mn", "Mc", "Me", "Zs", "Zl", "Zp")
 TEXT_PRESENTATION = "\ufe0e"
 
 SKIN_TONES = range(0x1F3FB, 0x1F400)
@@ -278,15 +321,21 @@ def unicode_names(text: str) -> dict[int, tuple[str, str]]:
     return out
 
 
-def symbols_tsv(names: dict[int, tuple[str, str]], emoji_text: str) -> tuple[str, int]:
+def symbols_tsv(
+    names: dict[int, tuple[str, str]], emoji_text: str, groups: tuple, seen: set[int],
+) -> tuple[str, int]:
+    """The file for [groups] and its symbol count. What is in [seen] is left out; what is written joins it."""
     full, plain = emoji_singles(emoji_text)
     lines: list[str] = []
     count = 0
-    seen: set[int] = set()
-    for group, icon, ranges in SYMBOL_GROUPS:
+    for group, icon, ranges in groups:
         lines.append(f"@{group}\t{icon}\t{SYMBOL_COLUMNS}")
-        for lo, hi in ranges:
-            for cp in range(lo, hi + 1):
+        for part in ranges:
+            if isinstance(part, str):
+                points = sorted(cp for cp, (_, category) in names.items() if category == part)
+            else:
+                points = range(part[0], part[1] + 1)
+            for cp in points:
                 entry = names.get(cp)
                 if entry is None or cp in full or cp in seen:
                     continue
@@ -307,7 +356,7 @@ def main() -> int:
     parser.add_argument("--emoji-test-file", type=Path, help="local copy of emoji-test.txt 16.0 (skips download)")
     parser.add_argument("--cache-dir", type=Path, help="keeps the CLDR downloads, read back on the next run")
     parser.add_argument("--unicode-data-file", type=Path, help="local copy of UnicodeData.txt 16.0.0 (skips download)")
-    parser.add_argument("--symbols-only", action="store_true", help="write symbols.tsv alone, no CLDR fetch")
+    parser.add_argument("--symbols-only", action="store_true", help="write the two symbols files alone, no CLDR fetch")
     parser.add_argument("--dry-run", action="store_true", help="report sizes without writing files")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -323,10 +372,15 @@ def main() -> int:
     if digest != UNICODE_DATA_SHA256:
         log.error("UnicodeData.txt sha256 %s, expected %s", digest, UNICODE_DATA_SHA256)
         return 1
-    symbols, n_symbols = symbols_tsv(unicode_names(ucd.decode("utf-8")), emoji_text)
-    log.info("%d text symbols", n_symbols)
+    names = unicode_names(ucd.decode("utf-8"))
+    seen: set[int] = set()
+    symbols, n_symbols = symbols_tsv(names, emoji_text, SYMBOL_GROUPS, seen)
+    seen |= MORE_LEFT_OUT
+    more, n_more = symbols_tsv(names, emoji_text, MORE_GROUPS, seen)
+    log.info("%d text symbols, %d more", n_symbols, n_more)
+    symbol_files = {"symbols.tsv": symbols, "symbols_more.tsv": more}
     if args.symbols_only:
-        return write_files({"symbols.tsv": symbols}, args.out_dir, args.dry_run)
+        return write_files(symbol_files, args.out_dir, args.dry_run)
     entries = parse_emoji_test(emoji_text)
     if args.cache_dir:
         args.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -339,7 +393,7 @@ def main() -> int:
             icon = next(icon for tab, icon in GROUPS.values() if tab == g)
             lines.append(f"@{g}\t{icon}")
         lines.append(f"{ch}\t{name}\t{toned}" if toned else f"{ch}\t{name}")
-    files = {"emoji.tsv": "\n".join(lines) + "\n", "symbols.tsv": symbols}
+    files = {"emoji.tsv": "\n".join(lines) + "\n", **symbol_files}
 
     hand = extras(Path(__file__).resolve().parent / "emoji_extra_en.tsv")
     for lang in LANGS:

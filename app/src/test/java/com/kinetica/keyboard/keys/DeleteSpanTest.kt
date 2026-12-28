@@ -530,11 +530,11 @@ class DeleteSpanTest {
     // ---- word slide stops: whole words, pieces, every mark -----------------
 
     /** The steps one choice takes back from the end of [text], in the order they go. */
-    private fun backSteps(text: String, g: Granularity): List<String> {
+    private fun backSteps(text: String, g: Granularity, held: (String) -> Boolean = NOT_HELD): List<String> {
         val out = ArrayList<String>()
         var end = text.length
         while (end > 0) {
-            val n = DeleteSpan.back(text.substring(0, end), g)
+            val n = DeleteSpan.back(text.substring(0, end), g, held)
             if (n <= 0) break
             out.add(text.substring(end - n, end))
             end -= n
@@ -543,11 +543,11 @@ class DeleteSpanTest {
     }
 
     /** The steps one choice takes forward from the start of [text]. */
-    private fun forwardSteps(text: String, g: Granularity): List<String> {
+    private fun forwardSteps(text: String, g: Granularity, held: (String) -> Boolean = NOT_HELD): List<String> {
         val out = ArrayList<String>()
         var i = 0
         while (i < text.length) {
-            val n = DeleteSpan.forward(text.substring(i), g)
+            val n = DeleteSpan.forward(text.substring(i), g, held)
             if (n <= 0) break
             out.add(text.substring(i, i + n))
             i += n
@@ -577,6 +577,28 @@ class DeleteSpanTest {
                 assertEquals("$g forward $text", steps.reversed(), forwardSteps(text, g))
             }
         }
+    }
+
+    @Test
+    fun aHeldHyphenatedWordIsOneStep() {
+        val held: (String) -> Boolean = { it.lowercase() in setOf("diz-me", "e-mail") }
+        for (g in listOf(Granularity.PIECES, Granularity.MARKS)) {
+            assertEquals("$g", listOf("diz-me ", "ele "), backSteps("ele diz-me ", g, held))
+            assertEquals("$g", listOf("ele", " diz-me"), forwardSteps("ele diz-me", g, held))
+            // A word no list holds is cut as before, and so is every word when nothing is held.
+            assertEquals("$g", "hearted", backSteps("half-hearted", g, held).first())
+            assertEquals("$g", "me", backSteps("ele diz-me", g).first())
+            // The article before one stays a stop: `e-mail` is a word, not a contraction's tail.
+            assertEquals("$g", "e-mail", backSteps("l'e-mail", g, held).first())
+        }
+        // The slide and the selecting slide walk the same.
+        val s = StagedSteps("ele diz-me", 0, held)
+        assertEquals(6, s.forward(Granularity.PIECES))
+        assertEquals(4, s.forward(Granularity.PIECES))
+        assertEquals(6, SlideSelect.stepLength(-1, true, "ele diz-me", "", Granularity.PIECES, held))
+        assertEquals(6, SlideSelect.stepLength(1, true, "", "diz-me", Granularity.MARKS, held))
+        // Whole words never cut at a hyphen.
+        assertEquals(listOf("half-hearted"), backSteps("half-hearted", Granularity.WORDS))
     }
 
     @Test

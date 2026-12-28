@@ -78,13 +78,13 @@ class TapCalibrationSourceTest {
         val internal = commit.substringAfter("private fun commitWordInternal(").substringBefore("private fun learnOne(")
         val snap = internal.indexOf("ime.composer?.tokensSnapshot()")
         assertTrue(snap in 0 until internal.indexOf("ime.composer?.commitWord("))
-        assertTrue(internal.indexOf("ime.tapCalibrator.committed(word, tapped, lesson != null)") > internal.indexOf("lesson = learnOne(last"))
+        assertTrue(internal.indexOf("ime.tapCalibrator.committed(spelled, tapped, lesson != null)") > internal.indexOf("lesson = learnOne(last"))
         // A pick is read against the word picked, before the unlearn would drop it.
         val pick = commit.substringAfter("fun onCorrectionPicked(").substringBefore("fun clearTypingSpeed")
-        assertTrue(pick.indexOf("ime.tapCalibrator.retarget(current, replacement)") in 0 until pick.indexOf("ime.learner.unlearnWord(current)"))
+        assertTrue(pick.indexOf("ime.tapCalibrator.retarget(ime.lexical(current), spelled)") in 0 until pick.indexOf("ime.learner.unlearnWord(current)"))
         val learner = ImeSources.declaring("internal class Learner(").text
         assertTrue(learner.substringAfter("fun takeBack(lesson: CommitLesson) {").substringBefore("DecodeTrace").contains("unlearned?.invoke(lesson.word)"))
-        assertTrue(learner.substringAfter("fun unlearnWord(word: String, filed: String? = null) {").substringBefore("val w = ").contains("unlearned?.invoke(word)"))
+        assertTrue(learner.substringAfter("fun unlearnWord(word: String, filed: String? = null) {").substringBefore("val w = ").contains("unlearned?.invoke(lexicalForm(word, config().apostropheStrokes))"))
         assertTrue(ime.contains("learner.unlearned = tapCalibrator::unlearned"))
         // Only the engine's taps are noted: accent taps and reload anchors reach the composer elsewhere.
         val tap = ime.substringAfter("override fun onTokenFinalized(token: InputToken) {").substringAfter("val comp = composer")

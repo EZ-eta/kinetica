@@ -118,6 +118,40 @@ class ViewWiringSourceTest {
         assertTrue(source("ime/KineticaIME.kt").contains("lastKeyDown = keyDownAt[key.id] ?: 0L"))
     }
 
+    /**
+     * A letter aimed at the top row that lands on the bar's edge mid-word: the bar asks the rule before any
+     * pick, swap or refusal, the IME traces it, and the keyboard types it as a touch on no key, which snaps.
+     */
+    @Test
+    fun aBarEdgeSlipIsAskedFirstTracedAndTypedBelow() {
+        val bar = source("ui/SuggestionBarView.kt")
+        val touch = body(bar, "override fun onTouchEvent(ev: MotionEvent): Boolean {")
+        val up = touch.substring(touch.indexOf("MotionEvent.ACTION_UP ->"))
+        // A word held in place at the bar's edge takes weight: the hold armed, so the edge is not asked.
+        val edge = up.indexOf("if (!adjustArmed && listener?.onBarEdgeTap(")
+        assertTrue(up, edge > 0)
+        for (later in listOf("adjustArmed && BarAdjust.appliesOnLift", "if (pageSwipeConsumed)", "lift(\"")) {
+            assertTrue(later, up.indexOf(later) > edge)
+        }
+        val ime = body(source("ime/KineticaIME.kt"), "override fun onBarEdgeTap(lift: BarLift): Boolean")
+        val rule = ime.indexOf("BarEdgeKey.takesKey(")
+        val traced = ime.indexOf("DecodeTrace.log { BarLift.line(lift, kw, since, lastKeyLabel, inHand) }")
+        val typed = ime.indexOf("keys.tapFromBar(")
+        assertTrue(ime, rule in 1 until traced && traced < typed)
+        // No letter below (a digit, a gap): the bar keeps the touch, and no trace line says it was typed.
+        val below = ime.indexOf("val key = keys.letterBelow(bar, lift.downX)")
+        assertTrue(ime, below in rule until ime.indexOf("if (key == -1) return false") && below < traced)
+        val view = source("ui/KeyboardView.kt")
+        val tap = body(view, "fun tapFromBar(")
+        val down = tap.indexOf("handleDown(BAR_POINTER_ID, kx, ky, downTime)")
+        assertTrue(tap, down > 0 && tap.indexOf("handleUp(BAR_POINTER_ID, kx, ky, upTime)") > down)
+        assertTrue(body(view, "private fun handleDown(").contains("val snap = hit == -1 && engineActive"))
+        // On the key itself, never the bar's own height above the letters, where the tap was lost.
+        assertTrue(tap, tap.contains("val ky = keyRects.getOrNull(key)?.top ?: return"))
+        val letter = body(view, "fun letterBelow(")
+        assertTrue(letter, letter.contains("?.isLetter == true) i else -1"))
+    }
+
     @Test
     fun theApostropheKeyReachesTheEngineOnlyWithStrokesOn() {
         val view = source("ui/KeyboardView.kt")
@@ -438,7 +472,68 @@ class ViewWiringSourceTest {
         val refresh = body(source("ime/EmojiSearchMode.kt"), "private fun refresh(")
         assertTrue(refresh.contains("shown = { assets.shown(it, tone) }"))
         assertTrue(refresh.contains(".map { assets.shown(it, tone) }"))
-        assertTrue(body(source("ui/EmojiPickerView.kt"), "private fun buildGrid(").contains("assets.shown(entry, tone)"))
+        assertTrue(body(source("ui/EmojiPickerView.kt"), "override fun getView(").contains("assets.shown(entry, tone)"))
+    }
+
+    /** A view per emoji was built on a tab's first showing: thousands of symbols would stall the pane. */
+    @Test
+    fun thePanesCellsAreRecycled() {
+        val pane = source("ui/EmojiPickerView.kt")
+        val cell = body(pane, "override fun getView(")
+        assertTrue("a scrolled cell is not reused", cell.contains("convertView as? TextView ?: newCell()"))
+        // The tap goes with the text: a reused cell must not type the emoji it held before.
+        assertTrue(cell.contains("cell.setOnClickListener { onEmoji(ch) }"))
+        assertTrue("rows take the height of whichever script leads", body(pane, "private fun newCell(").contains("AbsListView.LayoutParams("))
+        assertTrue(body(pane, "private fun showCategory(").contains("grid.adapter = Cells(shown)"))
+    }
+
+    /** Frequently used in both panes and the strip comes filtered; a second font check hid the kaomoji. */
+    @Test
+    fun theRecentsAreFilteredOnceByTheirSet() {
+        val views = source("ime/KeyboardViews.kt")
+        assertEquals(2, Regex("recents = emojiAssets\\.recents\\(").findAll(views).count())
+        assertTrue(body(source("ime/EmojiSearchMode.kt"), "private fun refresh(").contains("assets.recents(uses, mode, pane)"))
+        for (f in listOf("ui/EmojiPickerView.kt", "ime/EmojiSearchMode.kt")) {
+            assertTrue("$f checks the font itself", !source(f).contains("canDraw("))
+        }
+    }
+
+    /** The second set is read ahead on the worker, only once its switch is on, each set with its own Paint. */
+    @Test
+    fun theSymbolsLoadOffTheMainThread() {
+        val warm = body(source("ime/KeyboardViews.kt"), "fun warmSymbols(")
+        val gate = warm.indexOf("!ExtraCatalog.offered(ime.config.kaomoji)) return")
+        assertTrue("off reads the second set", gate in 0 until warm.indexOf("ime.dbExecutor.execute"))
+        assertTrue(warm.indexOf("ime.dbExecutor.execute") < warm.indexOf("assets.warm()"))
+        assertTrue(body(source("ime/KineticaIME.kt"), "override fun onStartInputView(").contains("views.warmSymbols()"))
+        assertTrue("a Paint shared across threads", body(source("ui/EmojiAssets.kt"), "private fun readText(").contains("val paint = Paint()"))
+    }
+
+    /** The user's own entries reach both panes and the search as each opens, and lead the bundled ones there. */
+    @Test
+    fun theUsersOwnSymbolsReachThePanesAndTheSearch() {
+        val views = source("ime/KeyboardViews.kt")
+        for (open in listOf("fun openEmojiPicker(", "fun openKaomojiPane(")) assertTrue(open, body(views, open).contains("readOwnSymbols()"))
+        assertTrue(body(views, "fun openEmojiPicker(").contains("own = emojiAssets.own.groups"))
+        assertTrue(body(views, "fun openKaomojiPane(").contains("pane.leading = emojiAssets.own.groups"))
+        assertTrue(body(source("ime/EmojiSearchMode.kt"), "fun open(").contains("ime.views.readOwnSymbols()"))
+        val assets = source("ui/EmojiAssets.kt")
+        assertTrue(assets.contains("get() = listOf(ownSource) + bundledSources"))
+        assertTrue("a picked entry is no recent", assets.contains("fun isExtra(text: String): Boolean = text in own.texts ||"))
+        // The worker reads the bundled sets alone: the user's change on the main thread.
+        assertTrue(!body(assets, "fun warm(").contains("extraSources"))
+    }
+
+    /** The bar offers emoji for a word and nothing of the second set, the user's own included. */
+    @Test
+    fun theBarNeverReadsTheSecondSet() {
+        for (f in listOf("ime/BarEmoji.kt", "ime/BarContents.kt", "ui/EmojiForWord.kt")) {
+            val src = source(f)
+            for (set in listOf("kaomoji", "symbols", "ownSymbols", "extraSources", "assets.own")) {
+                assertTrue("$f reads $set", !Regex("\\b${Regex.escape(set)}\\b").containsMatchIn(src))
+            }
+        }
+        assertTrue(source("ime/BarEmoji.kt").contains("read(\"emoji/emoji.tsv\")"))
     }
 
     /** The kaomoji pane: closed wherever the emoji pane is, rebuilt with the views, a pick as text. */
@@ -526,11 +621,19 @@ class ViewWiringSourceTest {
         assertTrue("the gap from the page's key width, before the insets", rebuild.indexOf("keyGapPx = KeyGlyphs.gapPx(density, p.unitPx)") in 0 until rebuild.indexOf("insetRect(rect)"))
     }
 
-    /** Both the bar's words and its recent columns are shortened by one rule, which follows the switch. */
+    /**
+     * Both the bar's words and its recent columns are shortened by one rule, which follows the
+     * switch; each page and each column as a group, so words cut alike are told apart.
+     */
     @Test
     fun barWordsAreShortenedThroughTheMiddleCutSwitch() {
-        val fit = body(source("ui/SuggestionBarView.kt"), "private fun fit(")
+        val bar = source("ui/SuggestionBarView.kt")
+        val fit = body(bar, "private fun fit(")
         assertTrue("the bar's fit goes through BarFit", fit.contains("BarFit.fit(word, maxW - inset, middleCut)"))
+        val group = body(bar, "private fun fitAll(")
+        assertTrue("a group fit goes through BarFit", group.contains("BarFit.fitGroup(words, widths.map { it - inset }, middleCut)"))
+        assertTrue("the page's words fitted together", body(bar, "private fun drawWords(").contains("val shown = fitted[i]"))
+        assertTrue("a recent column fitted together", body(bar, "private fun drawRecent(").contains("val shown = fitted[present.indexOf(r)]"))
         assertTrue("the switch reaches the bar", source("ime/KeyboardViews.kt").contains("middleCut = ime.config.barMiddleCut"))
     }
 
@@ -552,7 +655,7 @@ class ViewWiringSourceTest {
         val bar = source("ui/SuggestionBarView.kt")
         val draw = body(bar, "private fun drawWords(")
         assertTrue("the mark is not drawn", draw.contains("s.mark.glyph?.let"))
-        assertTrue("the word does not leave room for it", draw.contains("fit(s.word, paint, zoneW - markReach(s.mark, paint, orn))"))
+        assertTrue("the word does not leave room for it", draw.contains("- markReach(vis[i].mark, paints[i], orn)"))
         assertTrue("the packing does not reserve it", body(bar, "private fun zoneWidths(").contains("markReach(it.mark, primaryPaint, orn)"))
         val build = body(source("ime/BarContents.kt"), "fun barSuggestion(")
         assertTrue("the switch does not reach the bar", build.contains("mark = if (ime.config.barWordMarks) markOf(display) else BarMark.NONE"))

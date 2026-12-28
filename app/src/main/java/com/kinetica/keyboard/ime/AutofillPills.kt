@@ -213,7 +213,7 @@ internal class AutofillPills(private val ime: KineticaIME) {
     }
 
     private fun theme(): KeyboardTheme =
-        KeyboardTheme.resolve(ime, ime.config.themeMode, ime.config.themeColor, ime.config.themeBrightness)
+        ime.config.theme(ime)
 
     private fun px(dp: Float): Int = ime.views.dpToPx(dp)
 

@@ -162,4 +162,16 @@ class LearnOnCommitTest {
         assertFalse(learnable("a".repeat(KineticaConstants.MAX_WORD_LEN + 1)))
         assertFalse(learnable("e con"))
     }
+
+    @Test
+    fun aHyphenatedListWordIsLearnable() {
+        // European Portuguese lists `diz-me`: a pick of it learns like any word. A hyphen
+        // between letters only; a tapped `-` ends the word before it gets here.
+        assertTrue(learnable("diz-me"))
+        assertTrue(learnable("fim-de-semana"))
+        assertTrue(learnable("dá-lo"))
+        assertFalse(learnable("diz-"))
+        assertFalse(learnable("-me"))
+        assertFalse(learnable("diz--me"))
+    }
 }

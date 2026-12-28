@@ -46,12 +46,21 @@ class ColorHexPreference @JvmOverloads constructor(
             return HexColor.format(HexColor.colorOr(getPersistedString(null), fallback))
         }
 
+    /** A line under the code, such as a contrast warning; null for none. */
+    var warning: String? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyChanged()
+        }
+
     override fun getSummary(): CharSequence {
         val color = HexColor.colorOr(hex, 0)
         // A square in the colour itself, ahead of the code: the code alone says little.
         return SpannableStringBuilder("■  ").apply {
             setSpan(ForegroundColorSpan(color), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             append(hex)
+            warning?.let { append("\n").append(it) }
         }
     }
 

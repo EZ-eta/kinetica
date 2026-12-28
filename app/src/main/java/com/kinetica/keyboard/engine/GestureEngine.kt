@@ -227,6 +227,15 @@ class GestureEngine(private val listener: Listener) {
 
     fun hasActivePointers(): Boolean = activeCount() > 0
 
+    /** Each stroke still down, as it would read lifted at its last sample; taps not yet past the radius skip. */
+    fun provisionalStrokes(): List<SwipeToken> = streams.mapNotNull { s -> s?.peek(s.lastT) }
+
+    /** Whether a stroke is down past the tap radius. */
+    fun strokeDown(): Boolean = streams.any { it?.isSwipeCommitted == true }
+
+    /** Samples taken by every stream down: unchanged, a provisional decode would read the same strokes. */
+    fun sampleTotal(): Int = (streams[0]?.sampleCount ?: 0) + (streams[1]?.sampleCount ?: 0)
+
     /** Whether both thumbs are taken, so another touch cannot start a stream. */
     fun atCapacity(): Boolean = activeCount() >= maxPointers
 

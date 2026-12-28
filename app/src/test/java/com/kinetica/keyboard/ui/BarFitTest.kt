@@ -25,6 +25,7 @@
 package com.kinetica.keyboard.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,5 +69,70 @@ class BarFitTest {
     fun aLetterOutsideTheBmpIsNeverSplit() {
         // Seven mathematical letters, each a surrogate pair.
         assertEquals("𝔞𝔟…𝔣𝔤", fit("𝔞𝔟𝔠𝔡𝔢𝔣𝔤", 5f, middle = true))
+    }
+
+    private fun group(words: List<String>, width: Float, middle: Boolean) =
+        BarFit.fitGroup(words, List(words.size) { width }, middle) { _, w -> units(w) }
+
+    /** A recent column's three cells: today each reads `Reco…ing`. */
+    @Test
+    fun wordsThatCutAlikeKeepTheLetterThatTellsThemApart() {
+        val words = listOf("Recommending", "Reconnecting", "Recognising")
+        words.forEach { assertEquals("Reco…ing", fit(it, 8f, middle = true)) }
+        val shown = group(words, 8f, middle = true)
+        assertEquals(listOf("Recom…ng", "Recon…ng", "Recog…ng"), shown)
+        shown.forEach { assertTrue(units(it) <= 8f) }
+        // One letter more and the ends tell them apart: today's cut stands.
+        assertEquals(listOf("Reco…ding", "Reco…ting", "Reco…sing"), group(words, 9f, middle = true))
+    }
+
+    /** Seen on the phone in Polish: a recent column's two beaten words, both `przep…ałem` before. */
+    @Test
+    fun polishWordsThatCutAlikeReadApart() {
+        val words = listOf("przepraszałem", "przypuszczałem", "przepadałem")
+        assertEquals("przep…ałem", fit("przepraszałem", 10f, middle = true))
+        assertEquals("przep…ałem", fit("przepadałem", 10f, middle = true))
+        assertEquals(listOf("przepr…łem", "przyp…ałem", "przepa…łem"), group(words, 10f, middle = true))
+    }
+
+    /** The end cut reads `organizz…` for both; their ends differ sooner than their starts fit. */
+    @Test
+    fun theEndCutMovesToTheEndWhenTheStartsAreTooLong() {
+        val shown = group(listOf("organizzare", "organizzazione"), 9f, middle = false)
+        assertEquals(listOf("organi…re", "organi…ne"), shown)
+    }
+
+    @Test
+    fun theEndCutKeepsTheStartWhenTheDifferenceFits() {
+        assertEquals(listOf("abcdx…", "abcdy…"), group(listOf("abcdxqqqqqqq", "abcdyqqqqqqq"), 6f, middle = false))
+    }
+
+    @Test
+    fun aGroupWithNoClashIsCutAsEachWordAlone() {
+        val words = listOf("organizzazione", "Recommending", "casa")
+        for (middle in listOf(true, false)) {
+            assertEquals(words.map { fit(it, 8f, middle) }, group(words, 8f, middle))
+        }
+    }
+
+    @Test
+    fun aClashTooNarrowToSettleKeepsTodaysCut() {
+        val words = listOf("Recommending", "Reconnecting")
+        assertEquals(words.map { fit(it, 1f, true) }, group(words, 1f, middle = true))
+    }
+
+    @Test
+    fun theSameWordInTwoCasesIsLeftAlone() {
+        val words = listOf("Recommending", "recommending")
+        for (middle in listOf(true, false)) {
+            assertEquals(words.map { fit(it, 8f, middle) }, group(words, 8f, middle))
+        }
+    }
+
+    @Test
+    fun aClashNeverSplitsALetterOutsideTheBmp() {
+        val shown = group(listOf("𝔞𝔟𝔠𝔡𝔢𝔣𝔤", "𝔞𝔟𝔠𝔵𝔢𝔣𝔤"), 6f, middle = true)
+        assertNotEquals(shown[0], shown[1])
+        shown.forEach { s -> assertTrue(s.codePoints().noneMatch { Character.isSurrogate(it.toChar()) }) }
     }
 }

@@ -261,7 +261,7 @@ object BackupRun {
         val side = File(app.filesDir, "$SNAPSHOT_FILENAME.part")
         try {
             // The image too: the undo must bring back the one an import replaced.
-            val data = collect(app, withPhrases = true, withImage = true)
+            val data = collect(app, withPhrases = true, withImage = true).let { it.copy(prefs = Backup.undoPrefs(it.prefs)) }
             side.bufferedWriter().use { w ->
                 for (line in Backup.encode(data)) {
                     w.write(line)

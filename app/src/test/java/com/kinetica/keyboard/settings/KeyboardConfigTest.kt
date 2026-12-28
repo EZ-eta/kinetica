@@ -24,6 +24,7 @@
 
 package com.kinetica.keyboard.settings
 
+import com.kinetica.keyboard.ui.KeyBorder
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -81,6 +82,59 @@ class KeyboardConfigTest {
         assertEquals(24f, MapPrefs.config(mapOf(Prefs.BACKSPACE_STEP_DP to 24)).backspaceStepDp, 0f)
         assertEquals(20f, MapPrefs.config(mapOf(Prefs.BACKSPACE_STEP_DP to 3)).backspaceStepDp, 0f)
         assertEquals(80f, MapPrefs.config(mapOf(Prefs.BACKSPACE_STEP_DP to 500)).backspaceStepDp, 0f)
+    }
+
+    @Test
+    fun theExactBoardIsOffUntilAskedFor() {
+        assertEquals(false, MapPrefs.config().themeExact)
+        assertEquals(true, MapPrefs.config(mapOf(Prefs.THEME_EXACT to true)).themeExact)
+        assertEquals(100, MapPrefs.config().keySpecialShade)
+        assertEquals(0, MapPrefs.config(mapOf(Prefs.KEY_SPECIAL_SHADE to 0)).keySpecialShade)
+        assertEquals(100, MapPrefs.config(mapOf(Prefs.KEY_SPECIAL_SHADE to 140)).keySpecialShade)
+    }
+
+    @Test
+    fun theBorderStyleIsOneColourUntilPickedAndTheSecondColourDefaults() {
+        assertEquals(KeyBorder.Style.ONE, MapPrefs.config().keyBorderStyle)
+        assertEquals(0xFFFF4FA3.toInt(), MapPrefs.config().keyBorderColor2)
+        assertEquals(KeyBorder.Style.RAINBOW, MapPrefs.config(mapOf(Prefs.KEY_BORDER_STYLE to "rainbow")).keyBorderStyle)
+        assertEquals(0xFF00FF00.toInt(), MapPrefs.config(mapOf(Prefs.KEY_BORDER_COLOR2_HEX to "#00FF00")).keyBorderColor2)
+        assertEquals(Prefs.DEFAULT_KEY_BORDER_COLOR2_HEX, Prefs.colorHexDefault(Prefs.KEY_BORDER_COLOR2_HEX))
+    }
+
+    @Test
+    fun labelsTakeTheThemesColourUntilTheirOwnIsTurnedOn() {
+        assertEquals(null, MapPrefs.config().keyTextColor)
+        assertEquals(null, MapPrefs.config(mapOf(Prefs.KEY_TEXT_COLOR_HEX to "#FF0000")).keyTextColor)
+        assertEquals(0xFFEDEDF2.toInt(), MapPrefs.config(mapOf(Prefs.KEY_TEXT_OWN to true)).keyTextColor)
+        assertEquals(
+            0xFFFF0000.toInt(),
+            MapPrefs.config(mapOf(Prefs.KEY_TEXT_OWN to true, Prefs.KEY_TEXT_COLOR_HEX to "#FF0000")).keyTextColor,
+        )
+        assertEquals(
+            0xFFEDEDF2.toInt(),
+            MapPrefs.config(mapOf(Prefs.KEY_TEXT_OWN to true, Prefs.KEY_TEXT_COLOR_HEX to "#ZZZ")).keyTextColor,
+        )
+        assertEquals(Prefs.DEFAULT_KEY_TEXT_COLOR_HEX, Prefs.colorHexDefault(Prefs.nightTwin(Prefs.KEY_TEXT_COLOR_HEX)))
+    }
+
+    @Test
+    fun keyBordersTakeTheThemesColourUntilTheirOwnIsTurnedOn() {
+        assertEquals(null, MapPrefs.config().keyBorderColor)
+        assertEquals(null, MapPrefs.config(mapOf(Prefs.KEY_BORDER_COLOR_HEX to "#FFFFFF")).keyBorderColor)
+        assertEquals(
+            0xFF26B7FF.toInt(),
+            MapPrefs.config(mapOf(Prefs.KEY_BORDER_OWN to true)).keyBorderColor,
+        )
+        assertEquals(
+            0xFFFFFFFF.toInt(),
+            MapPrefs.config(mapOf(Prefs.KEY_BORDER_OWN to true, Prefs.KEY_BORDER_COLOR_HEX to "#FFFFFF")).keyBorderColor,
+        )
+        // A typed code that does not read is the default, not black.
+        assertEquals(
+            0xFF26B7FF.toInt(),
+            MapPrefs.config(mapOf(Prefs.KEY_BORDER_OWN to true, Prefs.KEY_BORDER_COLOR_HEX to "#ZZZ")).keyBorderColor,
+        )
     }
 
     @Test
@@ -174,14 +228,16 @@ class KeyboardConfigTest {
     fun barWordsAreCutAtTheirEndUntilTheMiddleCutIsChosen() {
         assertEquals(false, MapPrefs.config().barMiddleCut)
         assertEquals(true, MapPrefs.config(mapOf(Prefs.BAR_MIDDLE_CUT to true)).barMiddleCut)
+        assertEquals(false, MapPrefs.config().barCalculator)
+        assertEquals(true, MapPrefs.config(mapOf(Prefs.BAR_CALCULATOR to true)).barCalculator)
+        assertEquals(CalcFormat.COMMA_SPACE, MapPrefs.config(mapOf(Prefs.CALC_FORMAT to "comma_space")).calcFormat)
+        assertEquals(CalcFormat.REGION, Prefs.DEFAULT_CALC_FORMAT)
     }
 
     @Test
     fun barEmojiAreOffUntilAskedFor() {
         assertEquals(false, MapPrefs.config().barEmoji)
         assertEquals(true, MapPrefs.config(mapOf(Prefs.BAR_EMOJI to true)).barEmoji)
-        assertEquals(false, MapPrefs.config().barEmojiKeep)
-        assertEquals(true, MapPrefs.config(mapOf(Prefs.BAR_EMOJI_KEEP to true)).barEmojiKeep)
     }
 
     @Test

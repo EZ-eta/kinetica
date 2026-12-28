@@ -25,7 +25,37 @@
 package com.kinetica.keyboard.ime
 
 import com.kinetica.keyboard.engine.Alphabet
+import com.kinetica.keyboard.engine.KineticaConstants
 import com.kinetica.keyboard.engine.WordPredictor
+import com.kinetica.keyboard.engine.models.TapToken
+import com.kinetica.keyboard.layout.Key
+
+/** The typographic apostrophe the symbols page's `'` holds; the lexicons spell it U+0027. */
+internal const val CURLY_APOSTROPHE = '\u2019'
+
+/** [word] as the lexicons, the learner and the decode context spell it: every `’` as `'`. */
+internal fun straightApostrophes(word: String): String = word.replace(CURLY_APOSTROPHE, '\'')
+
+/** Whether the key output [text] is an apostrophe a word may take: `'`, and `’` with [strokes] on. */
+internal fun takesApostrophe(text: String, strokes: Boolean): Boolean =
+    text == "'" || strokes && text.length == 1 && text[0] == CURLY_APOSTROPHE
+
+/**
+ * [word] for a lookup: with [strokes] on, [straightApostrophes], since the text may hold the `’` the
+ * user chose. Off, a `’` is no letter of any word, and [word] comes back as it is.
+ */
+internal fun lexicalForm(word: String, strokes: Boolean): String = if (strokes) straightApostrophes(word) else word
+
+/** [word] with the apostrophe [written] has: a `’` there is the user's choice for the word that replaces it. */
+internal fun withApostropheOf(written: CharSequence, word: String): String =
+    if (CURLY_APOSTROPHE in written) word.replace('\'', CURLY_APOSTROPHE) else word
+
+/**
+ * [languages], keyed by spelling, with a `’` key beside each `'` one: a kept word's alternatives are
+ * looked up as written.
+ */
+internal fun withCurlyKeys(languages: Map<String, String>): Map<String, String> =
+    languages + languages.filterKeys { '\'' in it }.mapKeys { (w, _) -> w.replace('\'', CURLY_APOSTROPHE) }
 
 /**
  * Languages whose apostrophe elides: `l'altro` is two words, so a tapped one never joins there. Their
@@ -86,9 +116,10 @@ internal fun opensContraction(
  * Whether [word], the word in hand, holds a tapped apostrophe that only [opensContraction] took: no
  * lexicon outside [ELIDING_LANGUAGES] of the board's script goes on from it, so a stroke after it would
  * decode nothing and the word ends before the stroke, and a word ending on it learns its letters alone.
+ * A `'` with nothing before it opened none: it waits for the stroke still down ([apostropheRides]).
  */
 internal fun contractionOpen(word: String, residents: List<Pair<String, WordPredictor>>, alphabet: Alphabet): Boolean =
-    '\'' in word && residents.none { (lang, p) -> lang !in ELIDING_LANGUAGES && p.alphabet === alphabet && p.isLivePrefix(word) }
+    word.indexOf('\'') > 0 && residents.none { (lang, p) -> lang !in ELIDING_LANGUAGES && p.alphabet === alphabet && p.isLivePrefix(word) }
 
 /**
  * What a committed [word] is learned and remembered as when [open] ([contractionOpen]): without a
@@ -142,6 +173,28 @@ internal fun elisionHeadsFor(languages: Collection<String>): Set<String> =
  */
 internal fun apostropheRides(strokes: Boolean, wordPending: Boolean, otherThumbDown: Boolean): Boolean =
     strokes && !wordPending && otherThumbDown
+
+/**
+ * A `'` ([text], the [key]'s) typed while the other thumb was down with no word in hand, [token] in the buffer.
+ * [after]: that thumb's stroke read nothing with it, so it goes in after the stroke's own word.
+ */
+internal class RidingApostrophe(val text: String, val key: Key, val token: TapToken) {
+    var after = false
+}
+
+/**
+ * Whether [ride] still stands alone in hand ([word]) and the thumb's token, down at [tStart], came before it:
+ * the letter's `'` (`I'd` with `i` lifted last), not one written ahead of it.
+ */
+internal fun typedBeforeRide(ride: RidingApostrophe?, word: String, tStart: Long): Boolean =
+    ride != null && !ride.after && word == ride.text && tStart < ride.token.tStart
+
+/**
+ * Whether a word fitting its stroke at [fit] may keep the `'` that rode it: as well as the stroke's best word without
+ * it, in any language ([alone]). True with nothing to measure against.
+ */
+internal fun rideFits(fit: Float, alone: List<Float>): Boolean =
+    alone.minOrNull()?.let { fit <= it + KineticaConstants.APOSTROPHE_RIDE_EXCESS } ?: true
 
 /** Whether a word with a swipe in it may join a tapped `'`: only with the apostrophe in strokes on. */
 internal fun swipedWordMayJoin(strokes: Boolean, hasSwipe: Boolean): Boolean = strokes || !hasSwipe

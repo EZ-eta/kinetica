@@ -88,6 +88,21 @@ class BackupRunTest {
     }
 
     @Test
+    fun undoingAnImportTakesItsOwnSymbolsBack() {
+        val none = listOf(Backup.Pref("pref_autospace", Backup.PrefType.BOOL, "true"))
+        val undo = Backup.undoPrefs(none)
+        assertEquals(listOf(Backup.Pref(Prefs.OWN_SYMBOLS, Backup.PrefType.STRING, "")), undo - none.toSet())
+        assertTrue(OwnSymbols.parse("").isEmpty())
+        // The line survives the file, empty value and all.
+        val file = Backup.encode(data(0, 0).copy(prefs = undo)).toList()
+        assertEquals(undo, (Backup.decode(file.asSequence()) as Backup.Result.Ok).data.prefs)
+        val had = none + Backup.Pref(Prefs.OWN_SYMBOLS, Backup.PrefType.STRING, "x")
+        assertEquals(had, Backup.undoPrefs(had))
+        // The snapshot alone: a kept backup with the empty line would clear another phone's list.
+        assertEquals(1, Regex("undoPrefs\\(").findAll(read("BackupRun.kt")).count())
+    }
+
+    @Test
     fun aRestoredImageGetsANewStampAndOnlyThen() {
         val run = read("BackupRun.kt")
         // One stamp per look, written only for an image that was written.

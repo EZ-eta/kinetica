@@ -69,29 +69,41 @@ object ExtraCatalog {
     }
 
     /**
-     * The emoji pane's tabs after Flags: under tabs, each set folded into one tab, so the strip
-     * grows by two, not seventeen. A set with nothing the font draws adds no tab.
+     * The emoji pane's tabs after Flags: under tabs, the user's [own] if there are any, then each
+     * set folded into one tab, so the strip does not grow by a tab a block. A set with nothing the font draws adds no tab. Each is asked
+     * for under tabs only: reading the sets costs an emoji pane that shows none of them.
      */
-    fun emojiPaneTabs(mode: String, kaomoji: EmojiCatalog.Group?, symbols: EmojiCatalog.Group?): List<EmojiCatalog.Group> =
-        if (mode == TABS) listOfNotNull(kaomoji, symbols) else emptyList()
+    fun emojiPaneTabs(
+        mode: String,
+        own: List<EmojiCatalog.Group>,
+        kaomoji: () -> EmojiCatalog.Group?,
+        symbols: () -> EmojiCatalog.Group?,
+    ): List<EmojiCatalog.Group> = if (mode == TABS) own + listOfNotNull(kaomoji(), symbols()) else emptyList()
 
     /**
      * A pane's frequently used tab, split by set from the one picks table: the own pane shows the
      * second set's picks, the emoji pane the emoji, both under tabs. Off never brings back a
      * kaomoji picked before.
+     *
+     * [canDraw] is the font check of an emoji, one glyph or none. It answers a run of characters
+     * false, so asked of a kaomoji it hid every one picked; [isExtra]'s set passed its own check
+     * when it was read. Under off [isExtra] is never asked: it would read a set nothing shows.
      */
     fun recents(
         uses: Collection<EmojiRecents.Use>,
         mode: String,
         pane: Pane,
+        isEmoji: (String) -> Boolean,
         isExtra: (String) -> Boolean,
+        canDraw: (String) -> Boolean,
         limit: Int = EmojiRecents.MAX,
     ): List<String> {
-        val keep: (EmojiRecents.Use) -> Boolean = when {
-            pane == Pane.OWN -> { u -> isExtra(u.emoji) }
-            mode == TABS -> { _ -> true }
-            else -> { u -> !isExtra(u.emoji) }
+        val emoji = pane == Pane.EMOJI
+        val extra = pane == Pane.OWN || mode == TABS
+        val kept = uses.filter { u ->
+            // An emoji the user keeps as an entry of their own is of both sets.
+            if (emoji && isEmoji(u.emoji)) canDraw(u.emoji) else extra && isExtra(u.emoji)
         }
-        return EmojiRecents.ordered(uses.filter(keep), limit)
+        return EmojiRecents.ordered(kept, limit)
     }
 }

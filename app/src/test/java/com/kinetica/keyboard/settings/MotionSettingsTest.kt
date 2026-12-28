@@ -25,6 +25,8 @@
 package com.kinetica.keyboard.settings
 
 import com.kinetica.keyboard.ui.Motion
+import com.kinetica.keyboard.ui.Ripples
+import com.kinetica.keyboard.ui.SurfaceRises
 import com.kinetica.keyboard.ui.Wind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -84,6 +86,33 @@ class MotionSettingsTest {
     }
 
     @Test
+    fun theRippleStrengthIsASliderUnderItsSwitch() {
+        val tag = PrefsXml.openTag(xml, Prefs.MOTION_RIPPLE_STRENGTH)
+        assertTrue(tag, tag.startsWith("<SeekBarPreference"))
+        assertTrue(tag, tag.contains("android:defaultValue=\"${Ripples.DEFAULT_STRENGTH}\""))
+        assertTrue(tag, tag.contains("android:max=\"${Ripples.MAX_STRENGTH}\""))
+        assertTrue(tag, tag.contains("app:min=\"${Ripples.MIN_STRENGTH}\""))
+        assertEquals(Prefs.MOTION_RIPPLE_STRENGTH, Prefs.MOTION_ROWS[Prefs.MOTION_ROWS.indexOf(Prefs.MOTION_RIPPLE) + 1])
+        assertEquals(100, KeyboardConfig.from(MapPrefs(emptyMap())).motion.rippleStrength)
+        assertEquals(150, KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_RIPPLE_STRENGTH to 150))).motion.rippleStrength)
+        assertEquals(Ripples.MIN_STRENGTH, KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_RIPPLE_STRENGTH to 0))).motion.rippleStrength)
+    }
+
+    @Test
+    fun theSurfaceSpeedIsASliderUnderItsSwitch() {
+        val tag = PrefsXml.openTag(xml, Prefs.MOTION_SURFACE_SPEED)
+        assertTrue(tag, tag.startsWith("<SeekBarPreference"))
+        assertTrue(tag, tag.contains("android:defaultValue=\"${SurfaceRises.DEFAULT_SPEED}\""))
+        assertTrue(tag, tag.contains("android:max=\"${SurfaceRises.MAX_SPEED}\""))
+        assertTrue(tag, tag.contains("app:min=\"${SurfaceRises.MIN_SPEED}\""))
+        assertEquals(Prefs.MOTION_SURFACE_SPEED, Prefs.MOTION_ROWS[Prefs.MOTION_ROWS.indexOf(Prefs.MOTION_SURFACE) + 1])
+        assertTrue("in no feel, as its switch", Prefs.MOTION_SURFACE_SPEED !in Prefs.FEEL_MOTION_KEYS)
+        assertEquals(100, KeyboardConfig.from(MapPrefs(emptyMap())).motion.surfaceSpeed)
+        assertEquals(250, KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_SURFACE_SPEED to 250))).motion.surfaceSpeed)
+        assertEquals(SurfaceRises.MAX_SPEED, KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_SURFACE_SPEED to 900))).motion.surfaceSpeed)
+    }
+
+    @Test
     fun anUpgradeReadsEveryEffectOff() {
         assertEquals(Motion(), KeyboardConfig.from(MapPrefs(emptyMap())).motion)
     }
@@ -91,10 +120,14 @@ class MotionSettingsTest {
     @Test
     fun eachSwitchTurnsItsEffectOn() {
         assertEquals(Motion(rings = true), KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_RINGS to true))).motion)
+        assertEquals(Motion(ripple = true), KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_RIPPLE to true))).motion)
         assertEquals(Motion(spring = true), KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_SPRING to true))).motion)
         assertEquals(Motion(pill = true), KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_PILL to true))).motion)
         assertEquals(Motion(wind = true), KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_WIND to true))).motion)
         assertEquals(Motion(flight = true), KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_FLIGHT to true))).motion)
+        assertEquals(Motion(flash = true), KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_FLASH to true))).motion)
         assertEquals(Motion(meter = true), KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_METER to true))).motion)
+        assertEquals(Motion(surface = true), KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_SURFACE to true))).motion)
+        assertEquals(Motion(drift = true), KeyboardConfig.from(MapPrefs(mapOf(Prefs.MOTION_DRIFT to true))).motion)
     }
 }

@@ -51,15 +51,22 @@ class ShiftTapRecaseSourceTest {
         assertTrue("shift's own tap runs first", recase < shift.indexOf("shift.onShiftKey()"))
     }
 
+    // The rule itself is pure (RecaseAroundCursorTest); this pins its wiring.
     @Test
-    fun theWordInHandKeepsShiftsTap() {
+    fun theWordInHandKeepsShiftsTapUnlessAWordFollows() {
         val edits = ImeSources.declaring("internal class WordEdits(").text
         val on = body(edits, "fun recaseOnShiftTap(): Boolean")
         val selection = on.indexOf("recaseSelection(WordCase.nextOnTap(text))")
-        val inHand = on.indexOf("if (ime.wordState.tentativeLength != 0) return false")
-        assertTrue(selection > 0 && inHand > selection)
-        assertTrue(on.indexOf("if (!cursorInsideWord(before, after)) return recaseAfterCursor(before, after) { WordCase.nextOnTap(it) }") > inHand)
-        assertTrue(on.contains("recaseAroundCursor(WordCase.nextOnTap(word.head + word.tail))"))
+        val act = on.indexOf("when (shiftTapAct(inHand, before, after, ime.config.apostropheStrokes, ime.reopen::holdsHyphenated)) {")
+        assertTrue(selection > 0 && act > selection)
+        assertTrue(on.contains("ShiftTapAct.SHIFT -> return false"))
+        assertTrue(on.contains("ShiftTapAct.AFTER -> return recaseAfterCursor(before, after) { WordCase.nextOnTap(it) }"))
+        // A word in hand glued to the word after is closed before the re-case, or its decode
+        // writes the old case back.
+        val close = on.indexOf("ime.commit.abandonWord()")
+        val recase = on.indexOf("recaseAroundCursor(WordCase.nextOnTap(word.head + word.tail))")
+        assertTrue("the word in hand is closed first", close > act && recase > close)
+        assertTrue(on.contains("if (inHand != 0) {"))
     }
 
     // The word after `␣|` takes the tap and the slide, only under the switch.
@@ -75,7 +82,7 @@ class ShiftTapRecaseSourceTest {
         )
         // The tap is under the switch at its one caller (aShiftTapRecasesOnlyUnderItsSwitch).
         val after = body(edits, "private fun recaseAfterCursor(")
-        assertTrue(after.contains("wordAfterCursor(before, after, KineticaConstants.MAX_WORD_LEN) ?: return false"))
+        assertTrue(after.contains("wordAfterCursor(before, after, KineticaConstants.MAX_WORD_LEN, ime.config.apostropheStrokes, ime.reopen::holdsHyphenated) ?: return false"))
         assertTrue("lowercase forgets", after.contains("forgetsCapital(case, recased)\n        if (recased == word) return true"))
         assertTrue("the cursor stays before the word", after.contains("ime.ich.replaceAroundCursor(0, word.length, \"\", recased)"))
         val ich = ImeSources.declaring("fun replaceAroundCursor(").text

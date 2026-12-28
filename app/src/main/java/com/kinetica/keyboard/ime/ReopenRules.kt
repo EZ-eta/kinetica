@@ -30,7 +30,9 @@ import com.kinetica.keyboard.engine.KineticaConstants
 import com.kinetica.keyboard.engine.models.InputToken
 import com.kinetica.keyboard.engine.models.StreamId
 import com.kinetica.keyboard.engine.models.TapToken
+import com.kinetica.keyboard.keys.NOT_HELD
 import com.kinetica.keyboard.keys.ShiftState
+import com.kinetica.keyboard.keys.heldHyphen
 
 /**
  * The timestamp the first synthetic anchor of a reopened word takes, so that all [count] of
@@ -64,14 +66,30 @@ internal fun midWordWords(decoded: List<String>, history: CommitHistory.Record?,
  * The word before the one whose first [head] characters end [before], lowercased; null at the start.
  * An elided article loses its apostrophe: the piece after `l'` follows `l`, the commit tapping made.
  */
-internal fun wordBefore(before: CharSequence, head: String): String? {
+internal fun wordBefore(
+    before: CharSequence,
+    head: String,
+    curly: Boolean = false,
+    held: (String) -> Boolean = NOT_HELD,
+): String? {
     var i = before.length - head.length
-    while (i > 0 && !isWordChar(before[i - 1])) i--
+    while (i > 0 && !isWordCharAt(before, i - 1, curly, held)) i--
     var j = i
-    while (j > 0 && isWordChar(before[j - 1])) j--
+    while (j > 0 && isWordCharAt(before, j - 1, curly, held)) j--
     if (j >= i) return null
-    return before.subSequence(j, i).toString().lowercase().trimEnd('\'').ifEmpty { null }
+    val word = before.subSequence(j, i).toString().lowercase().trimEnd('\'', CURLY_APOSTROPHE)
+    return straightApostrophes(word).ifEmpty { null }
 }
+
+/**
+ * Whether a selection report can leave the decode's previous word behind the text: any the keyboard did not make
+ * itself, the drift of an app clearing a sent message included, and its own deletes, which move the cursor back.
+ */
+internal fun contextMayLag(verdict: SelectionLedger.Verdict, oldEnd: Int, newEnd: Int): Boolean =
+    verdict != SelectionLedger.Verdict.OWN || newEnd < oldEnd
+
+/** Text read to find the word before a word in progress: both at their longest, and what divides them. */
+internal const val CONTEXT_READ_CHARS = 2 * (KineticaConstants.MAX_WORD_LEN + 1)
 
 /**
  * [word] as tap anchors at its keys' centres, timed to end before [beforeTime] (see
@@ -126,40 +144,49 @@ internal fun midWordStillThere(
     offer: WordAround,
     isWord: (String) -> Boolean,
     joins: (String) -> Boolean = { false },
-): Boolean = wordAroundCursor(before, after, KineticaConstants.MAX_WORD_LEN)?.let { midWordPiece(it, isWord, joins) } == offer
+    curly: Boolean = false,
+    held: (String) -> Boolean = NOT_HELD,
+): Boolean =
+    wordAroundCursor(before, after, KineticaConstants.MAX_WORD_LEN, curly, held)?.let { midWordPiece(it, isWord, joins, curly) } == offer
 
 /**
  * The part of [run] a reload reopens: all of it when it is a word (`don't`), else what follows the
  * last apostrophe that ended a word as it was typed. A tapped `'` ends the word unless [joins] took
  * it for the piece before it, so `i'` and `don'` come back whole, while `l'al` was typed as `l` and
  * `al` and reopens as `al`: whole, its letters would come back as `laltro` and commit `l'altro` as
- * new. A `’` never joins.
+ * new. A `’` joins as `'` does with [curly] (the apostrophe in strokes on), else never.
  */
-internal fun reloadFragment(run: String, isWord: (String) -> Boolean, joins: (String) -> Boolean): String {
+internal fun reloadFragment(
+    run: String,
+    isWord: (String) -> Boolean,
+    joins: (String) -> Boolean,
+    curly: Boolean = false,
+): String {
     if (run.none { it == '\'' || it == '\u2019' } || isWord(run)) return run
     var start = 0
     for (i in run.indices) {
         val c = run[i]
-        if (c == '\u2019' || (c == '\'' && !joins(run.substring(start, i)))) start = i + 1
+        val asked = c == '\'' || (curly && c == CURLY_APOSTROPHE)
+        if (asked && !joins(run.substring(start, i)) || !asked && c == CURLY_APOSTROPHE) start = i + 1
     }
     return run.substring(start)
 }
 
 /** [reloadFragment] for a run no tapped apostrophe joined: cut after its last one. */
-internal fun reloadFragment(run: String, isWord: (String) -> Boolean): String = reloadFragment(run, isWord) { false }
+internal fun reloadFragment(run: String, isWord: (String) -> Boolean): String = reloadFragment(run, isWord, { false })
 
 /**
  * The run before the cursor a reload reads: [trailingLetterRun]'s, and a `’` between two letters, so a
  * word a smart-quote editor wrote (`I’d`) comes back whole. A `’` with no letter on either side is a
- * quote and ends the run, as it always did.
+ * quote and ends the run, as it always did. A `-` counts inside a word [held] answers for.
  */
-internal fun reloadRun(before: CharSequence): String {
+internal fun reloadRun(before: CharSequence, held: (String) -> Boolean = NOT_HELD): String {
     var start = before.length
     while (start > 0) {
         val c = before[start - 1]
         val inner = c == '\u2019' && start >= 2 && start < before.length &&
             before[start - 2].isLetter() && before[start].isLetter()
-        if (isWordChar(c) || inner) start-- else break
+        if (isWordChar(c) || inner || heldHyphen(before, start - 1, held)) start-- else break
     }
     return before.subSequence(start, before.length).toString()
 }
@@ -170,10 +197,15 @@ internal fun reloadRun(before: CharSequence): String {
  * the cursor at or before that apostrophe (`l|'altro`): the piece it sits in is no word the reload
  * would reopen either. An apostrophe that ends the run splits nothing: `dogs'` and `po'` stay whole.
  */
-internal fun midWordPiece(word: WordAround, isWord: (String) -> Boolean, joins: (String) -> Boolean): WordAround? {
+internal fun midWordPiece(
+    word: WordAround,
+    isWord: (String) -> Boolean,
+    joins: (String) -> Boolean,
+    curly: Boolean = false,
+): WordAround? {
     val whole = word.head + word.tail
     val core = whole.trimEnd('\'')
-    val piece = reloadFragment(core, isWord, joins)
+    val piece = reloadFragment(core, isWord, joins, curly)
     if (piece.length == core.length) return word
     val cut = core.length - piece.length
     if (word.head.length <= cut) return null
@@ -181,7 +213,7 @@ internal fun midWordPiece(word: WordAround, isWord: (String) -> Boolean, joins: 
 }
 
 /** [midWordPiece] for a word no tapped apostrophe joined. */
-internal fun midWordPiece(word: WordAround, isWord: (String) -> Boolean): WordAround? = midWordPiece(word, isWord) { false }
+internal fun midWordPiece(word: WordAround, isWord: (String) -> Boolean): WordAround? = midWordPiece(word, isWord, { false })
 
 /**
  * True when a user-driven selection change parks a collapsed cursor somewhere a word

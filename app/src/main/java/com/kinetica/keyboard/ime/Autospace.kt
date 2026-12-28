@@ -27,7 +27,6 @@ package com.kinetica.keyboard.ime
 import android.os.SystemClock
 import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.KineticaConstants
-import com.kinetica.keyboard.keys.StandaloneLetters
 
 /**
  * The automatic space after a word: its timer, the flags that describe the space once written,
@@ -216,9 +215,9 @@ internal class Autospace(private val ime: KineticaIME) {
         return tail.isNotEmpty() && p.isLivePrefix(tail + next)
     }
 
-    /** Whether [literal] is one letter that is a word by itself in the active language. */
+    /** Whether [literal] is one letter that is a word by itself in the active language or the one the spacebar names. */
     private fun standaloneLetter(literal: String): Boolean =
-        literal.length == 1 && StandaloneLetters.isWord(literal[0], ime.config.language)
+        typedLoneLetter(literal, ime.config.language, ime.followCue.label(ime.config.language))
 
     /**
      * Whether the whole editor token this word belongs to is a word, which lets `don't`
@@ -229,7 +228,7 @@ internal class Autospace(private val ime: KineticaIME) {
         val lists = ime.residents.lists()
         if (lists.isEmpty()) return false
         val before = ime.ich.textBeforeCursor(2 * KineticaConstants.MAX_WORD_LEN) ?: return false
-        val token = joinedTokenForAutospace(before)
+        val token = ime.lexical(joinedTokenForAutospace(before))
         return token.isNotEmpty() && lists.any { it.isWord(token) }
     }
 
@@ -299,7 +298,8 @@ internal class Autospace(private val ime: KineticaIME) {
             swipe = letter == null,
             heldFromTaps = heldFromTaps,
         ) {
-            retractGate(trailingLetterRun(before), heldWhen, tStart, shiftPressAt, fromTappedWord = true, letterRejoins(letter!!))
+            val run = trailingLetterRun(before, curly = ime.config.apostropheStrokes, held = ime.reopen::holdsHyphenated)
+            retractGate(run, heldWhen, tStart, shiftPressAt, fromTappedWord = true, letterRejoins(letter!!))
                 .why.also { why = it ?: "rejoins" }
         }
         DecodeTrace.log { "  autospace after hold space=$spaces why=$why" }
@@ -357,6 +357,8 @@ internal class Autospace(private val ime: KineticaIME) {
     private fun retractBefore(tStart: Long, shiftPressAt: Long, rejoins: (String, Boolean) -> Boolean) {
         val fusedBase = wordBeforeAutospace(
             ime.ich.textBeforeCursor(KineticaConstants.MAX_WORD_LEN + 2) ?: "",
+            ime.config.apostropheStrokes,
+            ime.reopen::holdsHyphenated,
         )
         val gate = retractGate(fusedBase, writtenAt, tStart, shiftPressAt, fromTaps && inserted, rejoins)
         if (gate.why == null) {

@@ -32,7 +32,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * The Add button sits above the list on both shortcut screens, so a long list needs no scroll to
+ * The Add button sits above the list on every screen of the user's own entries, so a long list needs no scroll to
  * add one. An Activity needs a Context, so the order is read off the source.
  *
  * Read off disk, so a fail-first check here needs `--rerun-tasks`.
@@ -60,4 +60,7 @@ class AddButtonPlacementTest {
 
     @Test
     fun expansionsAddAboveTheList() = assertAddAboveList("ExpansionSettingsActivity.kt", "expansion_add")
+
+    @Test
+    fun ownSymbolsAddAboveTheList() = assertAddAboveList("OwnSymbolsActivity.kt", "own_symbols_add")
 }

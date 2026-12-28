@@ -85,6 +85,13 @@
         <item>Cor do tema</item>
     </string-array>
 
+    <string-array name="theme_mode_entries">
+        <item>Tema escuro do Kinetica (padrão)</item>
+        <item>Material You (Android 12 ou superior)</item>
+        <item>Cor personalizada</item>
+        <item>Paleta publicada</item>
+    </string-array>
+
     <string-array name="theme_color_entries">
         <item>Azul do Kinetica</item>
         <item>Vermelho</item>
@@ -235,4 +242,23 @@
         <item>QZERTY (Z e W invertidos)</item>
         <item>AZERTY (layout francês)</item>
     </string-array>
-    </resources>
+
+    <string-array name="key_border_style_entries">
+        <item>Uma cor</item>
+        <item>Arco-íris</item>
+        <item>Degradê</item>
+    </string-array>
+
+    <string-array name="one_handed_action_entries">
+        <item>Largura total e o último lado</item>
+        <item>Esquerda, direita e largura total, uma por vez</item>
+    </string-array>
+
+    <string-array name="calc_format_entries">
+        <item>Conforme a região do celular</item>
+        <item>1,234.5</item>
+        <item>1.234,5</item>
+        <item>1 234,5</item>
+        <item>1\'234.5</item>
+    </string-array>
+</resources>

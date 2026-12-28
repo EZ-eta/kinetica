@@ -46,7 +46,6 @@ import com.kinetica.keyboard.settings.KeyboardConfig
 import com.kinetica.keyboard.settings.LookSets
 import com.kinetica.keyboard.settings.ScreenOrientation
 import com.kinetica.keyboard.ui.GhostPath
-import com.kinetica.keyboard.ui.KeyboardTheme
 import com.kinetica.keyboard.ui.TutorPathView
 import java.io.IOException
 import org.json.JSONException
@@ -93,7 +92,7 @@ class TutorActivity : AppCompatActivity() {
         step = TextView(this).apply { textSize = 20f }
         hint = TextView(this).apply { setPadding(0, pad / 2, 0, pad / 2) }
         board = TutorPathView(this).apply {
-            theme = KeyboardTheme.resolve(this@TutorActivity, config.themeMode, config.themeColor, config.themeBrightness)
+            theme = config.theme(this@TutorActivity)
             keys = letters
         }
         field = EditText(this).apply { setHint(R.string.tutor_field_hint) }

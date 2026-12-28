@@ -42,6 +42,14 @@ object EmojiTone {
     /** The tone a stored [name] is; anything unknown is [NONE]. */
     fun of(name: String?): Int = NAMES.indexOf(name).coerceAtLeast(NONE)
 
+    /** [text] with every skin tone taken out: a toned emoji's plain form. */
+    fun without(text: String): String {
+        if (text.codePoints().noneMatch(::isTone)) return text
+        return buildString { text.codePoints().filter { !isTone(it) }.forEach { appendCodePoint(it) } }
+    }
+
+    private fun isTone(cp: Int): Boolean = cp in LIGHT until LIGHT + DARKEST
+
     /** What [entry] shows and types in [tone]: its toned form, or itself when it takes none. */
     fun apply(entry: EmojiCatalog.Entry, tone: Int): String {
         val light = entry.toned ?: return entry.ch

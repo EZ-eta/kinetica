@@ -242,6 +242,22 @@ object KineticaConstants {
     const val TAP_CALIBRATION_SLIDE_KW = 0.5f
 
     /**
+     * Bottom share of the suggestion bar a letter aimed at the top row can land on. Four captured slips came down
+     * at 96-99% of the bar's height; no deliberate touch with a word in hand came down in its last 30%
+     * within 650 ms of a key, of 295.
+     */
+    const val BAR_EDGE_KEY_BAND = 0.10f
+
+    /**
+     * Longest a bar-edge touch can follow the last key down and still be that key's run, ms. The four slips came
+     * 57-108 ms after a key; deliberate picks with a word in hand 573 ms or more.
+     */
+    const val BAR_EDGE_KEY_MS = 200L
+
+    /** Farthest a bar-edge touch can lift from its down and still be a tap, kw; a recent-column slide travels 1 kw+. */
+    const val BAR_EDGE_KEY_TRAVEL_KW = 0.5f
+
+    /**
      * How far a key's centre may sit from where a calibration was fitted, kw, and the fit still read:
      * half the 0.2 kw a measured right thumb lands low. A height or layout change
      * moves the bottom row further and asks for a new run.
@@ -323,7 +339,7 @@ object KineticaConstants {
      * to `her's`; 0.95 kept both and read 53; 0.9 reads 46 with a margin, 0.8989 and 0.9011 the same; 0.8
      * read 38.
      */
-    const val POSSESSIVE_KEEP = 0.8997f
+    const val POSSESSIVE_KEEP = 0.8995f
 
     /**
      * How far, in ms, the beam lets a keyed `'` and the other thumb's letters cross in time. A `'` read
@@ -332,6 +348,13 @@ object KineticaConstants {
      * thumb's `a r c`, tapped 750 ms before the right thumb reached the key. 197 to 203 read every gate row alike.
      */
     const val APOSTROPHE_STEP_BACK_MS = 203L
+
+    /**
+     * How much worse than the stroke alone, in DTW distance, a stroke's word may fit with the `'` tapped inside it.
+     * A head and a loose tail read almost any word (`thumb` as `t'in`): on English and Italian together 0.02 keeps
+     * 206 of 206 right contractions and elisions and bends 126 of 600 plain words, no limit bends all 600.
+     */
+    const val APOSTROPHE_RIDE_EXCESS = 0.02f
 
     /**
      * The passes' own bound for letters touched before a keyed `'`, ms: the beam's bound, 200 then, lost three real
@@ -696,6 +719,12 @@ object KineticaConstants {
     const val SUPERSEDED_POLL_STEPS = 1_024
 
     /**
+     * How often a stroke still down is read for a provisional bar lead. Priced on traced rows: 50 ms before
+     * the lift the lead is the final one on 88% of two-thumb words, 100 ms before on 78%.
+     */
+    const val PROVISIONAL_TICK_MS = 50L
+
+    /**
      * Skip a trie subtree whose longest word is shorter than the letters the unconsumed input
      * must still spell. Exact: the candidates are byte-identical either way.
      */
@@ -886,7 +915,7 @@ object KineticaConstants {
      * foreign rows with none lost; 0.25 changes 26 of 8 692 captured leads, 0.30 changes 33. 0.245 and
      * 0.255 move no captured lead today.
      */
-    const val NO_NATIVE_LEAD_KW = 0.2476f
+    const val NO_NATIVE_LEAD_KW = 0.2454f
 
     /**
      * With no primary language (the opt-in), how many languages decode at once: the active one

@@ -30,6 +30,7 @@ import android.widget.TextView
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import com.kinetica.keyboard.R
+import com.kinetica.keyboard.ui.KeyBorder
 import com.kinetica.keyboard.ui.KeyboardTheme
 import com.kinetica.keyboard.ui.ThemePreviewView
 
@@ -48,6 +49,10 @@ class ThemePreviewPreference @JvmOverloads constructor(
     private var theme: KeyboardTheme? = null
     private var note: String = ""
     private var keyBorderDp = 0
+    private var keyBorderColor: Int? = null
+    private var keyBorderStyle = KeyBorder.Style.ONE
+    private var keyBorderColor2 = 0
+    private var swatches: IntArray? = null
 
     init {
         layoutResource = R.layout.preference_theme_preview
@@ -59,10 +64,22 @@ class ThemePreviewPreference @JvmOverloads constructor(
      * [caption] says whether the colour does anything: the bundled and Material You palettes ignore
      * it, and a preview that stays unchanged while the slider moves would look broken.
      */
-    fun show(theme: KeyboardTheme, caption: String, keyBorderDp: Int) {
+    fun show(
+        theme: KeyboardTheme,
+        caption: String,
+        keyBorderDp: Int,
+        keyBorderColor: Int?,
+        keyBorderStyle: KeyBorder.Style,
+        keyBorderColor2: Int,
+        swatches: IntArray? = null,
+    ) {
         this.theme = theme
         this.note = caption
         this.keyBorderDp = keyBorderDp
+        this.keyBorderColor = keyBorderColor
+        this.keyBorderStyle = keyBorderStyle
+        this.keyBorderColor2 = keyBorderColor2
+        this.swatches = swatches
         notifyChanged()
     }
 
@@ -71,6 +88,10 @@ class ThemePreviewPreference @JvmOverloads constructor(
         (holder.findViewById(R.id.theme_preview) as? ThemePreviewView)?.let {
             it.theme = theme
             it.keyBorderDp = keyBorderDp
+            it.keyBorderColor = keyBorderColor
+            it.keyBorderStyle = keyBorderStyle
+            it.keyBorderColor2 = keyBorderColor2
+            it.swatches = swatches
         }
         (holder.findViewById(R.id.theme_preview_note) as? TextView)?.text = note
     }

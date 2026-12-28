@@ -197,10 +197,29 @@ class GestureStream(
                 tStart = downTime, tEnd = t,
             )
         }
+        return swipe(t, contacts)
+    }
+
+    /** When the last sample was taken. */
+    val lastT: Long get() = points[points.size - 1].t
+
+    /**
+     * The swipe [finish] would give were the pointer lifted at [t], the stream left as it is; null while it
+     * is still a tap. A provisional bar lead reads it while the stroke is down.
+     */
+    fun peek(t: Long): SwipeToken? {
+        if (maxDispSqKw < tapDispSqKw) return null
+        val now = ArrayList<KeyContact>(contacts.size + 1)
+        now.addAll(contacts)
+        if (currentKey != -1) now.add(KeyContact(currentKey, currentEnter, t))
+        return swipe(t, now)
+    }
+
+    private fun swipe(t: Long, keys: List<KeyContact>): SwipeToken {
         val resampled = FloatArray(2 * KineticaConstants.RESAMPLE_N)
         RESAMPLER.resample(points, resampled)
         return SwipeToken(
-            streamId, ArrayList(points), resampled, ArrayList(contacts),
+            streamId, ArrayList(points), resampled, ArrayList(keys),
             arcLen, downTime, t, dwells = ArrayList(dwells),
         )
     }

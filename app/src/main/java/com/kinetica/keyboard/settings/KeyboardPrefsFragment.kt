@@ -82,9 +82,13 @@ import com.kinetica.keyboard.layout.Posture
 import com.kinetica.keyboard.layout.ScreenShape
 import com.kinetica.keyboard.layout.SymbolRows
 import com.kinetica.keyboard.ui.ExtraCatalog
+import com.kinetica.keyboard.ui.KeyBorder
 import com.kinetica.keyboard.ui.KeyboardTheme
 import com.kinetica.keyboard.ui.SizePreviewView
+import com.kinetica.keyboard.ui.TextContrast
+import com.kinetica.keyboard.ui.ThemePalette
 import com.kinetica.keyboard.ui.TrailGradient
+import java.util.Locale
 
 class KeyboardPrefsFragment : PreferenceFragmentCompat() {
 
@@ -113,6 +117,8 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         hideOtherScreen()
         wireThemePreview(night = false)
         wireThemePreview(night = true)
+        wireThemePreset(night = false)
+        wireThemePreset(night = true)
         wireBackdrop(night = false)
         wireBackdrop(night = true)
         wireLookSets()
@@ -148,6 +154,7 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         refreshCalibrationRow()
         // Not in onCreatePreferences: a screen returned to from the back stack skips it.
         refreshHomeSummaries()
+        refreshThemePresets()
         refreshChangedRows()
         if (sizePreview() != null) {
             preferenceManager.sharedPreferences?.registerOnSharedPreferenceChangeListener(sizeListener)
@@ -158,6 +165,7 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
             preferenceScreen?.let { RowSync.applyAll(it, prefs) }
             prefs.registerOnSharedPreferenceChangeListener(rowSync)
         }
+        applyInertRows()
     }
 
     /** A Learn Kinetica tip that names a setting opens it. */
@@ -176,6 +184,9 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
     /** A value written while this screen is open, by the keyboard above it or a dialog, shows in its row. */
     private val rowSync = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
         if (key != null) findPreference<Preference>(key)?.let { RowSync.apply(it, prefs) }
+        // A row a preset writes, changed by hand, turns the preset's summary to Custom.
+        if (key != null && Prefs.dayKey(key) in ThemePreset.KEYS) refreshThemePresets()
+        applyInertRows()
     }
 
     // ------------------------------------------------------------------ size preview
@@ -200,21 +211,11 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         val ctx = context ?: return
         val prefs = preferenceManager.sharedPreferences ?: return
         val dm = resources.displayMetrics
-        // Both orientations whichever way the phone is held: each has its own sizes, and
-        // landscape its own arrangement, so split can be on in one and off in the other.
-        val short = minOf(dm.widthPixels, dm.heightPixels).toFloat()
-        val long = maxOf(dm.widthPixels, dm.heightPixels).toFloat()
-        // The look the keyboard draws now, night or day.
-        val night = LookSets.systemNight(resources.configuration.uiMode)
-        val squareToo = prefs.getBoolean(Prefs.SQUARE_AS_LANDSCAPE, Prefs.DEFAULT_SQUARE_AS_LANDSCAPE)
         fun spec(posture: Posture): SizePreviewView.Spec {
-            val w = if (posture.sideways) long else short
-            val h = if (posture.sideways) short else long
-            val wDp = (w / dm.density).toInt()
-            val hDp = (h / dm.density).toInt()
-            // The screen in hand drawn the posture's way up, under the keyboard's own landscape rule.
-            val landscape = ScreenShape.landscape(posture.sideways, wDp, hDp, minOf(wDp, hDp), squareToo)
-            val config = KeyboardConfig.from(prefs, posture, landscape, night)
+            val shape = postureShape(prefs, posture)
+            val w = shape.w
+            val h = shape.h
+            val config = shape.config
             val pct = config.heightPct
             return SizePreviewView.Spec(
                 screenW = w,
@@ -225,11 +226,9 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
                 bottomPx = config.bottomPadDp * dm.density,
                 sidePadPx = LayoutTransforms.sidePadPx(config.sidePadDp, dm.density, w),
                 keys = previewKeys(ctx, config),
-                theme = KeyboardTheme.resolve(ctx, config.themeMode, config.themeColor, config.themeBrightness),
+                theme = config.theme(ctx),
                 mode = config.layoutMode,
-                landscapeArrangement = config.landscapeArrangement.takeIf {
-                    LandscapeArrangement.appliesTo(landscape, wDp, config.wideArrangement)
-                },
+                landscapeArrangement = config.landscapeArrangement.takeIf { shape.arranged },
                 splitGapPct = config.landscapeSplitGapPct,
             )
         }
@@ -238,6 +237,70 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
             findPreference<SizePreviewPreference>(SizeGroups.previewKey(posture))?.show(spec(posture))
         }
         findPreference<SizePreviewPreference>(BAR_PREVIEW_KEY)?.show(spec(Posture.of(inHand.inner, sideways = false)))
+    }
+
+    /** The screen in hand drawn [posture]'s way up: its size, its config, and whether it arranges. */
+    private class PostureShape(val w: Float, val h: Float, val config: KeyboardConfig, val arranged: Boolean)
+
+    private fun postureShape(prefs: SharedPreferences, posture: Posture): PostureShape {
+        val dm = resources.displayMetrics
+        // Both orientations whichever way the phone is held: each has its own sizes, and
+        // landscape its own arrangement, so split can be on in one and off in the other.
+        val short = minOf(dm.widthPixels, dm.heightPixels).toFloat()
+        val long = maxOf(dm.widthPixels, dm.heightPixels).toFloat()
+        val w = if (posture.sideways) long else short
+        val h = if (posture.sideways) short else long
+        val wDp = (w / dm.density).toInt()
+        val hDp = (h / dm.density).toInt()
+        // The look the keyboard draws now, night or day.
+        val night = LookSets.systemNight(resources.configuration.uiMode)
+        val squareToo = prefs.getBoolean(Prefs.SQUARE_AS_LANDSCAPE, Prefs.DEFAULT_SQUARE_AS_LANDSCAPE)
+        // The keyboard's own landscape rule, and its arrangement rule (KeyboardViews).
+        val landscape = ScreenShape.landscape(posture.sideways, wDp, hDp, minOf(wDp, hDp), squareToo)
+        val config = KeyboardConfig.from(prefs, posture, landscape, night)
+        return PostureShape(w, h, config, LandscapeArrangement.appliesTo(landscape, wDp, config.wideArrangement))
+    }
+
+    // ------------------------------------------------------------------ inert rows
+
+    /** Each ruled row's own summary and provider, kept to put back when it acts again. */
+    private val ownSummaries = HashMap<String, Pair<CharSequence?, Preference.SummaryProvider<*>?>>()
+
+    /**
+     * Rows whose value nothing reads under their posture's other settings are disabled, the
+     * reason in place of the summary ([SizeRowRules]). Stored values are never touched.
+     */
+    private fun applyInertRows() {
+        if (preferenceScreen?.key == CHANGED_SCREEN) return
+        val prefs = preferenceManager.sharedPreferences ?: return
+        val readings = HashMap<Posture, SizeRowRules.Reading>()
+        for ((key, rule) in SizeRowRules.rows()) {
+            val row = findPreference<Preference>(key) ?: continue
+            val (base, posture) = rule
+            val reading = readings.getOrPut(posture) {
+                val shape = postureShape(prefs, posture)
+                val c = shape.config
+                SizeRowRules.Reading(c.layoutMode, c.landscapeArrangement, shape.arranged, c.spacelessSpace, c.recentWords, c.wordDropdowns)
+            }
+            val reason = SizeRowRules.reason(base, reading)
+            val own = ownSummaries.getOrPut(key) { row.summary.takeIf { row.summaryProvider == null } to row.summaryProvider }
+            row.isEnabled = reason == null
+            if (reason == null) {
+                if (own.second != null) row.summaryProvider = own.second else row.summary = own.first
+            } else {
+                row.summaryProvider = null
+                row.summary = getString(inertText(reason))
+            }
+        }
+    }
+
+    private fun inertText(reason: SizeRowRules.Reason): Int = when (reason) {
+        SizeRowRules.Reason.LAYOUT_NOT_FULL -> R.string.size_inert_layout_not_full
+        SizeRowRules.Reason.KEYS_NOT_SPLIT -> R.string.size_inert_keys_not_split
+        SizeRowRules.Reason.WIDE_ARRANGEMENT_OFF -> R.string.size_inert_wide_off
+        SizeRowRules.Reason.SPACELESS_OFF -> R.string.size_inert_spaceless_off
+        SizeRowRules.Reason.RECENT_WORDS_OFF -> R.string.size_inert_recent_off
+        SizeRowRules.Reason.DROPDOWNS_ON -> R.string.size_inert_dropdowns_on
     }
 
     /** The alpha layout as the service builds it, for [config]'s orientation (its row spread). */
@@ -280,6 +343,11 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
             if (headerKey in hidden) continue
             val header = findPreference<Preference>(headerKey) ?: continue
             val rows = findPreference<PreferenceCategory>(rowsKey) ?: continue
+            // Which group the keyboard reads now, so a slider is not moved in the other by mistake.
+            header.summary = getString(
+                if (SizeGroups.POSTURES[rowsKey] == inHand) R.string.size_group_in_use else R.string.size_group_not_in_use,
+                header.summary ?: "",
+            )
             setGroupOpen(header, rows, SizeGroups.startsOpen(rowsKey, inHand))
             header.setOnPreferenceClickListener {
                 setGroupOpen(header, rows, !rows.isVisible)
@@ -1074,10 +1142,19 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         fun k(key: String) = if (night) Prefs.nightTwin(key) else key
         val preview = findPreference<ThemePreviewPreference>(k(PREVIEW_KEY)) ?: return
         val colour = findPreference<ColorHexPreference>(k(Prefs.THEME_COLOR_HEX))
+        val exact = findPreference<TwoStatePreference>(k(Prefs.THEME_EXACT))
+        val shade = findPreference<SeekBarPreference>(k(Prefs.KEY_SPECIAL_SHADE))
         val mode = findPreference<ListPreference>(k(Prefs.THEME_MODE))
+        val palette = findPreference<ListPreference>(k(Prefs.THEME_PALETTE))
         val brightness = findPreference<ListPreference>(k(Prefs.THEME_BRIGHTNESS))
         val borders = findPreference<TwoStatePreference>(k(Prefs.KEY_BORDERS))
         val borderWidth = findPreference<SeekBarPreference>(k(Prefs.KEY_BORDER_WIDTH))
+        val borderOwn = findPreference<TwoStatePreference>(k(Prefs.KEY_BORDER_OWN))
+        val borderHex = findPreference<ColorHexPreference>(k(Prefs.KEY_BORDER_COLOR_HEX))
+        val borderStyle = findPreference<ListPreference>(k(Prefs.KEY_BORDER_STYLE))
+        val borderHex2 = findPreference<ColorHexPreference>(k(Prefs.KEY_BORDER_COLOR2_HEX))
+        val textOwn = findPreference<TwoStatePreference>(k(Prefs.KEY_TEXT_OWN))
+        val textHex = findPreference<ColorHexPreference>(k(Prefs.KEY_TEXT_COLOR_HEX))
 
         fun refresh(
             newColour: String? = null,
@@ -1085,6 +1162,15 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
             newBrightness: String? = null,
             newBorders: Boolean? = null,
             newBorderWidth: Int? = null,
+            newBorderOwn: Boolean? = null,
+            newBorderHex: String? = null,
+            newExact: Boolean? = null,
+            newShade: Int? = null,
+            newTextOwn: Boolean? = null,
+            newTextHex: String? = null,
+            newBorderStyle: String? = null,
+            newBorderHex2: String? = null,
+            newPalette: String? = null,
         ) {
             val prefs = preferenceManager.sharedPreferences ?: return
             // KeyboardConfig owns the default, so going through it keeps the swatch correct on
@@ -1099,21 +1185,42 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
                 bordersOn -> newBorderWidth ?: borderWidth?.value ?: Prefs.DEFAULT_KEY_BORDER_WIDTH
                 else -> 0
             }
+            val borderColor = when {
+                borderOwn == null -> config.keyBorderColor
+                newBorderOwn ?: borderOwn.isChecked -> HexColor.colorOr(newBorderHex ?: borderHex?.hex, 0)
+                else -> null
+            }
+            val textColor = when {
+                textOwn == null -> config.keyTextColor
+                newTextOwn ?: textOwn.isChecked -> HexColor.colorOr(newTextHex ?: textHex?.hex, 0)
+                else -> null
+            }
+            val shownPalette = ThemePalette.fromId(newPalette ?: palette?.value ?: config.themePalette)
+                .takeIf { resolvedMode == KeyboardTheme.MODE_PALETTE }
+            val theme = KeyboardTheme.resolve(
+                requireContext(),
+                resolvedMode,
+                primary,
+                newBrightness ?: config.themeBrightness,
+                newExact ?: exact?.isChecked ?: config.themeExact,
+                shownPalette?.id,
+            ).withSpecialShade(newShade ?: shade?.value ?: config.keySpecialShade).withText(textColor)
+            // Judged on the look as it would be drawn, so a theme change re-judges the same colour.
+            textHex?.warning = textColor?.let { TextContrast.low(it, theme.key) }?.let {
+                getString(R.string.pref_key_text_low_contrast, String.format(Locale.ROOT, "%.1f", it))
+            }
             preview.show(
-                KeyboardTheme.resolve(
-                    requireContext(),
-                    resolvedMode,
-                    primary,
-                    newBrightness ?: config.themeBrightness,
-                ),
-                getString(
-                    if (KeyboardTheme.colourAffects(resolvedMode)) {
-                        R.string.theme_preview_note_custom
-                    } else {
-                        R.string.theme_preview_note_fixed
-                    },
-                ),
+                theme,
+                when {
+                    shownPalette != null -> getString(R.string.theme_preview_note_palette, shownPalette.title)
+                    KeyboardTheme.colourAffects(resolvedMode) -> getString(R.string.theme_preview_note_custom)
+                    else -> getString(R.string.theme_preview_note_fixed)
+                },
                 borderDp,
+                borderColor,
+                if (borderStyle == null) config.keyBorderStyle else KeyBorder.Style.of(newBorderStyle ?: borderStyle.value),
+                if (borderHex2 == null) config.keyBorderColor2 else HexColor.colorOr(newBorderHex2 ?: borderHex2.hex, 0),
+                shownPalette?.swatches,
             )
         }
 
@@ -1121,10 +1228,44 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
             refresh(newColour = value as? String)
             true
         }
+        // The exact board is a custom look's: no other mode reads the colour. A palette is light or
+        // dark by its flavour and has its own colours, so the colour and brightness rows go with it.
+        fun modeRows(m: String) {
+            val fromPalette = m == KeyboardTheme.MODE_PALETTE
+            exact?.isVisible = KeyboardTheme.colourAffects(m)
+            palette?.isVisible = fromPalette
+            colour?.isVisible = !fromPalette
+            brightness?.isVisible = !fromPalette
+        }
         mode?.setOnPreferenceChangeListener { _, value ->
             refresh(newMode = value as? String)
+            modeRows(value as? String ?: "")
             true
         }
+        palette?.setOnPreferenceChangeListener { _, value ->
+            refresh(newPalette = value as? String)
+            true
+        }
+        exact?.setOnPreferenceChangeListener { _, value ->
+            refresh(newExact = value as? Boolean)
+            true
+        }
+        shade?.setOnPreferenceChangeListener { _, value ->
+            refresh(newShade = value as? Int)
+            true
+        }
+        // The colour row only once the labels take their own colour.
+        textOwn?.setOnPreferenceChangeListener { _, value ->
+            refresh(newTextOwn = value as? Boolean)
+            textHex?.isVisible = value == true
+            true
+        }
+        textHex?.setOnPreferenceChangeListener { _, value ->
+            refresh(newTextHex = value as? String)
+            true
+        }
+        textHex?.isVisible = textOwn?.isChecked == true
+        modeRows(mode?.value ?: "")
         brightness?.setOnPreferenceChangeListener { _, value ->
             refresh(newBrightness = value as? String)
             true
@@ -1135,9 +1276,36 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         val trailHex = findPreference<Preference>(k(Prefs.TRAIL_COLOR_HEX))
         val gradient = findPreference<ListPreference>(k(Prefs.TRAIL_GRADIENT))
         val gradientHex = findPreference<Preference>(k(Prefs.TRAIL_GRADIENT_HEX))
+        // The colour row only once the borders take their own colour; the second only for a gradient.
+        fun borderRows(on: Boolean, own: Boolean, style: KeyBorder.Style) {
+            borderWidth?.isVisible = on
+            borderOwn?.isVisible = on
+            borderHex?.isVisible = on && own
+            borderStyle?.isVisible = on
+            borderHex2?.isVisible = on && style == KeyBorder.Style.GRADIENT
+        }
+        fun styleNow() = KeyBorder.Style.of(borderStyle?.value)
         borders?.setOnPreferenceChangeListener { _, value ->
             refresh(newBorders = value as? Boolean)
-            borderWidth?.isVisible = value == true
+            borderRows(value == true, borderOwn?.isChecked == true, styleNow())
+            true
+        }
+        borderOwn?.setOnPreferenceChangeListener { _, value ->
+            refresh(newBorderOwn = value as? Boolean)
+            borderRows(borders?.isChecked == true, value == true, styleNow())
+            true
+        }
+        borderStyle?.setOnPreferenceChangeListener { _, value ->
+            refresh(newBorderStyle = value as? String)
+            borderRows(borders?.isChecked == true, borderOwn?.isChecked == true, KeyBorder.Style.of(value as? String))
+            true
+        }
+        borderHex2?.setOnPreferenceChangeListener { _, value ->
+            refresh(newBorderHex2 = value as? String)
+            true
+        }
+        borderHex?.setOnPreferenceChangeListener { _, value ->
+            refresh(newBorderHex = value as? String)
             true
         }
         borderWidth?.setOnPreferenceChangeListener { _, value ->
@@ -1148,7 +1316,7 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
             trailHex?.isVisible = value == CUSTOM_TRAIL
             true
         }
-        borderWidth?.isVisible = borders?.isChecked == true
+        borderRows(borders?.isChecked == true, borderOwn?.isChecked == true, styleNow())
         trailHex?.isVisible = trail?.value == CUSTOM_TRAIL
         // The second colour does nothing while the gradient is off.
         gradient?.setOnPreferenceChangeListener { _, value ->
@@ -1156,7 +1324,75 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
             true
         }
         gradientHex?.isVisible = TrailGradient.fromPref(gradient?.value) != TrailGradient.OFF
+        // A preset writes many rows at once and RowSync sets them without their listeners: the
+        // visibility rules and the preview read again from the rows.
+        fun resync() {
+            modeRows(mode?.value ?: "")
+            textHex?.isVisible = textOwn?.isChecked == true
+            borderRows(borders?.isChecked == true, borderOwn?.isChecked == true, styleNow())
+            trailHex?.isVisible = trail?.value == CUSTOM_TRAIL
+            gradientHex?.isVisible = TrailGradient.fromPref(gradient?.value) != TrailGradient.OFF
+            refresh()
+        }
+        lookResync[night] = ::resync
         refresh()
+    }
+
+    /** Each look's [wireThemePreview] rules, run again after a preset writes its rows. */
+    private val lookResync = HashMap<Boolean, () -> Unit>()
+
+    /**
+     * The Theme preset row of the day or [night] look: Kinetica and every palette, a name over the
+     * palette's colours, the one in force ticked. A pick writes [ThemePreset.values] in one edit.
+     */
+    private fun wireThemePreset(night: Boolean) {
+        val row = findPreference<Preference>(themePresetKey(night)) ?: return
+        row.setOnPreferenceClickListener {
+            val ctx = context ?: return@setOnPreferenceClickListener true
+            val prefs = preferenceManager.sharedPreferences ?: return@setOnPreferenceClickListener true
+            val items = ThemePreset.ALL.map { presetLine(it) }.toTypedArray<CharSequence>()
+            val current = ThemePreset.ALL.indexOf(ThemePreset.matching(prefs.all, night))
+            AlertDialog.Builder(ctx)
+                .setTitle(R.string.pref_theme_preset_title)
+                .setSingleChoiceItems(items, current) { dialog, which ->
+                    prefs.edit().putEach(ThemePreset.ALL[which].values(night)).apply()
+                    lookResync[night]?.invoke()
+                    refreshThemePresets()
+                    dialog.dismiss()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            true
+        }
+    }
+
+    private fun themePresetKey(night: Boolean): String = if (night) Prefs.nightTwin(Prefs.THEME_PRESET) else Prefs.THEME_PRESET
+
+    private fun presetName(preset: ThemePreset): String = preset.palette?.title ?: getString(R.string.theme_preset_kinetica)
+
+    /** A list row: the name, then the palette's swatch strip, or Kinetica's one line. */
+    private fun presetLine(preset: ThemePreset): CharSequence = SpannableStringBuilder(presetName(preset)).apply {
+        setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        append("\n")
+        val from = length
+        val palette = preset.palette
+        if (palette == null) {
+            append(getString(R.string.theme_preset_kinetica_line))
+            setSpan(RelativeSizeSpan(FEEL_LINE_SIZE), from, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        } else {
+            append(SwatchSpan.PLACEHOLDER)
+            setSpan(SwatchSpan(palette.swatches, resources.displayMetrics.density), from, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    /** Each look's preset row names the preset its rows hold now, or Custom. */
+    private fun refreshThemePresets() {
+        val prefs = preferenceManager.sharedPreferences ?: return
+        for (night in listOf(false, true)) {
+            val row = findPreference<Preference>(themePresetKey(night)) ?: continue
+            row.summary = ThemePreset.matching(prefs.all, night)?.let(::presetName)
+                ?: getString(R.string.pref_theme_preset_custom)
+        }
     }
 
     // ------------------------------------------------------------------ background image
@@ -1388,6 +1624,8 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
                 LookSets.seed(prefs)
                 // The rows follow the copies through rowSync; the image row is not a pref.
                 refreshBackdropRow(night = true)
+                // RowSync sets the rows without their listeners: the look's own rules run here.
+                lookResync[true]?.invoke()
             }
             showLookSets(value == true)
             true

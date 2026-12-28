@@ -24,6 +24,9 @@
 
 package com.kinetica.keyboard.ime
 
+import com.kinetica.keyboard.keys.NOT_HELD
+import com.kinetica.keyboard.keys.heldHyphen
+
 /** How far each side of the cursor [wordStepDirection] looks for a letter with a direction. */
 internal const val WORD_STEP_LOOK_CHARS = 16
 
@@ -64,17 +67,31 @@ private fun rightToLeft(c: Char): Boolean? = when (Character.getDirectionality(c
  * One walk for the word the cursor ends ([WordReopen.reloadWordUnderCursor]), the word an
  * automatic space would rejoin ([wordBeforeAutospace]) and the word a retype deletes
  * ([retypeSpan]), so they cannot disagree about where a word starts. The apostrophe counts:
- * `l'altro` and `don't` are one word to a reader.
+ * `l'altro` and `don't` are one word to a reader. So does a hyphen inside a word [held] answers for.
  */
-internal fun trailingLetterRun(before: CharSequence, end: Int = before.length): String {
+internal fun trailingLetterRun(
+    before: CharSequence,
+    end: Int = before.length,
+    curly: Boolean = false,
+    held: (String) -> Boolean = NOT_HELD,
+): String {
     var start = end.coerceIn(0, before.length)
     val stop = start
-    while (start > 0 && isWordChar(before[start - 1])) start--
+    while (start > 0 && isWordCharAt(before, start - 1, curly, held)) start--
     return before.subSequence(start, stop).toString()
 }
 
 /** What [trailingLetterRun] and [commitSpan] both count as belonging to a word. */
 internal fun isWordChar(c: Char): Boolean = c.isLetter() || c == '\''
+
+/**
+ * [isWordChar] at [i] in [text], and with [curly] (the apostrophe in strokes on) a `’` between two
+ * letters, as [reloadRun] reads one: `we’re` is one word, the `’` of `‘best’` a quote. A `-` only inside
+ * a word [held] answers for ([heldHyphen]).
+ */
+internal fun isWordCharAt(text: CharSequence, i: Int, curly: Boolean, held: (String) -> Boolean = NOT_HELD): Boolean =
+    isWordChar(text[i]) || curly && text[i] == CURLY_APOSTROPHE && i > 0 && i + 1 < text.length &&
+        text[i - 1].isLetter() && text[i + 1].isLetter() || heldHyphen(text, i, held)
 
 /**
  * The line the cursor is on, or null when it cannot be seen whole.
@@ -163,9 +180,17 @@ internal fun widenedAcrossBreak(before: CharSequence, selected: CharSequence, af
 }
 
 /** True when a word character sits on both sides of the cursor. */
-internal fun cursorInsideWord(before: CharSequence, after: CharSequence): Boolean =
-    before.isNotEmpty() && isWordChar(before[before.length - 1]) &&
-        after.isNotEmpty() && isWordChar(after[0])
+internal fun cursorInsideWord(
+    before: CharSequence,
+    after: CharSequence,
+    curly: Boolean = false,
+    held: (String) -> Boolean = NOT_HELD,
+): Boolean {
+    if (before.isEmpty() || after.isEmpty()) return false
+    // One text, so a `’` at the cursor sees the letter on its other side.
+    val text = before.toString() + after
+    return isWordCharAt(text, before.length - 1, curly, held) && isWordCharAt(text, before.length, curly, held)
+}
 
 /**
  * The word the cursor is parked inside, split at the cursor, or null.
@@ -175,11 +200,18 @@ internal fun cursorInsideWord(before: CharSequence, after: CharSequence): Boolea
  * characters each side: a word that runs past either read is longer than [maxLen] and is
  * refused, not half re-cased.
  */
-internal fun wordAroundCursor(before: CharSequence, after: CharSequence, maxLen: Int): WordAround? {
-    val head = trailingLetterRun(before)
-    var end = 0
-    while (end < after.length && isWordChar(after[end])) end++
-    val tail = after.subSequence(0, end).toString()
+internal fun wordAroundCursor(
+    before: CharSequence,
+    after: CharSequence,
+    maxLen: Int,
+    curly: Boolean = false,
+    held: (String) -> Boolean = NOT_HELD,
+): WordAround? {
+    val text = before.toString() + after
+    val head = trailingLetterRun(text, before.length, curly, held)
+    var end = before.length
+    while (end < text.length && isWordCharAt(text, end, curly, held)) end++
+    val tail = text.substring(before.length, end)
     if (head.isEmpty() || tail.isEmpty() || head.length + tail.length > maxLen) return null
     return WordAround(head, tail)
 }
@@ -187,19 +219,45 @@ internal fun wordAroundCursor(before: CharSequence, after: CharSequence, maxLen:
 /** A word split at the cursor: [head] before it, [tail] after it. */
 internal data class WordAround(val head: String, val tail: String)
 
+/** What a shift tap under Shift tap changes a word's case acts on, a selection aside. */
+internal enum class ShiftTapAct { SHIFT, INSIDE, AFTER }
+
+/**
+ * A word in hand keeps shift's own tap, the next letter's case, unless the word goes on after the
+ * cursor: letters typed in front of a word (`x|word`) join it, and the tap re-cases the whole. A mark
+ * alone is not the word going on: the editor's closing quote (`'hel|'`) follows every letter typed.
+ */
+internal fun shiftTapAct(
+    inHand: Int,
+    before: CharSequence,
+    after: CharSequence,
+    curly: Boolean = false,
+    held: (String) -> Boolean = NOT_HELD,
+): ShiftTapAct = when {
+    cursorInsideWord(before, after, curly, held) && (inHand == 0 || after.take(2).any(Char::isLetter)) -> ShiftTapAct.INSIDE
+    inHand != 0 -> ShiftTapAct.SHIFT
+    else -> ShiftTapAct.AFTER
+}
+
 /**
  * The word the cursor touches from the left, `␣|word`, or null. Before the cursor sits the field's
  * start, whitespace or an opener; the word starts on a letter, so `|'quoted` is no word. The caller
  * reads [maxLen] + 1 characters after the cursor: a word that runs past the read is refused.
  */
-internal fun wordAfterCursor(before: CharSequence, after: CharSequence, maxLen: Int): String? {
+internal fun wordAfterCursor(
+    before: CharSequence,
+    after: CharSequence,
+    maxLen: Int,
+    curly: Boolean = false,
+    held: (String) -> Boolean = NOT_HELD,
+): String? {
     if (before.isNotEmpty()) {
         val c = before[before.length - 1]
         if (!c.isWhitespace() && c !in WORD_OPENERS) return null
     }
     if (after.isEmpty() || !after[0].isLetter()) return null
     var end = 0
-    while (end < after.length && isWordChar(after[end])) end++
+    while (end < after.length && isWordCharAt(after, end, curly, held)) end++
     if (end > maxLen) return null
     return after.subSequence(0, end).toString()
 }

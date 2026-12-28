@@ -66,8 +66,48 @@ class FrameBurstTest {
         val b = FrameBurst()
         b.frame(0L)
         b.ran(-1)
-        assertEquals("trail,burst,wake,ring,spring,pill,wind,flight,meter", b.line()!!.substringAfter("fx="))
-        assertEquals(FrameBurst.FX_METER, 1 shl (FrameBurst.FX_NAMES.size - 1))
+        assertEquals("trail,burst,wake,ring,spring,pill,wind,flight,meter,ripple,glow,surface,drift", b.line()!!.substringAfter("fx="))
+        assertEquals(FrameBurst.FX_DRIFT, 1 shl (FrameBurst.FX_NAMES.size - 1))
+    }
+
+    @Test
+    fun aPacedFrameIsNotCountedAsAStall() {
+        // Drift alone waits 33 ms for its cap; only a real gap reads as jank.
+        val b = FrameBurst()
+        b.frame(0L)
+        b.paced()
+        b.frame(33_400_000L)
+        b.frame(44_500_000L)
+        b.ran(FrameBurst.FX_DRIFT)
+        assertEquals("frame n=3 worst=11.1ms slow=0 draw=0.0ms drawSlow=0 fx=drift", b.line())
+        // The pace covers one gap, not the next.
+        b.frame(144_500_000L)
+        assertTrue(b.line()!!.contains("slow=1"))
+    }
+
+    /** The surface's rises overlap for as long as the keyboard is up: at every vsync it never rested. */
+    @Test
+    fun theDriftAndTheSurfaceAreThePacedEffects() {
+        assertTrue(FrameBurst.ambientOnly(FrameBurst.FX_DRIFT))
+        assertTrue(FrameBurst.ambientOnly(FrameBurst.FX_SURFACE))
+        assertTrue(FrameBurst.ambientOnly(FrameBurst.FX_DRIFT or FrameBurst.FX_SURFACE))
+        assertTrue(!FrameBurst.ambientOnly(0))
+        for (bit in FrameBurst.FX_NAMES.indices.map { 1 shl it } - FrameBurst.FX_DRIFT - FrameBurst.FX_SURFACE) {
+            assertTrue(!FrameBurst.ambientOnly(bit))
+            assertTrue(!FrameBurst.ambientOnly(bit or FrameBurst.FX_SURFACE))
+        }
+    }
+
+    @Test
+    fun aLongBurstIsFullAtTenSecondsOfDrift() {
+        val b = FrameBurst()
+        for (k in 0 until FrameBurst.MAX_FRAMES - 1) b.frame(k * 33_000_000L)
+        assertTrue(!b.full())
+        b.frame(FrameBurst.MAX_FRAMES * 33_000_000L)
+        assertTrue(b.full())
+        assertEquals(300, FrameBurst.MAX_FRAMES)
+        b.reset()
+        assertTrue(!b.full())
     }
 
     @Test

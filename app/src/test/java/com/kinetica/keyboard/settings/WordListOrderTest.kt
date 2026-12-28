@@ -73,6 +73,9 @@ class WordListOrderTest {
         assertEquals(listOf("perché", "Perugia"), WordListRows.filtered(rows, " PER") { it.word }.map { it.word })
         assertEquals(listOf("perché"), WordListRows.filtered(rows, "perche") { it.word }.map { it.word })
         assertEquals(rows, WordListRows.filtered(rows, "  ") { it.word })
+        // A hyphen is searched as written: folded away, it was a blank query and listed every word.
+        val hyphen = listOf(Row("diz-me", 1, 0L, 0L), Row("casa", 9, 0L, 0L))
+        assertEquals(listOf("diz-me"), WordListRows.filtered(hyphen, "-") { it.word }.map { it.word })
     }
 
     @Test
@@ -98,8 +101,8 @@ class WordListOrderTest {
     }
 
     @Test
-    fun theBlockedPickerNamesEveryOrderInBothLanguages() {
-        for (dir in listOf("values", "values-it")) {
+    fun theBlockedPickerNamesEveryOrderInEveryLanguage() {
+        for (dir in listOf("values", "values-it", "values-pt-rBR")) {
             assertEquals(dir, BlockedOrder.values().size, items(res("$dir/arrays.xml"), "dict_blocked_order_entries").size)
         }
         assertEquals("Newest blocked", items(res("values/arrays.xml"), "dict_blocked_order_entries")[BlockedOrder.NEWEST.ordinal])

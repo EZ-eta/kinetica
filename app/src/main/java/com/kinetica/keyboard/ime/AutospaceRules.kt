@@ -25,6 +25,8 @@
 package com.kinetica.keyboard.ime
 
 import com.kinetica.keyboard.engine.WordPredictor
+import com.kinetica.keyboard.keys.NOT_HELD
+import com.kinetica.keyboard.keys.StandaloneLetters
 import com.kinetica.keyboard.settings.Prefs
 
 /**
@@ -126,6 +128,16 @@ internal fun tailAfterLastApostrophe(word: String): String {
  */
 internal fun typedWordInAnyList(lists: List<WordPredictor>, literal: String): Boolean =
     lists.any { it.isWord(literal) || it.holdsInTail(literal, ignoringCase = false) }
+
+/**
+ * Whether [literal] is one letter that is a word by itself in the [active] language or in the one
+ * Follow names, [followed] (the active one outside Follow). The active set alone left Italian `e`
+ * and `o` unspaced with English active: over captured typing 220 one-letter words armed, 255 with
+ * both, for 9 more early spaces. Every resident language: 264, for 47 more.
+ */
+internal fun typedLoneLetter(literal: String, active: String, followed: String): Boolean =
+    literal.length == 1 &&
+        (StandaloneLetters.isWord(literal[0], active) || StandaloneLetters.isWord(literal[0], followed))
 
 /**
  * True when a word containing at least one swipe token has earned an automatic space.
@@ -283,9 +295,9 @@ internal fun retractClockMs(now: Long, autospaceAt: Long, shiftAt: Long): Long =
  * Split out from [Autospace.retract] so the string half can be tested; the dictionary half is
  * one [WordPredictor.isLivePrefix] call at the site.
  */
-internal fun wordBeforeAutospace(before: CharSequence): String {
+internal fun wordBeforeAutospace(before: CharSequence, curly: Boolean = false, held: (String) -> Boolean = NOT_HELD): String {
     if (before.isEmpty() || before[before.length - 1] != ' ') return ""
-    return trailingLetterRun(before, before.length - 1)
+    return trailingLetterRun(before, before.length - 1, curly, held)
 }
 
 /**

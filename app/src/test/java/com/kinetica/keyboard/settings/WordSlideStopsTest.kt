@@ -80,7 +80,9 @@ class WordSlideStopsTest {
         val values = items(arrays, "word_slide_stops_values")
         assertEquals(WordSlideStops.entries.map { it.value }, values)
         assertEquals(values.size, items(arrays, "word_slide_stops_entries").size)
-        assertEquals(values.size, items(res("values-it/arrays.xml"), "word_slide_stops_entries").size)
+        for (dir in listOf("values-it", "values-pt-rBR")) {
+            assertEquals(dir, values.size, items(res("$dir/arrays.xml"), "word_slide_stops_entries").size)
+        }
         val prefs = res("xml/keyboard_prefs.xml")
         val default = Regex("""android:key="${Prefs.WORD_SLIDE_STOPS}"[^>]*?android:defaultValue="([^"]+)"""")
             .find(prefs)?.groupValues?.get(1)

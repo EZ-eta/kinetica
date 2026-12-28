@@ -125,11 +125,11 @@ WORD_RE = {
     # loadable.
     "ro": re.compile(r"^[a-zăâîșț]+(?:'[a-zăâîșț]+)*$"),
     # Brazilian Portuguese: acute, circumflex, grave and tilde vowels, cedilla c, and
-    # the diaeresis u of older spellings (lingüiça). Hyphenated clitic forms (disse-lhe,
-    # fazê-lo) are left out, as the other lists leave theirs.
+    # the diaeresis u of older spellings (lingüiça). Its hyphenated rows go in on top
+    # (HYPHEN_WORD_RE).
     "pt": re.compile(r"^[a-záâãàçéêíóôõúü]+(?:'[a-záâãàçéêíóôõúü]+)*$"),
     # European Portuguese: the same letters; the diaeresis went in 1945 there, but the
-    # subtitles' Brazilian loans keep it.
+    # subtitles' Brazilian loans keep it. Its hyphenated rows go in on top (HYPHEN_WORD_RE).
     "pt_pt": re.compile(r"^[a-záâãàçéêíóôõúü]+(?:'[a-záâãàçéêíóôõúü]+)*$"),
     # Russian: the 33 letters, ё included (it folds onto е at load). No apostrophe;
     # hyphenated forms (кто-то) are left out, as the Latin lists leave theirs.
@@ -764,8 +764,8 @@ _FOLD = str.maketrans({
 
 
 def fold_word(word: str) -> str:
-    """The trie key: lowercase, accents folded, ß and œ as two letters."""
-    return word.lower().replace("ß", "ss").replace("œ", "oe").translate(_FOLD)
+    """The trie key: lowercase, accents folded, ß and œ as two letters, no hyphen."""
+    return word.lower().replace("ß", "ss").replace("œ", "oe").replace("-", "").translate(_FOLD)
 
 
 # A spelling Tatoeba writes at this share of its key or below is a typo of a sibling.
@@ -961,6 +961,142 @@ def check_diacritic_controls(lang: str, rows: list[tuple[str, int]]) -> list[str
 
 
 # ---------------------------------------------------------------------------
+# Portuguese hyphenated words (pt_pt and pt)
+# ---------------------------------------------------------------------------
+# Portugal writes enclitic pronouns with a hyphen (`diz-me`, `fazê-lo`, `lembras-te`) and so do
+# its compounds (`bem-vindo`, `segunda-feira`). They go in on top of the plain list, so no plain
+# row leaves it. The hyphen is silent in the key, so `diz-me` is stroked as `dizme`. The full
+# list holds 6 932 such rows at the list's last count (71) or more; the accent pass drops 11
+# (`da-me`, `disses-te`).
+# Brazil writes the same compounds and, in writing, the enclitics, but its full list was split at
+# the hyphen: no row of 848 043 holds one. Those rows are Tatoeba's (tatoeba_hyphen_rows).
+HYPHEN_LANGS = ("pt_pt", "pt")
+HYPHEN_TATOEBA_LANGS = ("pt",)
+_PT_HYPHEN_RE = re.compile(r"^[a-záâãàçéêíóôõúü]+(?:['-][a-záâãàçéêíóôõúü]+)*$")
+HYPHEN_WORD_RE = {"pt_pt": _PT_HYPHEN_RE, "pt": _PT_HYPHEN_RE}
+# A hyphenated row on a plain row's key under this share of it is the `disseste` typo class
+# (`ouvis-te` 228 against `ouviste` 20 062) or too rare beside it to take a bar place; 70 of
+# 186 such rows. `vi-a` (0.27 of `via`) and `lembras-te` (9.9x `lembraste`) stay.
+HYPHEN_TWIN_SHARE = 0.2
+# Crowding: of the list's 2 000 commonest words one loses its stroke lead with every row at 90
+# or more (`prontos`), none at 110 or 150 (ListSizeProbe). 150 keeps a step of margin: 3 846
+# rows, 91.9% of the hyphenated use; 325 of 379 sampled lead by stroke, all by taps.
+# Brazil's counts are bounded by a piece's (`fazê-lo` 79, under the plain list's last count), so
+# its floor is Tatoeba's use, HYPHEN_MIN_SEEN; a count of 1 would mark a slip row.
+HYPHEN_MIN_COUNT = {"pt_pt": 150, "pt": 2}
+# Brazil: of the list's 2 000 commonest words one loses its stroke lead with every word Tatoeba
+# writes once (`celular`), none at 2 or more. 3 keeps a step of margin: 1 653 rows, 68% of the
+# hyphenated use; 802 of 885 sampled lead by stroke, all by taps.
+HYPHEN_MIN_SEEN = 3
+HYPHEN_CONTROL_KEEP = {
+    "pt_pt": ("diz-me", "dá-me", "lembras-te", "bem-vindo", "segunda-feira", "vi-a", "e-mail"),
+    "pt": ("segunda-feira", "bem-vindo", "guarda-chuva", "diga-me", "fazê-lo", "e-mail"),
+}
+HYPHEN_CONTROL_DROP = {
+    "pt_pt": ("disses-te", "da-me", "ouvis-te", "percebes-te"),
+    "pt": ("fá-la", "conheci-a", "sê-lo"),
+}
+
+
+def tatoeba_hyphen_rows(
+    lang: str, raw: str, plain: list[tuple[str, int]], tokens: collections.Counter[str]
+) -> list[tuple[str, int]]:
+    """Hyphenated words Tatoeba writes HYPHEN_MIN_SEEN times or more, counted on [plain]'s scale.
+
+    Tatoeba's count times the median list / Tatoeba ratio of the common plain words, and never
+    above the full list's ([raw]) count of the rarest piece: the source split the word, so each
+    of its uses was counted there.
+    """
+    ratios = sorted(c / tokens[w] for w, c in plain[:5000] if tokens[w] >= 20)
+    scale = ratios[len(ratios) // 2]
+    pieces = dict(parse_unigrams(raw, WORD_RE[lang], lang, limit=None))
+    LOG.info("%s hyphen rows: %.0f list uses a Tatoeba use, over %d words", lang, scale, len(ratios))
+    return [
+        (w, min(round(scale * n), *(pieces.get(p, 0) for p in w.split("-"))))
+        for w, n in sorted(tokens.items(), key=lambda kv: (-kv[1], kv[0]))
+        if "-" in w and n >= HYPHEN_MIN_SEEN and len(w) <= MAX_WORD_LEN and HYPHEN_WORD_RE[lang].match(w)
+    ]
+
+
+def hyphen_rows(
+    lang: str, raw: str, plain: list[tuple[str, int]], tokens: collections.Counter[str]
+) -> list[tuple[str, int]]:
+    """The hyphenated rows for [plain] at HYPHEN_MIN_COUNT or more, cleaned: the full list's, or
+    Tatoeba's where that list has none."""
+    source = (
+        tatoeba_hyphen_rows(lang, raw, plain, tokens)
+        if lang in HYPHEN_TATOEBA_LANGS
+        else parse_unigrams(raw, HYPHEN_WORD_RE[lang], lang, limit=None)
+    )
+    rows = [(w, c) for w, c in source if "-" in w and c >= HYPHEN_MIN_COUNT[lang]]
+    out, _ = clean_diacritics(lang, plain + rows, tokens, usual=diacritic_usual_rate(lang, plain, tokens))
+    keys: dict[str, int] = {}
+    for w, c in plain:
+        k = fold_word(w)
+        keys[k] = max(keys.get(k, 0), c)
+    kept = [
+        (w, c) for w, c in out
+        if "-" in w and not (fold_word(w) in keys and c < HYPHEN_TWIN_SHARE * keys[fold_word(w)])
+    ]
+    if lang not in HYPHEN_TATOEBA_LANGS:
+        return kept
+    # An estimate never takes a key from a word the list counted: `vê-la` stays behind `vela`,
+    # `faça-o` behind `facão` (9 such keys).
+    return [(w, min(c, keys[fold_word(w)] - 1) if fold_word(w) in keys else c) for w, c in kept]
+
+
+def with_hyphen_rows(
+    lang: str, raw: str, plain: list[tuple[str, int]], tokens: collections.Counter[str]
+) -> tuple[list[tuple[str, int]], list[str]]:
+    """[plain] with its hyphenated rows merged by count, plain rows first on a tie; control misses."""
+    added = hyphen_rows(lang, raw, plain, tokens)
+    # Merged, not sorted: the accent pass sums counts in place, so a committed list is not strictly
+    # in order, and a sort would move its plain rows.
+    rest = sorted(added, key=lambda r: -r[1])
+    merged: list[tuple[str, int]] = []
+    i = 0
+    for row in plain:
+        while i < len(rest) and rest[i][1] > row[1]:
+            merged.append(rest[i])
+            i += 1
+        merged.append(row)
+    merged += rest[i:]
+    words = {w for w, _ in merged}
+    bad = [f"{w} is a word but was left out" for w in HYPHEN_CONTROL_KEEP[lang] if w not in words]
+    bad += [f"{w} is a typo but was kept" for w in HYPHEN_CONTROL_DROP[lang] if w in words]
+    LOG.info("%s hyphen rows: %d added on %d", lang, len(added), len(plain))
+    return merged, bad
+
+
+def hyphen_existing(args: argparse.Namespace, lang: str) -> int:
+    """Offline over the committed list: its plain rows as they are, the hyphenated rows on top."""
+    path = args.out_dir / f"{lang}_wordlist.txt"
+    plain = [(w, c) for w, c in read_wordlist(path) if "-" not in w]
+    raw = (
+        args.wordlist_file.read_text(encoding="utf-8")
+        if args.wordlist_file
+        else fetch(WORDLIST_FULL_URL_TMPL.format(lang=FREQUENCYWORDS_DIR.get(lang, lang)))
+    )
+    blob = (
+        args.bigrams_file.read_bytes()
+        if args.bigrams_file
+        else fetch(TATOEBA_SENTENCES_URL_TMPL.format(code=TATOEBA_LANG_CODE[lang]), binary=True)
+    )
+    LOG.info("sources: wordlist sha256 %s, sentences sha256 %s",
+             hashlib.sha256(raw.encode("utf-8")).hexdigest(), hashlib.sha256(blob).hexdigest())
+    merged, bad = with_hyphen_rows(lang, raw, plain, tatoeba_tokens(blob, lang))
+    if bad:
+        for b in bad:
+            LOG.error("hyphen control: %s", b)
+        return 1
+    if args.dry_run:
+        return 0
+    path.write_text("".join(f"{w}\t{c}\n" for w, c in merged), encoding="utf-8")
+    LOG.info("wrote %s (%d rows)", path, len(merged))
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # European Portuguese spelling (pt_pt only)
 # ---------------------------------------------------------------------------
 # The 1990 agreement, in force in Portugal since 2015, drops a silent c or p before c, ç or t
@@ -1110,7 +1246,14 @@ def reformed_unigrams(
                     for w, r in sorted(pairs.items(), key=lambda kv: -before[kv[0]])),
             encoding="utf-8",
         )
-    return rows[:MAX_WORDS], blob
+    rows = rows[:MAX_WORDS]
+    if lang in HYPHEN_LANGS:
+        rows, bad = with_hyphen_rows(lang, raw, rows, tokens)
+        for b in bad:
+            LOG.error("hyphen control: %s", b)
+        if bad:
+            raise ValueError("hyphen controls failed")
+    return rows, blob
 
 
 def clean_existing(lang: str, out_dir: Path, blob: bytes, dry_run: bool) -> int:
@@ -1421,17 +1564,59 @@ COMPOUND_INFLECTIONS = ("", "e", "en", "er", "es", "em", "n", "s")
 COMPOUND_CONTROL_UPPER = ("vollständigkeit", "fernsehauftritt", "steuerreform")
 
 
-class CompoundCapitals:
-    """The head rule over the bundled German list's nouns and words."""
+# The bundled list's own unsettled rows are commoner than the tail's, so verb and adjective
+# forms outnumber compounds there: the head rule alone is 96.96% right held out on the 2 964
+# list rows Tatoeba settles (`entdecke`, `universelle`, `verletzt`). A row one inflection
+# from a word Tatoeba settles lowercase, or whose infinitive it settles lowercase, keeps its
+# case: 98.85% (2 833 of 2 866), and 199 of 200 unsettled hits read right by eye.
+COMPOUND_GUARD_INFLECTIONS = ("e", "er", "es", "en", "em", "n", "t", "et", "st", "s")
+COMPOUND_GUARD_MIN_STEM = 4
+# Lowercase rows of the bundled list the head rule must capitalize, and verb forms it must leave.
+COMPOUND_LIST_CONTROL_UPPER = (
+    "steuerung", "abrechnung", "vertretung", "ausstattung", "markierung", "partnerschaft",
+    "durchsuchung", "körperteile",
+)
+COMPOUND_LIST_CONTROL_LOWER = ("überrede", "probier", "universelle", "verletzt")
 
-    def __init__(self, shipped: list[tuple[str, int]]) -> None:
+
+class CompoundCapitals:
+    """The head rule over the bundled German list's nouns and words.
+
+    With [case_counts], nouns are only the capitals Tatoeba settles, so the rule reads the same
+    before and after the list is folded, and the inflection guard is on.
+    """
+
+    def __init__(
+        self,
+        shipped: list[tuple[str, int]],
+        case_counts: dict[str, tuple[int, int]] | None = None,
+    ) -> None:
         count = dict(shipped)
         self.words = {w.lower() for w, _ in shipped}
+        settled = None if case_counts is None else {
+            w: case_decision(c) for w, c in case_counts.items() if sum(c) >= CASE_MIN_SIGHTINGS
+        }
         self.nouns = {
             w.lower()
             for w, c in shipped
             if w[:1].isupper() and c >= count.get(w.lower(), 0)
+            and (settled is None or settled.get(w.lower()) in ("upper", "both"))
         }
+        self.lower = set() if settled is None else {w for w, d in settled.items() if d == "lower"}
+
+    def inflected(self, word: str) -> bool:
+        """A form of a word Tatoeba settles lowercase: `schwache`, `verletzt`, `überrede`."""
+        if not self.lower:
+            return False
+        if word + "en" in self.lower or word + "n" in self.lower:
+            return True
+        for i in COMPOUND_GUARD_INFLECTIONS:
+            stem = word[: -len(i)]
+            if not word.endswith(i) or len(stem) < COMPOUND_GUARD_MIN_STEM:
+                continue
+            if stem in self.lower or stem + "en" in self.lower or stem + "n" in self.lower:
+                return True
+        return False
 
     @staticmethod
     def adjective(word: str) -> bool:
@@ -1453,6 +1638,8 @@ class CompoundCapitals:
         )
 
     def capital(self, word: str) -> bool:
+        if self.inflected(word):
+            return False
         if self.adjective(word):
             return word.endswith(COMPOUND_NOUN_SUFFIXES)
         if any(
@@ -1478,6 +1665,56 @@ def apply_compound_capitals(
             w = w[0].upper() + w[1:]
         out.append((w, c))
     return out
+
+
+def compound_price(
+    rows: list[tuple[str, int]], case_counts: dict[str, tuple[int, int]], rule: CompoundCapitals
+) -> tuple[int, int, list[str]]:
+    """Held out: the rule on list rows Tatoeba settles upper or lower, as if it had not.
+
+    Returns (capitalized, right, the settled-lowercase rows it would capitalize).
+    """
+    vocab = {w.lower() for w, _ in rows}
+    right = 0
+    wrong: list[str] = []
+    for w, c in case_counts.items():
+        if w not in vocab or sum(c) < CASE_MIN_SIGHTINGS:
+            continue
+        d = case_decision(c)
+        if d == "both" or not rule.capital(w):
+            continue
+        if d == "upper":
+            right += 1
+        else:
+            wrong.append(w)
+    return right + len(wrong), right, sorted(wrong)
+
+
+def compound_existing(out_dir: Path, blob: bytes, dry_run: bool) -> int:
+    """Offline over the committed de list: lowercase rows Tatoeba cannot settle take the head rule's
+    capital, in place. Keys, counts and order are unchanged; a second run changes nothing."""
+    path = out_dir / "de_wordlist.txt"
+    rows = read_wordlist(path)
+    vocab = {w.lower() for w, _ in rows}
+    case_counts = tatoeba_case_counts(blob, vocab, WORD_RE["de"])
+    rule = CompoundCapitals(rows, case_counts)
+    held, right, wrong = compound_price(rows, case_counts, rule)
+    LOG.info("compound held out: %d capitalized, %d right (%.2f%%)", held, right, 100.0 * right / max(1, held))
+    LOG.info("compound held out wrong: %s", " ".join(wrong))
+    out = apply_compound_capitals(rows, case_counts, rule)
+    changed = [w for (w, _), (v, _) in zip(rows, out) if w != v]
+    written = {w for w, _ in out}
+    bad = [w for w in COMPOUND_LIST_CONTROL_UPPER if w[0].upper() + w[1:] not in written]
+    bad += [w for w in COMPOUND_LIST_CONTROL_LOWER if w in vocab and w not in written]
+    if bad:
+        LOG.error("compound control: %s", ", ".join(bad))
+        return 1
+    LOG.info("compound: %d rows capitalized in place", len(changed))
+    if dry_run:
+        return 0
+    path.write_text("".join(f"{w}\t{c}\n" for w, c in out), encoding="utf-8")
+    LOG.info("wrote %s", path)
+    return 0
 
 
 def select_tail(
@@ -1661,6 +1898,18 @@ def main() -> int:
         "off a far commoner word (SHORT_JUNK_ROWS) set to count 1, in place",
     )
     parser.add_argument(
+        "--hyphen-rows",
+        action="store_true",
+        help="offline over the committed pt_pt or pt list: its plain rows kept, the hyphenated rows "
+        "of --wordlist-file <lang>_full.txt (pt: of Tatoeba) added on top (--bigrams-file or a download)",
+    )
+    parser.add_argument(
+        "--compound-capitals",
+        action="store_true",
+        help="offline over the committed de list: lowercase rows Tatoeba cannot settle take the "
+        "head rule's capital, in place (--bigrams-file or a download)",
+    )
+    parser.add_argument(
         "--tail",
         action="store_true",
         help="only <lang>_tail.txt (de, nl, no, pl, it): the --wordlist-file <lang>_full.txt rows "
@@ -1681,6 +1930,24 @@ def main() -> int:
 
     if args.tail:
         return write_tail(args, lang, word_re)
+
+    if args.hyphen_rows:
+        if lang not in HYPHEN_LANGS:
+            LOG.error("%s writes no hyphenated list rows", lang)
+            return 1
+        return hyphen_existing(args, lang)
+
+    if args.compound_capitals:
+        if lang != "de":
+            LOG.error("only de has compound capitals")
+            return 1
+        blob = (
+            args.bigrams_file.read_bytes()
+            if args.bigrams_file
+            else fetch(TATOEBA_SENTENCES_URL_TMPL.format(code=TATOEBA_LANG_CODE[lang]), binary=True)
+        )
+        LOG.info("sources: sentences sha256 %s", hashlib.sha256(blob).hexdigest())
+        return compound_existing(args.out_dir, blob, args.dry_run)
 
     if args.augment_existing:
         return augment_existing(
@@ -1778,12 +2045,23 @@ def main() -> int:
                 decisions["upper"], decisions["both"], decisions["lower"],
             )
             unigrams = apply_case_forms(unigrams, case_counts)
+            unigrams = apply_compound_capitals(
+                unigrams, case_counts, CompoundCapitals(unigrams, case_counts)
+            )
         if lang in DIACRITIC_LANGS:
             unigrams, _ = clean_diacritics(lang, unigrams, tatoeba_tokens(blob, lang))
             violations = check_diacritic_controls(lang, unigrams)
             if violations:
                 for v in violations:
                     LOG.error("diacritic control: %s", v)
+                return 1
+        if lang in HYPHEN_TATOEBA_LANGS:
+            # The rarest piece is read off the full list: `fazê` is in no 50k one.
+            full = fetch(WORDLIST_FULL_URL_TMPL.format(lang=FREQUENCYWORDS_DIR.get(lang, lang)))
+            unigrams, bad = with_hyphen_rows(lang, full, unigrams, tatoeba_tokens(blob, lang))
+            if bad:
+                for b in bad:
+                    LOG.error("hyphen control: %s", b)
                 return 1
     except (urllib.error.URLError, OSError) as exc:
         LOG.warning("bigram source unavailable (%s); writing empty bigram table", exc)

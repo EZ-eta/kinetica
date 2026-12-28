@@ -191,9 +191,9 @@ class ElisionReloadTest {
     fun theReloadAsksTheJoinOnTheRunWithItsQuotes() {
         // The service has no JVM reach: the reload, the offer and its pick cut alike.
         val src = ImeSources.declaring("fun reloadWordUnderCursor(").text
-        assertTrue(src.contains("reloadFragment(reloadRun(before), ::isResidentWord, ime::joinsAtApostrophe)"))
-        assertTrue(src.contains("midWordPiece(around, ::isResidentWord, ime::joinsAtApostrophe)"))
-        assertTrue(src.contains("midWordStillThere(before, after, offer, ::isResidentWord, ime::joinsAtApostrophe)"))
+        assertTrue(src.contains("reloadFragment(reloadRun(before, held), ::isResidentWord, ime::joinsAtApostrophe, ime.config.apostropheStrokes)"))
+        assertTrue(src.contains("midWordPiece(around, ::isResidentWord, ime::joinsAtApostrophe, ime.config.apostropheStrokes)"))
+        assertTrue(src.contains("midWordStillThere(before, after, offer, ::isResidentWord, ime::joinsAtApostrophe, ime.config.apostropheStrokes, ::holdsHyphenated)"))
     }
     @Test
     fun aNewContractionJoinedAtTheTapReopensWhole() {

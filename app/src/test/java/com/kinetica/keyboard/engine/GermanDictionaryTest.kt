@@ -189,6 +189,45 @@ class GermanDictionaryTest {
     }
 
     @Test
+    fun lowercaseOnlyNounsTakeTheirCapital() {
+        // Rows Tatoeba saw under 5 times mid-sentence took a capital from their head noun
+        // (`generate_assets.py --compound-capitals`). Mid-line they were written lowercase
+        // before; a verb form one inflection off a lowercase word keeps its case.
+        val dict = loadDict()
+        val g = TestData.qwertyGeometry()
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms, tail = TailAssets.predictor("de", g))
+        val context = listOf("die")
+        for ((folded, expected) in listOf(
+            "steuerung" to "Steuerung", "abrechnung" to "Abrechnung", "partnerschaft" to "Partnerschaft",
+            "korperteile" to "Körperteile",
+        )) {
+            val result = predictor.decode(listOf(TestData.swipe(folded, g, 0, 100L * folded.length)), context)
+            assertTrue("'$expected' produced no candidates", result.isNotEmpty())
+            assertEquals("'$expected' lost top-1 to ${result[0].word}", expected, result[0].word)
+        }
+        for (verb in listOf("uberrede", "probier", "verletzt")) {
+            val shown = dict.forms[dict.trie.nodeFor(verb)]?.map { it.display } ?: listOf(verb)
+            assertTrue("$verb took a capital: $shown", shown.none { it[0].isUpperCase() })
+        }
+    }
+
+    @Test
+    fun theCapitalPassMovesOnlyCase() {
+        // Every row's lowercase spelling and count, in order, as the list was before the pass:
+        // the trie and every ranking are unchanged, only the display case moved.
+        val p = assetPath("de_wordlist.txt")
+        assumeTrue("de wordlist asset not found", Files.exists(p))
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        for (line in Files.readAllLines(p)) {
+            if (line.isEmpty()) continue
+            val (w, c) = line.split('\t')
+            md.update("${w.lowercase()}\t$c\n".toByteArray(Charsets.UTF_8))
+        }
+        val hex = md.digest().joinToString("") { "%02x".format(it) }
+        assertEquals("aca45a623745a69a13504ac02fc9a8fbdd4c3e97ff14a61ff7a91efb7bd9e02a", hex)
+    }
+
+    @Test
     fun aWordThatIsBothANounAndAVerbKeepsBothSpellings() {
         // "Leben" is life and "leben" is to live, so a single display form
         // cannot serve. Every variant is offered as its own candidate, so both

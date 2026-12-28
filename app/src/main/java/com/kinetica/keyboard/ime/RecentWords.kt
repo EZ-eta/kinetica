@@ -25,6 +25,7 @@
 package com.kinetica.keyboard.ime
 
 import com.kinetica.keyboard.engine.WordPredictor
+import com.kinetica.keyboard.keys.NOT_HELD
 
 /**
  * The last few committed words and the candidates each one beat, for the recent-words bar.
@@ -125,16 +126,27 @@ class RecentWords(private val max: Int) {
  * the word's first letter to the cursor. The last [pending] characters are the word being
  * typed and are skipped. Words may be separated by at most [maxGap] characters that are not
  * letters. The walk stops at the first word the text does not hold where expected, so only the
- * run the editor still agrees with is offered.
+ * run the editor still agrees with is offered. No hyphen joins here: each word is compared whole,
+ * and `diz` and `me` typed around a `-` stay the two words they were committed as.
  */
-internal fun alignRecent(before: CharSequence, pending: Int, words: List<String>, maxGap: Int = RECENT_MAX_GAP): List<Int> {
+internal fun alignRecent(
+    before: CharSequence,
+    pending: Int,
+    words: List<String>,
+    maxGap: Int = RECENT_MAX_GAP,
+    curly: Boolean = false,
+): List<Int> {
     val out = ArrayList<Int>(words.size)
     var i = before.length - pending
     if (i < 0) return out
     for (w in words.asReversed()) {
         if (w.isEmpty()) break
         var gap = 0
-        while (i > 0 && gap < maxGap && !isRecentWordChar(before[i - 1])) {
+        // As in commitSpan: a word's own last `’` is no separator.
+        val curlyEnd = w.last() == CURLY_APOSTROPHE
+        while (i > 0 && gap < maxGap && !isWordCharAt(before, i - 1, curly) &&
+            !(curlyEnd && before[i - 1] == CURLY_APOSTROPHE)
+        ) {
             i--
             gap++
         }
@@ -143,7 +155,7 @@ internal fun alignRecent(before: CharSequence, pending: Int, words: List<String>
         val start = i - w.length
         if (start < 0) break
         if (!before.subSequence(start, i).toString().equals(w, ignoreCase = true)) break
-        if (start > 0 && isRecentWordChar(before[start - 1])) break
+        if (start > 0 && isWordCharAt(before, start - 1, curly)) break
         out.add(before.length - start)
         i = start
     }
@@ -164,16 +176,18 @@ internal fun wordsBefore(
     letterAfter: Boolean = false,
     cut: Boolean = false,
     maxGap: Int = RECENT_MAX_GAP,
+    curly: Boolean = false,
+    held: (String) -> Boolean = NOT_HELD,
 ): List<String> {
     val out = ArrayList<String>(max)
     var i = before.length - pending
     if (i < 0) return out
     if (pending == 0 && letterAfter) {
-        while (i > 0 && isRecentWordChar(before[i - 1])) i--
+        while (i > 0 && isWordCharAt(before, i - 1, curly, held)) i--
     }
     while (out.size < max) {
         var gap = 0
-        while (i > 0 && gap < maxGap && !isRecentWordChar(before[i - 1])) {
+        while (i > 0 && gap < maxGap && !isWordCharAt(before, i - 1, curly, held)) {
             // A number between two words is not a separator: the words before it are another run.
             if (before[i - 1].isDigit()) return out
             i--
@@ -182,7 +196,7 @@ internal fun wordsBefore(
         // As in alignRecent: a word flush against what follows it is part of a longer run.
         if (gap == 0 && i < before.length) break
         var start = i
-        while (start > 0 && isRecentWordChar(before[start - 1])) start--
+        while (start > 0 && isWordCharAt(before, start - 1, curly, held)) start--
         if (start == i || (start == 0 && cut)) break
         val word = before.subSequence(start, i).toString()
         if (word.none { it.isLetter() }) break
@@ -203,9 +217,11 @@ internal fun seedableWords(
     max: Int,
     letterAfter: Boolean = false,
     cut: Boolean = false,
+    curly: Boolean = false,
+    held: (String) -> Boolean = NOT_HELD,
 ): List<String> {
-    val found = wordsBefore(before, pending, max, letterAfter, cut)
-    return if (alignRecent(before, pending, found).size == found.size) found else emptyList()
+    val found = wordsBefore(before, pending, max, letterAfter, cut, curly = curly, held = held)
+    return if (alignRecent(before, pending, found, curly = curly).size == found.size) found else emptyList()
 }
 
 /**
@@ -313,8 +329,6 @@ internal fun matchCase(written: CharSequence, word: String): String = when {
     written.isNotEmpty() && written[0].isUpperCase() -> word.replaceFirstChar { it.uppercaseChar() }
     else -> word
 }
-
-private fun isRecentWordChar(c: Char): Boolean = c.isLetter() || c == '\''
 
 /** Separators allowed between two recent words: a space, punctuation, a quote. */
 private const val RECENT_MAX_GAP = 4

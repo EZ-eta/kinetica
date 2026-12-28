@@ -28,6 +28,25 @@ https://github.com/user-attachments/assets/7bfdabe4-c265-4b40-8db1-c9eb0d9b14d7
 
 <img width="3978" height="1630" alt="Themes" src="https://github.com/user-attachments/assets/2f3935ab-51e2-45b7-befe-e52cf2b9b96a" />
 
+## New in 4.1
+
+- Calculator (Suggestion bar, off): type `4+8` or `200+10%` and the bar shows the result; a tap writes
+  it in the sum's place.
+- Words before the lift (Suggestion bar, off): the bar shows the word you are still swiping.
+- Theme presets: Catppuccin, Rosé Pine, Kanagawa, Nord, Dracula, Gruvbox and Tokyo Night, for the day
+  look, the night look or both.
+- Your own text colour, a background in the exact colour you type, and special keys as light or dark as
+  you like. The navigation bar matches the board.
+- Key borders in a colour of your own, a rainbow or a gradient, that can drift across the board.
+- More Motion, each off: a ripple through the keys, a glow over each word's keys, and a surface that
+  rises at rest.
+- One-handed shortcut: full width and your last side, or left, right and full width in turn.
+- Every Unicode symbol beside the kaomoji, and a tab for the ones you add.
+- Hyphenated Portuguese words, `diz-me` or `segunda-feira`, written, reopened and deleted whole; more
+  German compounds with their capital.
+- A letter that lands on the bar's bottom edge in the middle of a word is typed, not lost.
+- The settings in Brazilian Portuguese, translated by [jnroliv](https://github.com/jnroliv).
+
 ## New in 4.0
 
 - Motion (Theme and look, each off): tap circles, a key spring, a touch pill that shows the letter
@@ -161,21 +180,27 @@ channel can install and update over the other.
 
 - Up to ten candidates; a page holds as many as fit, and the bar swipes sideways to the next one.
   Flick a word up to put it in at once.
-- Words sit side by side with a small gap (Suggestion bar > *Compact suggestions*, on), in a text
-  size of your choice.
+- Each word takes its own width and the free space is shared between them (Suggestion bar >
+  *Compact suggestions*, on), in a text size of your choice.
 - After a commit the bar becomes a correction strip: tap another word and it replaces the one just
   written, taking its learned weight with it.
 - Next-word suggestions while nothing is being typed (Typing, on). After a word, one to three of its
   corrections stay on the left of the bar and the next words fill the rest (Typing, on).
 - Recent words: the last two words stay on the bar, each with the words it beat; tap one to swap it
-  in (off by default). They have their own text size and a swipe direction to choose.
+  in (off by default). They have their own text size and a swipe direction to choose, and *Compact
+  recent words* narrows their columns.
 - *Word dropdowns on the bar* (Typing, off): your last three words as chips, in place of recent
   words. Tap one for a list of the words it beat; swipe right on a word in the list to block it,
   unlearn it or change its case; Retype under the list writes that word again. A field opened on
   text shows its last three words at once.
 - *Emoji for the word* (Suggestion bar, off): one or two emoji after the words when the word names
-  them, such as `pizza` or `haha`; a tap puts the emoji in the word's place. *Keep the emoji after
-  the word* (off) leaves them up after the word is written.
+  them, such as `pizza` or `haha`; a tap puts the emoji in the word's place. They stay up after the
+  word is written, until a new word starts.
+- *Calculator* (Suggestion bar, off): a sum before the cursor, with `+ - * / ^ %` and brackets, shows
+  its result on the bar, and a tap writes it in the sum's place. The number format follows the
+  phone's region or your choice (`1,234.5`, `1.234,5`, `1 234,5`, `1'234.5`).
+- *Words before the lift* (Suggestion bar, off): the bar shows the word you are still swiping, read as
+  if you lifted now. A tap picks it and ends the stroke there. It uses more battery.
 - *Bold the word space writes* (Suggestion bar, off): only the word a space would write is bold, and
   the letters you tapped come second.
 - *Mark new and personal words* (Suggestion bar, off): `+` learned when you write it, `?` unknown,
@@ -307,7 +332,8 @@ channel can install and update over the other.
 - Numbers row above the letters (Keys, off). The keyboard grows so the letters keep their size.
 - Middle row width (Size and layout): spreads `a s d f g h j k l` toward the edges, for hands used to
   a board without the half-key indent.
-- Layout modes: full width, right, left, split, one-handed on either side. Landscape has its own
+- Layout modes: full width, right, left, split, one-handed on either side. *One-handed action* sets
+  what its shortcut does: full width and the last side, or left, right and full width in turn. Landscape has its own
   height and can be split to the edges, centred or full width. An unfolded phone or a tablet held
   upright uses the landscape arrangement (Size and layout, on). Split, the symbol pages split too,
   and the number pad and the editing page show whole on each side.
@@ -333,9 +359,12 @@ channel can install and update over the other.
   Search or the Emoji search shortcut: a panel takes the bar's place and the keys type the query;
   what you pick joins Frequently used. Also on the comma's long-press (Keys, off). People and hands
   in one skin tone of your choice (Keys > Emoji skin tone).
-- *Kaomoji and symbols* (Keys, off): 202 kaomoji and 778 text symbols (arrows, checks and crosses,
-  stars, currency, maths), as two tabs after the flags or a pane of their own, with search. A
-  shortcut action and the comma or period key can open them.
+- *Kaomoji and symbols* (Keys, off): 202 kaomoji and 8 962 text symbols (arrows, checks and crosses,
+  stars, currency, maths, music, hieroglyphs), as two tabs after the flags or a pane of their own,
+  with search. A symbol your phone's fonts lack is not shown. A shortcut action and the comma or
+  period key can open them.
+- *Your kaomoji and symbols* (Keys): add your own, with search words if you like. They get a tab of
+  their own beside the others and travel in backups.
 - *Tick for each key a swipe crosses* (Typing, off): a short buzz per new key under a stroke, with
   its own strength and least gap.
 - Words per minute on the spacebar while you type (Keys, off).
@@ -344,7 +373,14 @@ channel can install and update over the other.
 
 - Themes: dark, light, Material You, or a palette from one colour you type as `#RRGGBB`. Zen
   mode turns animations off.
-- Key borders, on or off, in the theme's colour and a width of your choice.
+- Theme presets: one pick sets the theme, the borders and the trail's colours. Kinetica's own, or the
+  published palettes of Catppuccin, Rosé Pine, Kanagawa, Nord, Dracula, Gruvbox and Tokyo Night. Any
+  change after it reads Custom; the day and night looks pick apart.
+- *Own text colour* for the key labels and the bar's words, with a warning when it is hard to read;
+  *Background in the exact colour*, such as pure white or black; *Special key shade*, 0 for every key
+  in one colour.
+- Key borders, on or off, in the theme's colour or your own, one colour, a rainbow or a gradient, in a
+  width of your choice.
 - A background image under the keyboard, fitted separately for portrait and landscape, with its
   own opacity and the keys' (Theme and look).
 - A swipe shows as a trail from where the finger lands, as the keys it crosses lighting up, or
@@ -357,8 +393,10 @@ channel can install and update over the other.
   look apart.
 - Motion (Theme and look > Both looks > Motion, each off): tap circles from the thumb or the key, a
   key spring, a touch pill over the thumb that shows the letter under it, wind (the trail blown
-  away after a swipe, with its strength), word flight into the bar, and a rhythm meter on the
-  spacebar. None runs with the phone's animations off, in zen mode or in a private field.
+  away after a swipe, with its strength), word flight into the bar, a rhythm meter on the
+  spacebar, a ripple through the keys from each tap and swipe, a glow over the keys of each word you
+  write, a surface whose keys rise and settle at rest, and border drift, which moves a rainbow or a
+  gradient slowly across the board. None runs with the phone's animations off, in zen mode or in a private field.
 - Day and night looks (Theme and look, off): a second look, with its own theme, colours, image,
   trail and borders, shows while the phone is in dark theme. Switching it on starts it as a copy
   of the day look.
@@ -427,7 +465,8 @@ channel can install and update over the other.
   nothing.
 - Changed settings (More): every setting that differs from its default, each with Open and Reset,
   and Reset all, which leaves the languages alone.
-- In English and Italian, by the phone's language or Android 13's per-app language;
+- In English, Italian and Brazilian Portuguese (translated by
+  [jnroliv](https://github.com/jnroliv)), by the phone's language or Android 13's per-app language;
   [CONTRIBUTING.md](CONTRIBUTING.md) says how to add a translation.
 - Learn Kinetica: short tips from the basics up.
 
@@ -458,8 +497,8 @@ channel can install and update over the other.
 
 - A new language is a word list, its word pairs and a registration:
   [ADDING_A_LANGUAGE.md](ADDING_A_LANGUAGE.md). Romanian arrived this way.
-- The settings are in English and Italian; [CONTRIBUTING.md](CONTRIBUTING.md) says how to add a
-  third language.
+- The settings are in English, Italian and Brazilian Portuguese;
+  [CONTRIBUTING.md](CONTRIBUTING.md) says how to add another language.
 - A word it keeps getting wrong, or an app where something breaks: open an
   [issue](https://github.com/EZ-eta/kinetica/issues) with the app's name and what you typed.
 
@@ -588,7 +627,10 @@ en, it, es, pl, cs, nl, de, fr, no, ro, pt, pt_pt, ru, uk, he and ar. `--tail` w
 
 - Word frequencies: [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords)
   (OpenSubtitles 2018), MIT. The 50k list per language; Ukrainian and European Portuguese from the
-  full list, European Portuguese with its old spellings moved to the 1990 ones.
+  full list, European Portuguese with its old spellings moved to the 1990 ones and its hyphenated
+  words (`diz-me`, `bem-vindo`) added on top. The Brazilian list has no hyphen in it: its hyphenated
+  words (`segunda-feira`, `diga-me`) and their counts are estimated from Tatoeba. A German row Tatoeba saw too rarely takes the
+  capital of its head noun.
 - Tail lists (`*_tail.txt`, de, nl, no, pl, it): the full list's next rows, up to 100 000, seen 5
   times or more, words the English list holds left out. Decoded beside the main list, whose lead
   stays. A German compound Tatoeba never saw takes the capital of its head noun.

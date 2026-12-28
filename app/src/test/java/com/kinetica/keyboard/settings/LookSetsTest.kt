@@ -25,6 +25,7 @@
 package com.kinetica.keyboard.settings
 
 import android.content.res.Configuration
+import com.kinetica.keyboard.ui.KeyBorder
 import com.kinetica.keyboard.ui.SwipeLook
 import com.kinetica.keyboard.ui.TrailLook
 import org.junit.Assert.assertEquals
@@ -61,6 +62,8 @@ class LookSetsTest {
                 Prefs.LOOK_SETS to true,
                 Prefs.nightTwin(Prefs.THEME_BRIGHTNESS) to "light",
                 Prefs.nightTwin(Prefs.THEME_COLOR_HEX) to "#112233",
+                Prefs.nightTwin(Prefs.THEME_EXACT) to true,
+                Prefs.nightTwin(Prefs.KEY_SPECIAL_SHADE) to 0,
                 Prefs.nightTwin(Prefs.BACKDROP) to "42",
                 Prefs.nightTwin(Prefs.BACKDROP_CROP) to "0.1,0.1,0.9,0.9",
                 Prefs.nightTwin(Prefs.BACKDROP_CROP_LANDSCAPE) to "0.2,0.2,0.8,0.8",
@@ -72,11 +75,19 @@ class LookSetsTest {
                 Prefs.nightTwin(Prefs.TRAIL_ALPHA) to 50,
                 Prefs.nightTwin(Prefs.KEY_BORDERS) to true,
                 Prefs.nightTwin(Prefs.KEY_BORDER_WIDTH) to 3,
+                Prefs.nightTwin(Prefs.KEY_BORDER_OWN) to true,
+                Prefs.nightTwin(Prefs.KEY_BORDER_COLOR_HEX) to "#FF00AA",
+                Prefs.nightTwin(Prefs.KEY_TEXT_OWN) to true,
+                Prefs.nightTwin(Prefs.KEY_BORDER_STYLE) to "gradient",
+                Prefs.nightTwin(Prefs.KEY_BORDER_COLOR2_HEX) to "#0000FF",
+                Prefs.nightTwin(Prefs.KEY_TEXT_COLOR_HEX) to "#00FF00",
             ),
         )
         val c = KeyboardConfig.from(p, systemNight = true)
         assertEquals("light", c.themeBrightness)
         assertEquals(0xFF112233.toInt(), c.themeColor)
+        assertEquals(true, c.themeExact)
+        assertEquals(0, c.keySpecialShade)
         assertEquals("42", c.backdropStamp)
         assertEquals("0.1,0.1,0.9,0.9", c.backdropCrop)
         assertEquals("0.2,0.2,0.8,0.8", KeyboardConfig.from(p, landscape = true, systemNight = true).backdropCrop)
@@ -88,11 +99,19 @@ class LookSetsTest {
         assertEquals(4, c.trailWidthDp)
         assertEquals(50, c.trailAlphaPct)
         assertEquals(3, c.keyBorderDp)
+        assertEquals(0xFFFF00AA.toInt(), c.keyBorderColor)
+        assertEquals(0xFF00FF00.toInt(), c.keyTextColor)
+        assertEquals(KeyBorder.Style.GRADIENT, c.keyBorderStyle)
+        assertEquals(0xFF0000FF.toInt(), c.keyBorderColor2)
         // The day look is untouched by the night one.
         val day = KeyboardConfig.from(p, systemNight = false)
         assertEquals(Prefs.DEFAULT_THEME_BRIGHTNESS, day.themeBrightness)
         assertEquals("", day.backdropStamp)
         assertEquals(0, day.keyBorderDp)
+        assertEquals(null, day.keyBorderColor)
+        assertEquals(null, day.keyTextColor)
+        assertEquals(KeyBorder.Style.ONE, day.keyBorderStyle)
+        assertEquals(false, day.themeExact)
         assertEquals(TrailLook.WIDTH_DEFAULT, day.trailWidthDp)
     }
 

@@ -151,6 +151,8 @@ class OrientationSizesTest {
                 val ref = Prefs.postureKey(k, if (k in Prefs.ARRANGEMENT_KEYS) Posture.OUTER_SIDEWAYS else outer)
                 val key = Prefs.postureKey(k, posture)
                 for (attr in listOf("android:defaultValue", "android:max", "app:min", "android:entryValues")) {
+                    // The one difference: a large screen's bar goes higher (aLargeScreenBarGoesHigherThanAPhones).
+                    if (k == Prefs.SUGGESTION_BAR_DP && attr == "android:max") continue
                     assertEquals("$key $attr", attr(xml, ref, attr), attr(xml, key, attr))
                 }
             }
@@ -182,6 +184,23 @@ class OrientationSizesTest {
         val prefs = MapPrefs(mapOf(Prefs.SUGGESTION_BAR_DP to 16, twin to 16))
         assertEquals(16, KeyboardConfig.from(prefs, landscape = true).suggestionBarDp)
         assertEquals(24, KeyboardConfig.from(prefs, landscape = false).suggestionBarDp)
+    }
+
+    /** A tablet user asked for larger recent words: a large screen's bar may grow to 96 dp, a phone's to 72. */
+    @Test
+    fun aLargeScreenBarGoesHigherThanAPhones() {
+        val xml = read("src/main/res/xml/keyboard_prefs.xml")
+        for (posture in Posture.values()) {
+            val key = Prefs.postureKey(Prefs.SUGGESTION_BAR_DP, posture)
+            assertEquals(key, BarMetrics.maxDp(posture.inner).toInt().toString(), attr(xml, key, "android:max"))
+        }
+        assertEquals(96f, BarMetrics.maxDp(inner = true), 0f)
+        assertEquals(BarMetrics.MAX_DP, BarMetrics.maxDp(inner = false), 0f)
+        val tall = MapPrefs(Posture.values().associate { Prefs.postureKey(Prefs.SUGGESTION_BAR_DP, it) to 96 })
+        for (posture in Posture.values()) {
+            val dp = KeyboardConfig.from(tall, posture, landscape = posture.sideways).suggestionBarDp
+            assertEquals(posture.name, if (posture.inner) 96 else 72, dp)
+        }
     }
 
     @Test

@@ -157,6 +157,20 @@ spelling; the trie key stays lowercase.
   `Recht`/`recht` both work and the corpus decides which leads.
 - Three control sets guard the thresholds; the generator fails rather than
   write an asset that gets them wrong. Add the language's own controls.
+- A word Tatoeba saw under 5 times takes the capital of its head noun
+  (`Steuerung`, `Körperteile`), unless it is one inflection from a word
+  Tatoeba settles lowercase (`überrede`, `verletzt`). `--compound-capitals`
+  runs it in place over the committed list.
+
+## 5c. Hyphenated words, if the language writes them
+
+European Portuguese writes `diz-me` and `segunda-feira`. The key drops the
+hyphen, so the stroke spells the letters and the display keeps the hyphen.
+`--hyphen-rows` adds them on top of the plain list, so no plain row leaves it;
+price the count floor on `ListSizeProbe` against the list's commonest words.
+
+A source split at the hyphen (Brazilian `pt`) holds none of them: `HYPHEN_TATOEBA_LANGS` counts them
+in Tatoeba on the list's scale, never above the rarest piece's count nor a plain word's on the same key.
 
 ## 5b. Accents left off, if the language has accents
 

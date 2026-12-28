@@ -25,11 +25,17 @@
 package com.kinetica.keyboard.ui
 
 import android.content.Context
+import android.os.Build
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.AbsListView
+import android.widget.BaseAdapter
+import android.widget.GridView
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import com.kinetica.keyboard.R
 
@@ -49,21 +55,17 @@ class EmojiPickerView(
 ) : LinearLayout(context) {
 
     private val categories: List<EmojiCatalog.Group> = groups
-    private val gridScroll = ScrollView(context)
+
+    /**
+     * One grid for every tab, its cells recycled: the symbols tab holds thousands, and a view
+     * for each would stall the keyboard on opening. No selector: a cell answers its own tap.
+     */
+    private val grid = GridView(context).apply { setSelector(android.R.color.transparent) }
     private val density = resources.displayMetrics.density
     private val tabs = LinearLayout(context).apply { orientation = HORIZONTAL }
     private val tabViews = ArrayList<TextView>()
     private val footerViews = ArrayList<TextView>()
     private var shownCategory = 0
-
-    /**
-     * Each tab's grid, built on its first showing and kept: Flags and People hold hundreds of
-     * cells, too many to rebuild on every tab switch. Cleared when the colours change.
-     *
-     * Must stay above the `init` block: initializers run in declaration order, and below it the
-     * map is still null when `init` shows the first tab, which kills the keyboard.
-     */
-    private val grids = HashMap<EmojiCatalog.Group, LinearLayout>()
 
     /** The set's own entries by character, so a recorded emoji keeps its name. */
     private val byChar = HashMap<String, EmojiCatalog.Entry>()
@@ -80,7 +82,16 @@ class EmojiPickerView(
     var extras: List<EmojiCatalog.Group> = emptyList()
         set(value) {
             if (field == value) return
-            for (g in field) grids.remove(g)
+            field = value
+            index(value)
+            rebuildTabs()
+            if (panels().isNotEmpty()) showCategory(shownCategory.coerceIn(0, panels().size - 1))
+        }
+
+    /** Tabs before the set's own: the user's entries, first in the kaomoji pane. Pushed as [extras]. */
+    var leading: List<EmojiCatalog.Group> = emptyList()
+        set(value) {
+            if (field == value) return
             field = value
             index(value)
             rebuildTabs()
@@ -88,7 +99,7 @@ class EmojiPickerView(
         }
 
     /**
-     * The emoji this user picks most, best first, from [EmojiRecents].
+     * The emoji this user picks most, best first, from [EmojiAssets.recents].
      *
      * Pushed when the panel opens, not after every tap, so the first tab never reorders under
      * a finger still tapping. The tab is absent until it has contents, so a fresh install sees
@@ -103,25 +114,23 @@ class EmojiPickerView(
 
     /**
      * The skin tone ([EmojiTone]) every emoji that takes one is shown and typed in. Pushed from the
-     * service; a change builds the grids again.
+     * service; a change draws the cells again.
      */
     var tone: Int = EmojiTone.NONE
         set(value) {
             if (field == value) return
             field = value
-            grids.clear()
             rebuildRecents()
         }
 
     private fun rebuildRecents() {
-        // Filtered like the asset is: a recent picked on another device, or before a
-        // system update removed a font, must not come back as a tofu box. One cell per emoji
-        // as shown: a plain pick from before the tone and a toned one are the same cell.
-        recentEntries = recents.filter { assets.canDraw(it) }
+        // One cell per emoji as shown: a plain pick from before the tone and a toned one are the
+        // same cell. What the font cannot draw is already out ([EmojiAssets.recents]).
+        recentEntries = recents
             .map { byChar[it] ?: EmojiCatalog.Entry(it, "", -1) }
             .distinctBy { assets.shown(it, tone) }
-        recentGroup?.let { grids.remove(it) }
-        recentColumns = recentEntries.minOfOrNull { columnsOf[it.ch] ?: EmojiCatalog.COLUMNS } ?: EmojiCatalog.COLUMNS
+        recentColumns = recentEntries.minOfOrNull { columnsOf[it.ch] ?: EmojiCatalog.COLUMNS }
+            ?.coerceAtLeast(EmojiCatalog.WIDE_COLUMNS) ?: EmojiCatalog.COLUMNS
         recentGroup = null
         rebuildTabs()
         if (panels().isNotEmpty()) showCategory(shownCategory.coerceIn(0, panels().size - 1))
@@ -161,7 +170,7 @@ class EmojiPickerView(
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
         )
 
-        addView(gridScroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
         val bottom = LinearLayout(context).apply { orientation = HORIZONTAL }
         // TextViews, not Buttons: a platform Button takes its colours from the app theme and
@@ -189,11 +198,11 @@ class EmojiPickerView(
      * asset's categories. Recomputed, not stored, so the tab index and the list always agree.
      */
     private fun panels(): List<EmojiCatalog.Group> {
-        if (recentEntries.isEmpty()) return categories + extras
+        if (recentEntries.isEmpty()) return leading + categories + extras
         val recent = recentGroup
             ?: EmojiCatalog.Group(context.getString(R.string.emoji_recent), RECENT_ICON, recentEntries, recentColumns)
                 .also { recentGroup = it }
-        return listOf(recent) + categories + extras
+        return listOf(recent) + leading + categories + extras
     }
 
     /** Shows the tab named [name], if there is one: the action lands on the Kaomoji tab. */
@@ -210,7 +219,7 @@ class EmojiPickerView(
                 text = cat.icon
                 contentDescription = cat.name
                 // A kaomoji icon runs five characters wide: smaller, so the strip still shows several.
-                textSize = if (cat.columns < EmojiCatalog.COLUMNS) 14f else 22f
+                textSize = if (cat.wide) 14f else 22f
                 gravity = Gravity.CENTER
                 setPadding(dp(10), dp(6), dp(10), dp(6))
                 setTextColor(theme.keyText)
@@ -242,8 +251,6 @@ class EmojiPickerView(
             f.setTextColor(theme.keyText)
             f.setBackgroundColor(theme.keySpecial)
         }
-        // The cells take the colour when a grid is built, so the kept ones are built again.
-        grids.clear()
         if (panels().isNotEmpty()) showCategory(shownCategory)
     }
 
@@ -253,49 +260,53 @@ class EmojiPickerView(
     private fun showCategory(index: Int) {
         val shown = panels().getOrNull(index) ?: return
         shownCategory = index
-        gridScroll.removeAllViews()
-        gridScroll.addView(grids.getOrPut(shown) { buildGrid(shown) })
-        gridScroll.scrollTo(0, 0)
+        grid.numColumns = shown.columns
+        grid.isFastScrollEnabled = shown.entries.size > FAST_SCROLL_FROM
+        // A new adapter starts at the top and takes the colours and the tone in use.
+        grid.adapter = Cells(shown)
     }
 
-    private fun buildGrid(shown: EmojiCatalog.Group): LinearLayout {
-        val grid = LinearLayout(context).apply { orientation = VERTICAL }
-        val perRow = shown.columns
+    private inner class Cells(private val group: EmojiCatalog.Group) : BaseAdapter() {
+
         // Kaomoji run wide: three to a row, in text a size a row of them fits.
-        val size = if (perRow < EmojiCatalog.COLUMNS) 18f else 26f
-        var row: LinearLayout? = null
-        for ((i, entry) in shown.entries.withIndex()) {
+        private val size = if (group.wide) 18f else 26f
+
+        override fun getCount(): Int = group.entries.size
+
+        override fun getItem(position: Int): EmojiCatalog.Entry = group.entries[position]
+
+        override fun getItemId(position: Int): Long = position.toLong()
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val cell = convertView as? TextView ?: newCell()
+            val entry = getItem(position)
             val ch = assets.shown(entry, tone)
-            if (i % perRow == 0) {
-                row = LinearLayout(context).apply { orientation = HORIZONTAL }
-                grid.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            }
-            row?.addView(
-                TextView(context).apply {
-                    text = ch
-                    textSize = size
-                    maxLines = 1
-                    gravity = Gravity.CENTER
-                    setPadding(0, dp(6), 0, dp(6))
-                    setTextColor(theme.keyText)
-                    setOnClickListener { onEmoji(ch) }
-                },
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f),
-            )
+            cell.text = ch
+            cell.setOnClickListener { onEmoji(ch) }
+            return cell
         }
-        // Pad the last row so cells keep equal width.
-        val last = grid.getChildAt(grid.childCount - 1) as? LinearLayout
-        if (last != null) {
-            while (last.childCount < perRow) {
-                last.addView(TextView(context), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            }
+
+        /** Every cell one height: the grid measures a row by one cell, and scripts differ in theirs. */
+        private fun newCell(): TextView = TextView(context).apply {
+            textSize = size
+            maxLines = 1
+            // An entry of the user's own can be longer than its cell.
+            if (group.wide) ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(6))
+            setTextColor(theme.keyText)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isFallbackLineSpacing = false
+            val line = paint.fontMetricsInt.let { it.bottom - it.top }
+            layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, line + dp(12))
         }
-        return grid
     }
 
     private companion object {
         /** Marks the frequently-used tab. A star, not a clock: it is ordered by
          *  how often an emoji is used, not by when it last was. */
         const val RECENT_ICON = "\u2605"
+
+        /** Cells past which the grid shows a handle to drag: more than any emoji tab holds. */
+        const val FAST_SCROLL_FROM = 1000
     }
 }

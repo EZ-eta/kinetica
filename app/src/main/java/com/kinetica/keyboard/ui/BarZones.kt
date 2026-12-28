@@ -71,7 +71,7 @@ object BarZones {
     /**
      * Compact spacing: a page holds words at their own width with [gap] between them, greedy from
      * the left. The tap targets are no longer equal, so the leading words get a word-sized target
-     * rather than a fifth of the bar; [compactLayout] gives each the gap's half on either side.
+     * rather than a fifth of the bar; [compactLayout] places them.
      */
     fun compactPages(widths: List<Float>, available: Float, gap: Float, maxZones: Int): List<Int> {
         if (widths.isEmpty()) return emptyList()
@@ -107,15 +107,16 @@ object BarZones {
     }
 
     /**
-     * Compact spacing: the words at their own [widths] with [gap] between them, the group
-     * centred. A boundary falls midway through each gap and the outer two on the bar's edges, so
-     * every touch lands on a word. A single word wider than the bar centres and is ellipsized.
+     * Compact spacing: the words at their own [widths], the room left over shared alike, half a
+     * share on each side of a word. Kept at the two ends it widened the first and last words only.
+     * The zones meet midway between two words, so every touch lands on one. A single word
+     * wider than the bar centres and is ellipsized.
      */
-    fun compactLayout(widths: List<Float>, available: Float, gap: Float): Layout {
+    fun compactLayout(widths: List<Float>, available: Float): Layout {
         val n = widths.size
         if (n <= 1) return equalLayout(1, available)
-        val total = widths.sum() + gap * (n - 1)
-        var x = ((available - total) / 2f).coerceAtLeast(0f)
+        val gap = ((available - widths.sum()) / n).coerceAtLeast(0f)
+        var x = gap / 2f
         val bounds = FloatArray(n + 1)
         val centers = FloatArray(n)
         for (i in 0 until n) {

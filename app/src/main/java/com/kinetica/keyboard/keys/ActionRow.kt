@@ -344,7 +344,7 @@ object ActionRow {
         EditorAction.NEXT_LANGUAGE ->
             languageSwitch(before.languages, before.language, before.shown)?.let { Notice.Language(it) }
         EditorAction.ONE_HANDED ->
-            Notice.Layout(oneHandedToggle(before.layoutMode, before.rememberedOneHanded).mode)
+            Notice.Layout(oneHandedNext(before.oneHandedAction, before.layoutMode, before.rememberedOneHanded).mode)
         EditorAction.UNDO, EditorAction.REDO, EditorAction.PASTE, EditorAction.COPY,
         EditorAction.CUT, EditorAction.SELECT_ALL, EditorAction.RETYPE, EditorAction.EXPANDIFY,
         EditorAction.DATE, EditorAction.TIME, EditorAction.STAMP, EditorAction.ENTER, EditorAction.COPY_LINE,
@@ -363,6 +363,8 @@ object ActionRow {
         val language: String,
         val layoutMode: String,
         val rememberedOneHanded: String?,
+        /** What the one-handed button does: [ONE_HANDED_TOGGLE] or [ONE_HANDED_CYCLE]. */
+        val oneHandedAction: String = ONE_HANDED_TOGGLE,
         val nextWord: Boolean = false,
         val recentWords: Boolean = false,
         val numberRow: Boolean = false,
@@ -436,7 +438,31 @@ object ActionRow {
             OneHanded(FULL, current)
         }
 
+    /**
+     * The one-handed cycle: left, right, full width, then left again.
+     *
+     * Left comes first so the press after full width reaches the side the toggle never offers
+     * by default. Any mode outside the three (split, an anchored board) starts the cycle at
+     * left. The side shown is remembered, so switching back to the toggle keeps the last side.
+     */
+    fun oneHandedCycle(current: String): OneHanded = when (current) {
+        ONE_HANDED_LEFT -> OneHanded(DEFAULT_ONE_HANDED, DEFAULT_ONE_HANDED)
+        DEFAULT_ONE_HANDED -> OneHanded(FULL, DEFAULT_ONE_HANDED)
+        else -> OneHanded(ONE_HANDED_LEFT, ONE_HANDED_LEFT)
+    }
+
+    /** The button's next mode under the chosen [action], toggle unless it names the cycle. */
+    fun oneHandedNext(action: String, current: String, remembered: String?): OneHanded =
+        if (action == ONE_HANDED_CYCLE) oneHandedCycle(current) else oneHandedToggle(current, remembered)
+
     const val FULL = "full"
+
+    /** Left-anchored, "one-handed, left" in the settings list. */
+    const val ONE_HANDED_LEFT = "one_handed_left"
+
+    /** `pref_one_handed_action` values. */
+    const val ONE_HANDED_TOGGLE = "toggle"
+    const val ONE_HANDED_CYCLE = "cycle"
 
     /** Right-anchored, the mode named "one-handed, right" in the settings list. */
     const val DEFAULT_ONE_HANDED = "one_handed"

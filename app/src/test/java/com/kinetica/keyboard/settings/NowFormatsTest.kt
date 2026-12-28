@@ -166,7 +166,7 @@ class NowFormatsTest {
     @Test
     fun theListsOfferEveryChoiceAndShipTheCodeDefault() {
         val arrays = res("values/arrays.xml")
-        val it = res("values-it/arrays.xml")
+        val translated = listOf("values-it", "values-pt-rBR").map { res("$it/arrays.xml") }
         val prefs = res("xml/keyboard_prefs.xml")
         val lists = listOf(
             Triple("date_style", Prefs.DATE_STYLE, NowPreset.Kind.DATE) to Prefs.DEFAULT_DATE_STYLE,
@@ -178,7 +178,7 @@ class NowFormatsTest {
             val values = items(arrays, "${name}_values")
             assertEquals(name, kind.choices.map { it.value }, values)
             assertEquals(name, values.size, items(arrays, "${name}_entries").size)
-            assertEquals(name, values.size, items(it, "${name}_entries").size)
+            for (t in translated) assertEquals(name, values.size, items(t, "${name}_entries").size)
             val default = Regex("""android:key="$key"[^>]*?android:defaultValue="([^"]+)"""")
                 .find(prefs)?.groupValues?.get(1)
             assertEquals(name, codeDefault, default)

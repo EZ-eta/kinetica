@@ -111,6 +111,12 @@ class SuggestionBarView @JvmOverloads constructor(
         /** A lift that picked, swapped or was refused, for the DEV trace; sent only while it records. */
         fun onBarLift(lift: BarLift) {}
 
+        /**
+         * Asked first at every lift: true when the touch was a letter aimed at the key below (`BarEdgeKey`), which
+         * the listener has typed; the bar then does nothing with it. In the bar's own pixels and touch times.
+         */
+        fun onBarEdgeTap(lift: BarLift): Boolean = false
+
         /** An emoji cell after the words was tapped: [emoji] takes the word's place. */
         fun onEmojiForWord(emoji: String) {}
 
@@ -297,6 +303,16 @@ class SuggestionBarView @JvmOverloads constructor(
             }
         }
 
+    /** Recent columns as narrow as their words, instead of a thumb's width at least. */
+    var compactRecent = false
+        set(value) {
+            if (field != value) {
+                field = value
+                recentWidthsFor = null
+                invalidate()
+            }
+        }
+
     /** A word too wide for its place keeps its start and its end, cut in the middle. */
     var middleCut = false
         set(value) {
@@ -405,7 +421,8 @@ class SuggestionBarView @JvmOverloads constructor(
         // A recent column's cell arms too: with recent words on, the word just committed
         // lives only there.
         val target = when {
-            zone >= 0 -> wordAt(zone)?.takeIf { it.word == downWord }
+            // A calculator result has no weight to slide.
+            zone >= 0 -> wordAt(zone)?.takeIf { it.word == downWord && !it.mark.result }
             zone == ZONE_RECENT && BarAdjust.recentCellAdjustable(recentDownCell, RECENT_ROWS) ->
                 recentCellSuggestion(recentDownCell)?.takeIf { it.word == downWord }
             else -> null
@@ -454,6 +471,12 @@ class SuggestionBarView @JvmOverloads constructor(
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
     }
+
+    // Each recent column's width, and what it was measured for: read several times a frame.
+    private var recentWidths = FloatArray(0)
+    private var recentWidthsFor: List<RecentColumn>? = null
+    private var recentWidthsBar = 0
+    private var recentWidthsText = 0f
     private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     // The corrections beside the next words, in the accent, so they do not read as predictions.
     private val besidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -641,13 +664,11 @@ class SuggestionBarView @JvmOverloads constructor(
      * changes, so neither onDraw nor onTouchEvent measures text on every frame or move event.
      */
     private fun pageSizes(): List<Int> {
-        // Everything that changes wordsWidth is in the key, the retype button included, or
-        // the partition would stay sized for the old width.
-        val key = words.hashCode() * 31 * 31 + width * 31 + height +
-            (if (retypeButton) 7919 else 0) + (if (shortcutsButtonShown()) 7907 else 0) + retypeButtonDp +
-            emojiShown().size * 7901 +
-            recent.size * 131 + (tallFactor * 100).toInt() +
-            (textScale * 1000).toInt() * 17 + (if (compactWords) 104729 else 0)
+        // The words' own width is in the key: a recent column takes its word's, so it moves with
+        // no setting changed, and the partition would stay sized for the old one.
+        val key = words.hashCode() * 31 * 31 + wordsWidth().toBits() * 31 + height +
+            (tallFactor * 100).toInt() + (textScale * 1000).toInt() * 17 +
+            (if (compactWords) 104729 else 0) + (if (badgesWhileAdjusting) 7919 else 0)
         if (key != zoneKey) {
             zoneKey = key
             zoneWidthsCache = zoneWidths()
@@ -669,13 +690,14 @@ class SuggestionBarView @JvmOverloads constructor(
         val start = pageStart()
         val widths = zoneWidthsCache.subList(start, (start + vis.size).coerceAtMost(zoneWidthsCache.size))
         if (widths.size != vis.size) return BarZones.equalLayout(vis.size, wordsWidth())
-        return BarZones.compactLayout(widths, wordsWidth(), compactGap())
+        return BarZones.compactLayout(widths, wordsWidth())
     }
 
     /**
      * What each word needs of its zone: its drawn width, the padding [fit] reserves, and for a
-     * badged word the badge's reach, counted on both sides because the text is centred. Measured
-     * with the bold paint, the widest a word is ever drawn.
+     * badged word the badge's reach, counted on both sides because the text is centred. A badge
+     * shown only during a slide takes the gap instead: its room was 21 dp empty beside every learned
+     * word. Measured with the bold paint, the widest a word is ever drawn.
      */
     private fun zoneWidths(): List<Float> {
         val h = rowHeight()
@@ -684,7 +706,7 @@ class SuggestionBarView @JvmOverloads constructor(
         val pad = TEXT_INSET_DP * density * orn
         val badge = 2f * (BADGE_GAP_DP + BADGE_REACH_DP) * density * orn
         return words.map {
-            primaryPaint.measureText(it.word) + pad + (if (it.tier > 0) badge else 0f) + markReach(it.mark, primaryPaint, orn)
+            primaryPaint.measureText(it.word) + pad + (if (it.tier > 0 && !badgesWhileAdjusting) badge else 0f) + markReach(it.mark, primaryPaint, orn)
         }
     }
 
@@ -851,6 +873,28 @@ class SuggestionBarView @JvmOverloads constructor(
         }
         if (vis.isEmpty()) return
         val layout = pageLayout(vis)
+        // Bold goes to the overall top candidate (with the switch, the word space writes, or
+        // none), or the committed word, on whatever page it falls.
+        fun emphasizedAt(i: Int): Boolean {
+            val fullIdx = pageStart() + i
+            return if (correctionMode) fullIdx == selectedIndex else fullIdx == besideZones + boldAt
+        }
+        val paints = List(vis.size) { i ->
+            val fullIdx = pageStart() + i
+            when {
+                fullIdx < besideZones -> besidePaint
+                // A calculator result reads as an answer, not a word: accent, never bold.
+                vis[i].mark.result -> besidePaint
+                emphasizedAt(i) -> primaryPaint
+                else -> textPaint
+            }
+        }
+        // The page's words fitted together, so two whose cuts read alike stay apart.
+        val fitted = fitAll(
+            vis.map { it.word },
+            paints,
+            List(vis.size) { i -> layout.bounds[i + 1] - layout.bounds[i] - markReach(vis[i].mark, paints[i], orn) },
+        )
 
         for (i in vis.indices) {
             val s = vis[i]
@@ -858,9 +902,7 @@ class SuggestionBarView @JvmOverloads constructor(
             val left = layout.bounds[i]
             val zoneW = layout.bounds[i + 1] - left
             val cx = layout.centers[i]
-            // Bold goes to the overall top candidate (with the switch, the word space writes, or
-            // none), or the committed word, on whatever page it falls.
-            val emphasized = if (correctionMode) fullIdx == selectedIndex else fullIdx == besideZones + boldAt
+            val emphasized = emphasizedAt(i)
             if (correctionMode && fullIdx == selectedIndex) {
                 val pad = 4f * density * orn
                 // Compact zones run to the bar's edges; the chip hugs the word instead.
@@ -873,15 +915,13 @@ class SuggestionBarView @JvmOverloads constructor(
                 val corner = 6f * density * orn
                 canvas.drawRoundRect(zoneRect, corner, corner, chipPaint)
             }
-            val paint = when {
-                fullIdx < besideZones -> besidePaint
-                emphasized -> primaryPaint
-                else -> textPaint
-            }
-            val shown = fit(s.word, paint, zoneW - markReach(s.mark, paint, orn))
+            val paint = paints[i]
+            val shown = fitted[i]
             canvas.drawText(shown, cx, baseY, paint)
             // Left of the word, its top on the word's: the badge holds the right.
             s.mark.glyph?.let { glyph ->
+                // Sized per word: the widths above measured every word's mark first.
+                markPaint.textSize = paint.textSize * MARK_TEXT_FRACTION
                 val markX = cx - paint.measureText(shown) / 2f - MARK_GAP_DP * density * orn
                 canvas.drawText(glyph, markX, baseY + paint.ascent() - markPaint.ascent(), markPaint)
             }
@@ -937,18 +977,26 @@ class SuggestionBarView @JvmOverloads constructor(
      */
     private fun drawRecent(canvas: Canvas, h: Float) {
         if (recent.isEmpty()) return
-        val colW = recentColumnWidth()
+        val widths = recentWidths()
         val rowH = h / RECENT_ROWS
-        val size = BarMetrics.textSize(rowH, recentTextScale) * BarMetrics.RECENT_TEXT_SCALE
+        val size = recentTextPx()
         textPaint.textSize = size
         primaryPaint.textSize = size
         val orn = BarMetrics.scale(rowHeight(), density)
         val pad = 3f * density * orn
         val corner = 6f * density * orn
+        var left = 0f
         for ((c, col) in recent.withIndex()) {
-            val left = c * colW
+            val colW = widths[c]
             val cx = left + colW / 2f
             val cells = arrayOf(col.above, col.word, col.below)
+            // A column's three cells fitted together: similar words cut alike would read as one.
+            val present = (0 until RECENT_ROWS).filter { cells[it] != null }
+            val fitted = fitAll(
+                present.map { cells[it]!! },
+                present.map { if (it == 1) primaryPaint else textPaint },
+                present.map { colW },
+            )
             for (r in 0 until RECENT_ROWS) {
                 val word = cells[r] ?: continue
                 val top = r * rowH
@@ -958,7 +1006,7 @@ class SuggestionBarView @JvmOverloads constructor(
                     canvas.drawRoundRect(zoneRect, corner, corner, chipPaint)
                 }
                 val y = top + rowH / 2f - (paint.descent() + paint.ascent()) / 2f
-                val shown = fit(word, paint, colW)
+                val shown = fitted[present.indexOf(r)]
                 canvas.drawText(shown, cx, y, paint)
                 // The badge previews the slide while this cell is held.
                 val cell = c * RECENT_ROWS + r
@@ -978,6 +1026,7 @@ class SuggestionBarView @JvmOverloads constructor(
                 }
             }
             canvas.drawRect(left + colW - 1f, h * 0.1f, left + colW + 1f, h * 0.9f, dividerPaint)
+            left += colW
         }
     }
 
@@ -1034,6 +1083,11 @@ class SuggestionBarView @JvmOverloads constructor(
                 badgePaint,
             )
         }
+    }
+
+    private fun fitAll(words: List<String>, paints: List<Paint>, widths: List<Float>): List<String> {
+        val inset = TEXT_INSET_DP * density * BarMetrics.scale(rowHeight(), density)
+        return BarFit.fitGroup(words, widths.map { it - inset }, middleCut) { i, w -> paints[i].measureText(w) }
     }
 
     private fun fit(word: String, paint: Paint, maxW: Float): String {
@@ -1136,6 +1190,22 @@ class SuggestionBarView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP -> {
                 longPressHandler.removeCallbacks(reinforceRunnable)
+                // A letter aimed at the top row that landed on the bar's edge: typed below, never picked or swapped.
+                // A hold that armed is no tap.
+                if (!adjustArmed && listener?.onBarEdgeTap(
+                        BarLift(
+                            "key", "edge", downZoneName, recentDownCell, -1, downX, downY, ev.x, ev.y, width, height,
+                            downTime, ev.eventTime,
+                        ),
+                    ) == true
+                ) {
+                    resetAdjust()
+                    pageSwipeConsumed = false
+                    downZone = -1
+                    recycleTracker()
+                    invalidate()
+                    return true
+                }
                 // A recent cell is never a correction pick, so its hold in place reinforces.
                 val correcting = (correctionMode || isBesideZone(adjustZone)) && adjustZone >= 0
                 if (adjustArmed && BarAdjust.appliesOnLift(correcting, adjustSteps)) {
@@ -1783,18 +1853,53 @@ class SuggestionBarView @JvmOverloads constructor(
     /** One row's height: the bar's own unless [tallFactor] made room for recent words. */
     private fun rowHeight(): Float = height / tallFactor.coerceAtLeast(1f)
 
-    private fun recentColumnWidth(): Float = width * RECENT_COLUMN_FRACTION
+    /** The recent rows' text size: a third of the bar each. */
+    private fun recentTextPx(): Float =
+        BarMetrics.textSize(height.toFloat() / RECENT_ROWS, recentTextScale) * BarMetrics.RECENT_TEXT_SCALE
+
+    /**
+     * Each recent column's width: its widest word and the badge's room on both sides, as it is
+     * centred; with [compactRecent] off, a thumb's margin more.
+     */
+    private fun recentWidths(): FloatArray {
+        val size = recentTextPx()
+        if (recentWidthsFor === recent && recentWidthsBar == width && recentWidthsText == size) return recentWidths
+        recentWidthsFor = recent
+        recentWidthsBar = width
+        recentWidthsText = size
+        val badge = 2f * (BADGE_GAP_DP + BADGE_REACH_DP) * density * BarMetrics.scale(rowHeight(), density)
+        val room = badge + if (compactRecent) 0f else BarMetrics.RECENT_COLUMN_ROOMY_PAD_DP * density
+        val least = density *
+            if (compactRecent) BarMetrics.RECENT_COLUMN_MIN_DP else BarMetrics.RECENT_COLUMN_ROOMY_MIN_DP
+        // Asked while the live words draw with the same paints: their size is put back.
+        val textSize = textPaint.textSize
+        val primarySize = primaryPaint.textSize
+        textPaint.textSize = size
+        primaryPaint.textSize = size
+        recentWidths = FloatArray(recent.size) { c ->
+            val col = recent[c]
+            val word = maxOf(
+                col.above?.let { textPaint.measureText(it) } ?: 0f,
+                primaryPaint.measureText(col.word),
+                col.below?.let { textPaint.measureText(it) } ?: 0f,
+            )
+            BarMetrics.recentColumnPx(width.toFloat(), size, word + room, least)
+        }
+        textPaint.textSize = textSize
+        primaryPaint.textSize = primarySize
+        return recentWidths
+    }
 
     /** Width the shortcuts button takes off the left edge, or 0 when it is not shown; as [retypeWidth]. */
     private fun shortcutsWidth(): Float =
         if (shortcutsButtonShown()) (retypeButtonDp * density).coerceAtMost(width / 4f) else 0f
 
     /** Where the live words start: right of the shortcuts button and the recent-word columns. */
-    private fun wordsLeft(): Float = shortcutsWidth() + recent.size * recentColumnWidth()
+    private fun wordsLeft(): Float = shortcutsWidth() + recentWidths().sum()
 
     /** Column times [RECENT_ROWS] plus row, for a touch inside the recent-word columns. */
     private fun recentCellAt(x: Float, y: Float): Int {
-        val col = ((x - shortcutsWidth()) / recentColumnWidth()).toInt().coerceIn(0, (recent.size - 1).coerceAtLeast(0))
+        val col = BarMetrics.recentColumnAt(x - shortcutsWidth(), recentWidths())
         val row = (y / (height.toFloat() / RECENT_ROWS)).toInt().coerceIn(0, RECENT_ROWS - 1)
         return col * RECENT_ROWS + row
     }
@@ -1871,9 +1976,6 @@ class SuggestionBarView @JvmOverloads constructor(
 
         /** Rows in a recent-word column: the candidate above, the word, the next below. */
         const val RECENT_ROWS = 3
-
-        /** Bar width each recent-word column takes: two leave three fifths to the live words. */
-        const val RECENT_COLUMN_FRACTION = 0.2f
 
         /** Vertical travel that makes a touch on a recent column a swap, not a tap. */
         const val RECENT_SWIPE_DP = 16f

@@ -26,11 +26,18 @@ package com.kinetica.keyboard.ui
 
 /**
  * What a bar word is to the dictionaries, drawn beside it when the marks are on: a bundled word has
- * none, a learned or added one `C`, an unknown one `+` when its commit learns it, else `?`.
+ * none, a learned or added one `C`, an unknown one `+` when its commit learns it, else `?`. A
+ * calculator result is marked `=`, or `≈` when rounded, whatever the switch.
  */
 enum class BarMark(val glyph: String?) {
     NONE(null),
     LEARN("+"),
     UNKNOWN("?"),
     PERSONAL("C"),
+    RESULT("="),
+    ROUNDED("≈"),
+    ;
+
+    /** A calculator result, drawn in the accent colour and never weighted. */
+    val result: Boolean get() = this == RESULT || this == ROUNDED
 }

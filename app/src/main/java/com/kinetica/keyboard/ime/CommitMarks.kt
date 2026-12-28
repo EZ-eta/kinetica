@@ -135,3 +135,7 @@ internal class CommitMarks {
  */
 internal fun armsLesson(mark: CommitMarks.Mark, fragment: String): Boolean =
     mark.lesson != null && (mark.spaced || fragment.length < mark.word.length)
+
+/** Whether [word], ending at [cursor], is what backspace left of the newest commit, by its place ([CommitMarks.reopened]). */
+internal fun leftOfCommit(marks: CommitMarks, cursor: Int, word: String): Boolean =
+    marks.reopened(cursor - word.length, word) != null

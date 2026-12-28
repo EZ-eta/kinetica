@@ -1,0 +1,9 @@
+Calculator: a typed sum shows its result on the bar
+Words before the lift: the bar shows the word you are still swiping
+Theme presets: Catppuccin, Rosé Pine, Kanagawa, Nord, Dracula, Gruvbox, Tokyo Night
+Own text colour; rainbow and gradient key borders
+Motion: ripple, word glow, surface, border drift
+One-handed shortcut can cycle left, right, full
+Every Unicode symbol, and your own kaomoji
+Portuguese hyphenated words
+Settings in Brazilian Portuguese

@@ -73,7 +73,7 @@ class TailWordSourceTest {
     @Test
     fun theReopenReadsTheTailCaseAside() {
         val reopen = ImeSources.declaring("internal class WordReopen(").text
-        assertTrue(reopen.contains("it.isWordIgnoringCase(word) || it.holdsInTail(word, ignoringCase = true)"))
+        assertTrue(reopen.contains("it.isWordIgnoringCase(w) || it.holdsInTail(w, ignoringCase = true)"))
     }
 
     @Test

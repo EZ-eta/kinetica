@@ -47,6 +47,86 @@ object BarFit {
         return if (middle) middleCut(word, maxW, measure) else endCut(word, maxW, measure)
     }
 
+    /**
+     * [words] as they fit side by side, each in its own width and measure. Words whose cuts read
+     * alike (`Recommending`, `Reconnecting`, `Recognising` all `Reco…ing`) move the cut to keep
+     * the first letter that tells them apart, at the start or the end; a group with no such clash
+     * is shown as [fit] shows each word.
+     */
+    fun fitGroup(
+        words: List<String>,
+        widths: List<Float>,
+        middle: Boolean,
+        measure: (Int, String) -> Float,
+    ): List<String> {
+        val shown = MutableList(words.size) { i -> fit(words[i], widths[i], middle) { measure(i, it) } }
+        val cut = words.indices.filter { shown[it] != words[it] }
+        if (cut.size < 2) return shown
+        for (group in cut.groupBy { shown[it].lowercase() }.values) {
+            if (group.size < 2) continue
+            for (i in group) {
+                // The same word in two cases is one word: nothing to tell apart.
+                val others = group.filter { !words[it].equals(words[i], ignoreCase = true) }
+                if (others.isEmpty()) continue
+                val points = words[i].codePoints().toArray()
+                val folded = fold(words[i])
+                var head = 0
+                var tail = 0
+                for (o in others) {
+                    val other = fold(words[o])
+                    head = maxOf(head, sharedStart(folded, other))
+                    tail = maxOf(tail, sharedEnd(folded, other))
+                }
+                val pick = candidates(points, head + 1, tail + 1, middle, words[i], widths[i]) { measure(i, it) }
+                    .firstOrNull { c -> words.indices.none { it != i && shown[it].equals(c, ignoreCase = true) } }
+                if (pick != null) shown[i] = pick
+            }
+        }
+        return shown
+    }
+
+    /**
+     * Cuts that keep [needHead] letters of the start or [needTail] of the end, in that order, each
+     * filling the rest of [maxW] from the other side; under the end cut, the middle cut last.
+     */
+    private fun candidates(
+        points: IntArray,
+        needHead: Int,
+        needTail: Int,
+        middle: Boolean,
+        word: String,
+        maxW: Float,
+        measure: (String) -> Float,
+    ): Sequence<String> = sequence {
+        val n = points.size
+        fun cut(head: Int, tail: Int) = String(points, 0, head) + ELLIPSIS + String(points, n - tail, tail)
+        if (needHead < n) {
+            // The end cut keeps no end; the middle cut fills the end, as long as it fits.
+            val tails = if (middle) (n - needHead - 1 downTo 0) else (0..0)
+            val heads = if (middle) (needHead..needHead) else (n - 1 downTo needHead)
+            heads.flatMap { h -> tails.map { t -> cut(h, t) } }.firstOrNull { measure(it) <= maxW }?.let { yield(it) }
+        }
+        if (needTail < n) {
+            (n - needTail - 1 downTo 1).map { h -> cut(h, needTail) }.firstOrNull { measure(it) <= maxW }?.let { yield(it) }
+        }
+        if (!middle) middleCut(word, maxW, measure).takeIf { measure(it) <= maxW }?.let { yield(it) }
+    }
+
+    /** Lowercase a code point at a time, so indices stay those of the word as written. */
+    private fun fold(word: String): IntArray = word.codePoints().map { Character.toLowerCase(it) }.toArray()
+
+    private fun sharedStart(a: IntArray, b: IntArray): Int {
+        var k = 0
+        while (k < a.size && k < b.size && a[k] == b[k]) k++
+        return k
+    }
+
+    private fun sharedEnd(a: IntArray, b: IntArray): Int {
+        var k = 0
+        while (k < a.size && k < b.size && a[a.size - 1 - k] == b[b.size - 1 - k]) k++
+        return k
+    }
+
     private fun endCut(word: String, maxW: Float, measure: (String) -> Float): String {
         var s = word
         while (s.length > END_MIN && measure("$s$ELLIPSIS") > maxW) {

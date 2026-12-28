@@ -57,6 +57,34 @@ class ThemePreviewView @JvmOverloads constructor(
             invalidate()
         }
 
+    /** The keys' line's own colour, or null for the theme's, as the keyboard draws it. */
+    var keyBorderColor: Int? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** How the line's colour runs across the row, as the keyboard draws it. */
+    var keyBorderStyle = KeyBorder.Style.ONE
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** The line's gradient second colour. */
+    var keyBorderColor2 = 0
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** A palette look's colours ([ThemePalette.swatches]), drawn as a strip under the keys; null for none. */
+    var swatches: IntArray? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     /** The keys' line in dp, 0 = off, as the keyboard draws it. */
     var keyBorderDp = 0
         set(value) {
@@ -95,7 +123,10 @@ class ThemePreviewView @JvmOverloads constructor(
         // next to the one it must be told apart from.
         val pad = 3f * density
         val top = barH + pad
-        val bottom = h - pad
+        // A palette's strip takes the bottom band, so the keys keep their own colours above it.
+        val strip = swatches?.takeIf { it.isNotEmpty() }
+        val stripH = if (strip != null) h * STRIP_SHARE + pad else 0f
+        val bottom = h - pad - stripH
         val cells = 5
         val cellW = (w - pad * (cells + 1)) / cells
         val roles = listOf(t.key, t.key, t.keyPressed, t.key, t.keySpecial)
@@ -110,7 +141,8 @@ class ThemePreviewView @JvmOverloads constructor(
             if (lw > 0f) {
                 val d = KeyBorder.inset(lw)
                 line.strokeWidth = lw
-                line.color = t.keyHint
+                val across = KeyBorder.fractionOf(left + cellW / 2f, pad, w - pad)
+                line.color = KeyBorder.colorAt(keyBorderStyle, across, KeyBorder.color(keyBorderColor, t.keyHint), keyBorderColor2)
                 rect.set(left + d, top + d, left + cellW - d, bottom - d)
                 canvas.drawRoundRect(rect, r - d, r - d, line)
             }
@@ -123,5 +155,19 @@ class ThemePreviewView @JvmOverloads constructor(
                 label,
             )
         }
+        if (strip != null) {
+            val stripTop = h - stripH
+            val swatchW = (w - 2 * pad) / strip.size
+            for ((i, c) in strip.withIndex()) {
+                fill.color = c
+                rect.set(pad + i * swatchW, stripTop, pad + (i + 1) * swatchW, h - pad)
+                canvas.drawRect(rect, fill)
+            }
+        }
+    }
+
+    private companion object {
+        /** The swatch strip's share of the preview's height: a band, not a second row of keys. */
+        const val STRIP_SHARE = 0.10f
     }
 }

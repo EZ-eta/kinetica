@@ -32,9 +32,9 @@ import java.util.Locale
  * against the last key down, so a guard can be priced before it is built.
  */
 data class BarLift(
-    /** What the lift did: pick, correction, recent, swap, flick, retype, action, shortcuts, refuse. */
+    /** What the lift did: pick, correction, recent, swap, flick, retype, action, shortcuts, refuse, key (typed below). */
     val out: String,
-    /** Why a lift did nothing: off (left the bar), zone, cell, empty, selected; `-` otherwise. */
+    /** Why a lift did nothing: off (left the bar), zone, cell, empty, selected; edge for a key; `-` otherwise. */
     val why: String,
     /** The zone the touch went down in: word, beside, recent, retype, shortcuts, action, none. */
     val zone: String,

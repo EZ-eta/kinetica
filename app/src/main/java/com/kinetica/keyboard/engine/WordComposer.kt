@@ -101,6 +101,12 @@ class WordComposer(
          * Main thread.
          */
         fun onTailJoined(candidates: List<WordCandidate>, generation: Int) {}
+
+        /**
+         * A provisional decode's list ([provisional]): the buffer with every stroke still down read as if lifted
+         * now. For the bar only: nothing is written, armed or learned. Main thread.
+         */
+        fun onProvisional(candidates: List<WordCandidate>, generation: Int) {}
     }
 
     private val tokens = ArrayList<InputToken>()
@@ -128,19 +134,32 @@ class WordComposer(
         val generation: Int,
         val literal: String,
         val alternate: WordPredictor?,
-        val extraLang: WordPredictor? = null,
+        val spare: WordPredictor? = null,
         val langWeights: Map<String, Float>? = null,
         val timing: DecodeTiming? = null,
+        /** Read while a stroke is still down: the current generation, its own slot, delivered to the bar only. */
+        val provisional: Boolean = false,
+        /** [provisionalEpoch] when a provisional request was made: [endProvisional] moves past it. */
+        val epoch: Int = 0,
     )
 
     /**
      * True once a newer token, a commit or a clear has moved past [request]: its decodes stop at their
      * next check and the worker takes the newest request (KineticaConstants.SUPERSEDED_POLL_STEPS).
      */
-    private fun staleOf(request: DecodeRequest): () -> Boolean = { request.generation != generation.get() }
+    private fun staleOf(request: DecodeRequest): () -> Boolean = {
+        request.generation != generation.get() || (request.provisional && request.epoch != provisionalEpoch.get())
+    }
 
     private val decodeLock = Any()
     private var pendingDecode: DecodeRequest? = null
+
+    /**
+     * A provisional request waits in its own latest-wins slot, taken only when no real request waits: it
+     * keeps the generation, so a lift supersedes it and it never supersedes a lift.
+     */
+    private var pendingProvisional: DecodeRequest? = null
+    private val provisionalEpoch = AtomicInteger()
     private var decodeWorkerScheduled = false
     private val decodeWorker = Runnable {
         try {
@@ -156,7 +175,7 @@ class WordComposer(
             // scheduling for the next token.
             val reschedule = synchronized(decodeLock) {
                 decodeWorkerScheduled = false
-                if (pendingDecode != null) {
+                if (pendingDecode != null || pendingProvisional != null) {
                     decodeWorkerScheduled = true
                     true
                 } else {
@@ -227,6 +246,17 @@ class WordComposer(
     fun onToken(token: InputToken) {
         tokens.add(token)
         requestDecode()
+    }
+
+    /**
+     * Takes the tapped `'` out of the buffer and decodes the rest: the strokes read nothing with it.
+     * False when there is none, or nothing else.
+     */
+    fun decodeWithoutApostrophe(): Boolean {
+        val rest = tokens.filterNot { (it as? TapToken)?.x == TapToken.NO_KEY_KW }
+        if (rest.isEmpty() || rest.size == tokens.size) return false
+        seed(rest)
+        return true
     }
 
     /**
@@ -348,6 +378,21 @@ class WordComposer(
     }
 
     /**
+     * Makes the context the word the text has before the cursor, [prev], or empty with none: a word deleted, or
+     * sent and cleared by the app, stayed the previous word of the next decode. An elision reads whole in the
+     * text (`l'altro`) and keeps its pieces here.
+     */
+    fun followText(prev: String?) {
+        if (prev == null) {
+            context.clear()
+            return
+        }
+        val last = context.lastOrNull()
+        if (last != null && prev.lowercase().endsWith("'$last")) return
+        anchorContext(prev)
+    }
+
+    /**
      * Takes [word] back out of the context when it is the last commit: reopened to keep
      * typing, it is the word in progress again, not the one before it. False when it is not.
      */
@@ -407,12 +452,13 @@ class WordComposer(
             generation = gen,
             literal = tappedLiteral(snapshot, predictor.alphabet),
             alternate = alternatePredictor,
-            extraLang = extraPredictor,
+            spare = extraPredictor,
             langWeights = languageWeights,
             timing = if (DecodeTrace.enabled) DecodeTiming(gen, System.nanoTime()) else null,
         )
         val scheduleWorker = synchronized(decodeLock) {
             pendingDecode = request
+            pendingProvisional = null
             if (decodeWorkerScheduled) {
                 false
             } else {
@@ -421,6 +467,44 @@ class WordComposer(
             }
         }
         if (scheduleWorker) submitDecodeWorker()
+    }
+
+    /**
+     * Decodes the buffer with [strokes], the strokes still down, as if lifted now; the result goes to
+     * [Callbacks.onProvisional]. A token, a commit, a clear or [endProvisional] drops it. Main thread.
+     */
+    fun provisional(strokes: List<SwipeToken>) {
+        if (strokes.isEmpty()) return
+        val snapshot = ArrayList<InputToken>(tokens.size + strokes.size)
+        snapshot.addAll(tokens)
+        snapshot.addAll(strokes)
+        val request = DecodeRequest(
+            tokens = snapshot,
+            context = context.toList(),
+            generation = generation.get(),
+            literal = tappedLiteral(snapshot, predictor.alphabet),
+            alternate = alternatePredictor,
+            spare = extraPredictor,
+            langWeights = languageWeights,
+            provisional = true,
+            epoch = provisionalEpoch.get(),
+        )
+        val scheduleWorker = synchronized(decodeLock) {
+            pendingProvisional = request
+            if (decodeWorkerScheduled) {
+                false
+            } else {
+                decodeWorkerScheduled = true
+                true
+            }
+        }
+        if (scheduleWorker) submitDecodeWorker()
+    }
+
+    /** The strokes went away without a lift (cancelled, or the switch off): no provisional result may show. */
+    fun endProvisional() {
+        provisionalEpoch.incrementAndGet()
+        synchronized(decodeLock) { pendingProvisional = null }
     }
 
     private fun submitDecodeWorker() {
@@ -435,136 +519,147 @@ class WordComposer(
     private fun drainDecodes() {
         while (true) {
             val request = synchronized(decodeLock) {
-                pendingDecode?.also { pendingDecode = null }
+                pendingDecode?.also { pendingDecode = null } ?: pendingProvisional?.also { pendingProvisional = null }
             } ?: return
             // A clear/commit or newer token can supersede a request before its
             // queued worker starts. Do not spend any dictionary work on it.
             if (request.generation != generation.get()) continue
-            val timing = request.timing
-            if (timing != null) {
-                timing.startNs = System.nanoTime()
-                timing.traceFromNs = DecodeTrace.spentNs()
-            }
-
-            val alternate = request.alternate
-            val weights = request.langWeights
-            val stale = staleOf(request)
-            if (weights != null && alternate != null && request.literal.isEmpty()) {
-                val merged = equalFootingDecode(request, alternate, weights) ?: continue
-                deliver(request, merged)
-                continue
-            }
-            // The second language decodes beside the first, so a bilingual buffer waits for the
-            // slower decode, not both in turn: in sequence a buffer took 95 ms at p99 against 58
-            // per decode.
-            val beside = if (alternate != null && alternateExecutor != null) {
-                alternateExecutor.submit(
-                    Callable {
-                        if (request.generation != generation.get()) {
-                            null
-                        } else {
-                            val t0 = if (timing != null) System.nanoTime() else 0L
-                            DecodeTrace.holding {
-                                alternate.decodeTiers(
-                                    request.tokens, request.context, beam = false, beside = tailExecutors?.alternate, stale = stale,
-                                )
-                            }.also { if (timing != null) timing.altNs = System.nanoTime() - t0 }
-                        }
-                    },
-                )
+            if (request.provisional) {
+                if (request.epoch != provisionalEpoch.get()) continue
+                // Its blocks would read as the lift's to the corpus tools: no line of it is written.
+                DecodeTrace.quiet { decodeOne(request) }
             } else {
-                null
+                decodeOne(request)
             }
-            // Under Follow with three lists a tapped word reads the third too: typed out key by key behind
-            // Italian and English, a German word lost its umlaut. A stroke reads it in equalFootingDecode.
-            val extra = if (alternate != null && request.literal.isNotEmpty()) request.extraLang else null
-            val third = if (extra != null && extraExecutor != null) {
-                besideTiers(request, extra, extraExecutor, tailExecutors?.extra, stale) { timing?.extraNs = it }
-            } else {
-                null
-            }
-            // The active tail decodes beside the list, awaited below: after the second language, and
-            // after the bar when no tail word can reach its first page.
-            val split = timedActive(timing) {
-                predictor.decodeSplit(request.tokens, request.context, beside = tailExecutors?.active, stale = stale)
-            }
-            val active = split.list
-            // If input advanced during the active-language pass, drop the second-language pass
-            // and immediately drain the newest snapshot instead.
-            if (request.generation != generation.get()) {
-                beside?.cancel(false)
-                third?.cancel(false)
-                split.tail()
-                continue
-            }
+        }
+    }
 
-            // Tapped words merge too: skipped, a tapped English word with
-            // Polish active was never found and was learned into Polish.
-            // tapLeadAllowed and WordPredictor.tapAutocorrect keep autocorrect sound.
-            var otherTiers = WordPredictor.Tiers(emptyList(), emptyList())
-            var thirdTiers = WordPredictor.Tiers(emptyList(), emptyList())
-            val awaitFrom = if (timing != null) System.nanoTime() else 0L
-            if (alternate != null) {
-                otherTiers = if (beside != null) {
-                    val done = awaitBeside(beside)
+    /** One request decoded and delivered, or dropped where it went stale. Decode thread. */
+    private fun decodeOne(request: DecodeRequest) {
+        val timing = request.timing
+        if (timing != null) {
+            timing.startNs = System.nanoTime()
+            timing.traceFromNs = DecodeTrace.spentNs()
+        }
+
+        val alternate = request.alternate
+        val weights = request.langWeights
+        val stale = staleOf(request)
+        if (weights != null && alternate != null && request.literal.isEmpty()) {
+            val merged = equalFootingDecode(request, alternate, weights) ?: return
+            deliver(request, merged)
+            return
+        }
+        // The second language decodes beside the first, so a bilingual buffer waits for the
+        // slower decode, not both in turn: in sequence a buffer took 95 ms at p99 against 58
+        // per decode.
+        val beside = if (alternate != null && alternateExecutor != null) {
+            alternateExecutor.submit(
+                Callable {
+                    if (request.generation != generation.get()) {
+                        null
+                    } else {
+                        val t0 = if (timing != null) System.nanoTime() else 0L
+                        held(request) {
+                            alternate.decodeTiers(
+                                request.tokens, request.context, beam = false, beside = tailExecutors?.alternate, stale = stale,
+                            )
+                        }.also { if (timing != null) timing.altNs = System.nanoTime() - t0 }
+                    }
+                },
+            )
+        } else {
+            null
+        }
+        // Under Follow with three lists a tapped word reads the third too: typed out key by key behind
+        // Italian and English, a German word lost its umlaut. A stroke reads it in equalFootingDecode.
+        val extra = if (alternate != null && request.literal.isNotEmpty()) request.spare else null
+        val third = if (extra != null && extraExecutor != null) {
+            besideTiers(request, extra, extraExecutor, tailExecutors?.extra, stale) { timing?.extraNs = it }
+        } else {
+            null
+        }
+        // The active tail decodes beside the list, awaited below: after the second language, and
+        // after the bar when no tail word can reach its first page.
+        val split = timedActive(timing) {
+            predictor.decodeSplit(request.tokens, request.context, beside = tailExecutors?.active, stale = stale)
+        }
+        val active = split.list
+        // If input advanced during the active-language pass, drop the second-language pass
+        // and immediately drain the newest snapshot instead.
+        if (request.generation != generation.get()) {
+            beside?.cancel(false)
+            third?.cancel(false)
+            split.tail()
+            return
+        }
+
+        // Tapped words merge too: skipped, a tapped English word with
+        // Polish active was never found and was learned into Polish.
+        // tapLeadAllowed and WordPredictor.tapAutocorrect keep autocorrect sound.
+        var otherTiers = WordPredictor.Tiers(emptyList(), emptyList())
+        var thirdTiers = WordPredictor.Tiers(emptyList(), emptyList())
+        val awaitFrom = if (timing != null) System.nanoTime() else 0L
+        if (alternate != null) {
+            otherTiers = if (beside != null) {
+                val done = awaitBeside(beside)
+                if (done == null) {
+                    third?.cancel(false)
+                    split.tail()
+                    return
+                }
+                DecodeTrace.write(done.second)
+                done.first
+            } else {
+                alternate.decodeTiers(request.tokens, request.context, beam = false, beside = tailExecutors?.alternate, stale = stale)
+                    .also { if (timing != null) timing.altNs = System.nanoTime() - awaitFrom }
+            }
+            if (extra != null) {
+                thirdTiers = if (third != null) {
+                    val done = awaitBeside(third)
                     if (done == null) {
-                        third?.cancel(false)
                         split.tail()
-                        continue
+                        return
                     }
                     DecodeTrace.write(done.second)
                     done.first
                 } else {
-                    alternate.decodeTiers(request.tokens, request.context, beam = false, beside = tailExecutors?.alternate, stale = stale)
-                        .also { if (timing != null) timing.altNs = System.nanoTime() - awaitFrom }
+                    val t0 = if (timing != null) System.nanoTime() else 0L
+                    extra.decodeTiers(request.tokens, request.context, beam = false, beside = tailExecutors?.extra, stale = stale)
+                        .also { if (timing != null) timing.extraNs = System.nanoTime() - t0 }
                 }
-                if (extra != null) {
-                    thirdTiers = if (third != null) {
-                        val done = awaitBeside(third)
-                        if (done == null) {
-                            split.tail()
-                            continue
-                        }
-                        DecodeTrace.write(done.second)
-                        done.first
-                    } else {
-                        val t0 = if (timing != null) System.nanoTime() else 0L
-                        extra.decodeTiers(request.tokens, request.context, beam = false, beside = tailExecutors?.extra, stale = stale)
-                            .also { if (timing != null) timing.extraNs = System.nanoTime() - t0 }
-                    }
-                }
-                if (request.generation != generation.get()) {
-                    split.tail()
-                    continue
-                }
-                if (timing != null) timing.awaitNs = System.nanoTime() - awaitFrom
             }
-            val others = if (extra != null) listOf(otherTiers, thirdTiers) else listOf(otherTiers)
-            val ranked = if (alternate != null) {
-                mergeRanked(active, others.map { it.list }, request.literal, listOfNotNull(alternate, extra))
-            } else {
-                singleRanked(active)
+            if (request.generation != generation.get()) {
+                split.tail()
+                return
             }
-            val otherTails = if (alternate != null) others.map { foreignTail(it.tail) } else emptyList()
-            if (showsBeforeTail(request, split, ranked, otherTails, awaitFrom)) continue
-            val waitFrom = if (timing != null) System.nanoTime() else 0L
-            val activeTail = split.tail()
-            val waited = if (timing != null) System.nanoTime() - waitFrom else 0L
-            if (timing != null) {
-                // Counted in the decode, as when the decode awaited its own tail.
-                timing.decNs += waited
-                timing.copyTail(predictor.passes)
-            }
-            if (request.generation != generation.get()) continue
-            val merged = ranked.join(listOf(activeTail) + otherTails, request.literal)
-            val score = if (request.literal.isEmpty()) {
-                Float.NaN
-            } else {
-                literalScore(request.literal, listOf(merged.candidates, active, activeTail) + others.flatMap { listOf(it.list, it.tail) })
-            }
-            if (timing != null) timing.mergeNs = System.nanoTime() - awaitFrom - maxOf(timing.awaitNs, 0L) - waited
-            deliver(request, merged, score)
+            if (timing != null) timing.awaitNs = System.nanoTime() - awaitFrom
         }
+        val others = if (extra != null) listOf(otherTiers, thirdTiers) else listOf(otherTiers)
+        val ranked = if (alternate != null) {
+            mergeRanked(active, others.map { it.list }, request.literal, listOfNotNull(alternate, extra))
+        } else {
+            singleRanked(active)
+        }
+        val otherTails = if (alternate != null) others.map { foreignTail(it.tail) } else emptyList()
+        if (showsBeforeTail(request, split, ranked, otherTails, awaitFrom)) return
+        val waitFrom = if (timing != null) System.nanoTime() else 0L
+        val activeTail = split.tail()
+        val waited = if (timing != null) System.nanoTime() - waitFrom else 0L
+        if (timing != null) {
+            // Counted in the decode, as when the decode awaited its own tail.
+            timing.decNs += waited
+            timing.copyTail(predictor.passes)
+        }
+        if (request.generation != generation.get()) return
+        val merged = ranked.join(listOf(activeTail) + otherTails, request.literal)
+        val score = if (request.literal.isEmpty()) {
+            Float.NaN
+        } else {
+            literalScore(request.literal, listOf(merged.candidates, active, activeTail) + others.flatMap { listOf(it.list, it.tail) })
+        }
+        if (timing != null) timing.mergeNs = System.nanoTime() - awaitFrom - maxOf(timing.awaitNs, 0L) - waited
+        deliver(request, merged, score)
     }
 
     /**
@@ -579,7 +674,7 @@ class WordComposer(
         otherTails: List<List<WordCandidate>>,
         awaitFrom: Long,
     ): Boolean {
-        if (!split.pending || request.literal.isNotEmpty()) return false
+        if (request.provisional || !split.pending || request.literal.isNotEmpty()) return false
         // Asked before the early list is built: with rare words on the first page no slot is held, and the
         // list was built only to be refused, about 0.4 ms a stroke word on the phone.
         val held = heldSlots()
@@ -602,6 +697,14 @@ class WordComposer(
     }
 
     private fun deliver(request: DecodeRequest, merged: Merged, literalScore: Float = Float.NaN) {
+        if (request.provisional) {
+            mainExecutor.execute {
+                if (request.generation == generation.get() && request.epoch == provisionalEpoch.get()) {
+                    callbacks.onProvisional(merged.candidates, request.generation)
+                }
+            }
+            return
+        }
         val timing = request.timing
         if (timing != null) {
             timing.traceNs = DecodeTrace.spentNs() - timing.traceFromNs
@@ -641,11 +744,15 @@ class WordComposer(
                 null
             } else {
                 val t0 = System.nanoTime()
-                DecodeTrace.holding { p.decodeTiers(request.tokens, request.context, beam = false, beside = tails, stale = stale) }
+                held(request) { p.decodeTiers(request.tokens, request.context, beam = false, beside = tails, stale = stale) }
                     .also { took(System.nanoTime() - t0) }
             }
         },
     )
+
+    /** [block]'s lines held for the decode thread to write, or none for a provisional request. */
+    private fun <T> held(request: DecodeRequest, block: () -> T): Pair<T, List<String>> =
+        if (request.provisional) DecodeTrace.quiet(block) to emptyList() else DecodeTrace.holding(block)
 
     /** [decode], the active language's tiers, timed into [timing] with its list's passes when there is one. */
     private inline fun <T> timedActive(timing: DecodeTiming?, decode: () -> T): T {
@@ -689,14 +796,14 @@ class WordComposer(
                         null
                     } else {
                         val t0 = if (timing != null) System.nanoTime() else 0L
-                        DecodeTrace.holding { p.decodeTiers(request.tokens, request.context, beam = true, beside = tails, stale = stale) }
+                        held(request) { p.decodeTiers(request.tokens, request.context, beam = true, beside = tails, stale = stale) }
                             .also { if (timing != null) took(System.nanoTime() - t0) }
                     }
                 },
             )
         }
         val second = besideOn(alternateExecutor, alternate, tailExecutors?.alternate) { timing?.altNs = it }
-        val third = besideOn(extraExecutor, request.extraLang, tailExecutors?.extra) { timing?.extraNs = it }
+        val third = besideOn(extraExecutor, request.spare, tailExecutors?.extra) { timing?.extraNs = it }
         val split = timedActive(timing) {
             predictor.decodeSplit(request.tokens, request.context, beside = tailExecutors?.active, stale = stale)
         }
@@ -734,7 +841,7 @@ class WordComposer(
             return null
         }
         if (timing != null) timing.awaitNs = System.nanoTime() - awaitFrom
-        val residents = listOfNotNull(predictor, alternate, request.extraLang)
+        val residents = listOfNotNull(predictor, alternate, request.spare)
         val ranked = equalFootingRanked(listOf(split.list) + others.map { it.list }, weights, residents)
         val otherTails = others.map { it.tail }
         // Shown already, the tail joined after: nothing left to deliver.

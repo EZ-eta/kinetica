@@ -89,13 +89,22 @@ object AccentFolder {
 
     /**
      * Marks a folded key never carries: Arabic tatweel and short vowels. Text almost always omits
-     * them, and a key cannot be drawn for a mark.
+     * them, and a key cannot be drawn for a mark. The hyphen too: a European Portuguese row
+     * `diz-me` is stroked as its letters, and only that list writes one.
      */
     private val DROPPED: Set<Char> = HashSet<Char>().apply {
+        add('-')
         add('\u0640')
         for (c in '\u064B'..'\u0652') add(c)
         add('\u0670')
     }
+
+    /**
+     * [text] folded for a search, its hyphens kept: a key drops them, and `plus-minus sign` read as one word
+     * was not found by `minus`.
+     */
+    fun foldText(text: String): String =
+        if ('-' in text) text.split('-').joinToString("-") { fold(it) } else fold(text)
 
     /**
      * Letter codes of [text] when it is a single accented letter of this alphabet, else null:

@@ -49,6 +49,14 @@ class BarEmojiTest {
         assertFalse(emojiOffered(on = false, privateMode = false, raw = false, searching = false))
     }
 
+    /** Every refresh of the bar asks for the kept cells: off, each one read the editor for nothing. */
+    @Test
+    fun offTheKeptCellsReadNoEditor() {
+        val kept = body(bar, "private fun offerKeptEmoji(")
+        val off = kept.indexOf("if (!emojiOffers() && ime.suggestionBar?.emoji.isNullOrEmpty()) return")
+        assertTrue(kept, off in 0 until kept.indexOf("textBeforeCursor("))
+    }
+
     @Test
     fun aPrivateFieldGetsNone() {
         // The emoji would show on screen what the password is.
@@ -100,38 +108,36 @@ class BarEmojiTest {
     @Test
     fun keptCellsNameTheLastCommitWhileItIsLastBeforeTheCursor() {
         // Autospace committed `pizza` and wrote its space: the cells stay for it.
-        assertEquals("pizza", keptEmojiWord(true, "pizza", false, "I want pizza "))
-        assertEquals("pizza", keptEmojiWord(true, "pizza", false, "I want pizza! "))
-        assertEquals("Pizza", keptEmojiWord(true, "Pizza", false, "pizza\n"))
-        // Off, a word in hand, or nothing remembered: none.
-        assertNull(keptEmojiWord(false, "pizza", false, "pizza "))
-        assertNull(keptEmojiWord(true, "pizza", true, "pizza "))
-        assertNull(keptEmojiWord(true, null, false, "pizza "))
+        assertEquals("pizza", keptEmojiWord("pizza", false, "I want pizza "))
+        assertEquals("pizza", keptEmojiWord("pizza", false, "I want pizza! "))
+        assertEquals("Pizza", keptEmojiWord("Pizza", false, "pizza\n"))
+        // A word in hand, or nothing remembered: none.
+        assertNull(keptEmojiWord("pizza", true, "pizza "))
+        assertNull(keptEmojiWord(null, false, "pizza "))
         // An emoji or a word written after it, or the word gone: none.
-        assertNull(keptEmojiWord(true, "pizza", false, "pizza \uD83D\uDE02"))
-        assertNull(keptEmojiWord(true, "pizza", false, "pizza and "))
-        assertNull(keptEmojiWord(true, "pizza", false, "pasta "))
-        assertNull(keptEmojiWord(true, "pizza", false, null))
+        assertNull(keptEmojiWord("pizza", false, "pizza \uD83D\uDE02"))
+        assertNull(keptEmojiWord("pizza", false, "pizza and "))
+        assertNull(keptEmojiWord("pizza", false, "pasta "))
+        assertNull(keptEmojiWord("pizza", false, null))
     }
 
     @Test
     fun aCellWithNoWordInHandReplacesTheStripOrTheKeptWord() {
-        assertEquals("strip", emojiCommitTarget("strip", "last", keep = false))
-        assertEquals("strip", emojiCommitTarget("strip", "last", keep = true))
-        assertEquals("last", emojiCommitTarget(null, "last", keep = true))
-        assertNull(emojiCommitTarget(null, "last", keep = false))
+        assertEquals("strip", emojiCommitTarget("strip", "last"))
+        assertEquals("last", emojiCommitTarget(null, "last"))
+        assertNull(emojiCommitTarget(null, null))
         val pick = body(commit, "fun onEmojiForWord(")
-        assertTrue(pick.contains("emojiCommitTarget(ime.lastCommit.stripWord, ime.lastCommit.retypeWord, ime.config.barEmojiKeep)"))
+        assertTrue(pick.contains("emojiCommitTarget(ime.lastCommit.stripWord, ime.lastCommit.retypeWord)"))
     }
 
     @Test
     fun aKeptCellIsRefusedOnceTextFollowsTheWord() {
         // `notes`, then an edge-swiped `8` with no bar refresh: the cells were still up.
-        assertNull(keptEmojiWord(true, "notes", false, "notes8"))
+        assertNull(keptEmojiWord("notes", false, "notes8"))
         // commitSpan skips the digit, so the span alone would take `notes8`.
         assertTrue(commitSpan("notes8", "notes", KineticaIME.COMMIT_TAIL_CHARS) >= 0)
         val pick = body(commit, "fun onEmojiForWord(")
-        assertTrue(pick.contains("kept && keptEmojiWord(true, current, false, before) == null"))
+        assertTrue(pick.contains("kept && keptEmojiWord(current, false, before) == null"))
         assertTrue(pick.contains("if (kept) ime.barContents.refreshPredictions()"))
     }
 
@@ -142,8 +148,11 @@ class BarEmojiTest {
         assertEquals(4, Regex("""offerKeptEmoji\(\)""").findAll(refresh).count())
         val set = refresh.indexOf("bar.setSuggestions(shown.map")
         assertTrue("the words go up first", set >= 0 && refresh.indexOf("offerKeptEmoji()", set) > set)
+        // One switch: the kept cells read no setting of their own, Emoji for the word gates them.
         val kept = body(bar, "private fun offerKeptEmoji(")
-        assertTrue(kept.contains("if (!ime.config.barEmojiKeep) return"))
+        assertTrue("the kept cells read a switch of their own", !kept.contains("ime.config."))
         assertTrue(kept.contains("if (inHand) return"))
+        assertTrue(body(bar, "private fun offerEmoji(").contains("ime.barEmoji.offer(word?.let(ime::lexical), emojiOffers())"))
+        assertTrue(body(bar, "private fun emojiOffers(").contains("emojiOffered(ime.config.barEmoji,"))
     }
 }

@@ -116,6 +116,74 @@ class PortugueseDictionaryTest {
     }
 
     @Test
+    fun hyphenatedWordsDecodeWithTheirHyphen() {
+        // Rows counted from Tatoeba (`generate_assets.py --hyphen-rows`): stroked as their letters,
+        // written with the hyphen. Measured first; each leads at every overshoot value.
+        val dict = loadDict()
+        val g = TestData.qwertyGeometry()
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, g, dict.forms)
+        val words = mapOf(
+            "segundafeira" to "segunda-feira",
+            "sextafeira" to "sexta-feira",
+            "bemvindo" to "bem-vindo",
+            "guardachuva" to "guarda-chuva",
+            "meianoite" to "meia-noite",
+            "digame" to "diga-me",
+            "deixeme" to "deixe-me",
+            "tornouse" to "tornou-se",
+            "fazelo" to "fazê-lo",
+            "ajudalo" to "ajudá-lo",
+            "arcoiris" to "arco-íris",
+            "primeiroministro" to "primeiro-ministro",
+        )
+        for ((folded, expected) in words) {
+            for (overshoot in listOf(0f, 0.25f, 0.4f, 0.5f)) {
+                val token = if (overshoot == 0f) {
+                    TestData.swipe(folded, g, 0, 100L * folded.length)
+                } else {
+                    TestData.sloppySwipe(folded, g, 0, 100L * folded.length, overshootKw = overshoot)
+                }
+                val result = predictor.decode(listOf(token), emptyList())
+                assertEquals("'$expected' ($overshoot)", expected, result.firstOrNull()?.word)
+            }
+        }
+        assertFalse("the key is a word", predictor.isWord("bemvindo"))
+    }
+
+    @Test
+    fun aHyphenatedRowNeverTakesAPlainWordsKey() {
+        // An estimated count stays behind a counted one: `vê-la` behind `vela`, `faça-o` behind `facão`.
+        val dict = loadDict()
+        val predictor = WordPredictor(dict.trie, BigramTable.EMPTY, TestData.qwertyGeometry(), dict.forms)
+        val rows = Files.readAllLines(assetPath("pt_wordlist.txt")).map { it.substringBefore('\t') }
+        val plain = HashMap<String, String>()
+        for (w in rows) if ('-' !in w) plain.putIfAbsent(AccentFolder.fold(w), w)
+        var twins = 0
+        for (w in rows) {
+            if ('-' !in w) continue
+            val key = AccentFolder.fold(w)
+            val lead = plain[key] ?: continue
+            twins++
+            assertEquals(w, lead, dict.forms[dict.trie.nodeFor(key)]!!.first().display)
+            val taps = key.mapIndexed { i, c -> TestData.tap(c, TestData.qwertyGeometry(), i * 150L) }
+            val read = predictor.decode(taps, emptyList()).map { it.word }
+            assertEquals("$w took $lead's taps: $read", lead, read.firstOrNull { AccentFolder.fold(it) == key })
+        }
+        assertTrue("no twin left to read", twins >= 10)
+        // Too rare beside their plain word to take a bar place.
+        for (rare in listOf("fá-la", "conheci-a", "sê-lo")) assertFalse(rare, rare in rows)
+    }
+
+    @Test
+    fun theHyphenPassLeavesThePlainRowsAlone() {
+        val sha = java.security.MessageDigest.getInstance("SHA-256")
+        val rows = Files.readAllLines(assetPath("pt_wordlist.txt"))
+        for (r in rows) if ('-' !in r.substringBefore('\t')) sha.update((r + "\n").toByteArray())
+        assertEquals(PLAIN_ROWS_SHA, sha.digest().joinToString("") { "%02x".format(it) })
+        assertTrue(rows.count { '-' in it.substringBefore('\t') } > 1_500)
+    }
+
+    @Test
     fun accentRestoredThroughDecodeForms() {
         // "nao" is a left-off spelling the wordlist dropped, so the swipe
         // reaches the "não" node and the forms table offers the accent.
@@ -159,5 +227,10 @@ class PortugueseDictionaryTest {
         repeat(20) { predictor.decode(tokens, emptyList()) }
         val perDecodeMs = (System.nanoTime() - t0) / 20 / 1_000_000.0
         assertTrue("pt decode took $perDecodeMs ms", perDecodeMs < 100.0)
+    }
+
+    private companion object {
+        /** The list as it was before its hyphenated rows. */
+        const val PLAIN_ROWS_SHA = "944a0b7946b90419f26df2a1eb57e37b7987e2207fbac3c966a832644968a86b"
     }
 }

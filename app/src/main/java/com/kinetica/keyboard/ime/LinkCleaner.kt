@@ -104,11 +104,12 @@ object LinkCleaner {
     /**
      * Share ids the large sites add to a copied link. Only on their own hosts: `si`, `s` and `t`
      * mean something else elsewhere, and on Twitter `t` is a share token but on YouTube a time.
+     * YouTube writes its share id as `si` or `is`, Shorts included.
      */
     private val SITES: List<Pair<String, Set<String>>> = listOf(
-        "youtube.com" to setOf("si", "feature", "pp"),
-        "youtu.be" to setOf("si", "feature"),
-        "spotify.com" to setOf("si", "context"),
+        "youtube.com" to setOf("si", "is", "feature", "pp"),
+        "youtu.be" to setOf("si", "is", "feature", "pp"),
+        "spotify.com" to setOf("si", "context", "nd", "dlsi"),
         "instagram.com" to setOf("img_index"),
         "x.com" to setOf("s", "t", "ref_src", "ref_url"),
         "twitter.com" to setOf("s", "t", "ref_src", "ref_url"),

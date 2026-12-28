@@ -41,7 +41,7 @@ class CompetingCapitalSourceTest {
         val src = ImeSources.declaring("chosen = ime.wordState.caseChosen,").text
         assertTrue(
             "the commit reads the new-word bar for every word",
-            src.contains("listWord = ime.predictorFor(capitalLang)?.listHoldsLowercase(finalWord.lowercase()) == true,"),
+            src.contains("listWord = ime.predictorFor(capitalLang)?.listHoldsLowercase(spelled.lowercase()) == true,"),
         )
     }
 

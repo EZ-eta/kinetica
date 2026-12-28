@@ -49,11 +49,12 @@ object EmojiSearch {
 
     /** The query as folded words: lowercase, accents off, punctuation dropped. */
     fun words(query: String): List<String> =
-        AccentFolder.fold(query.lowercase()).split(SPLIT).filter { it.isNotEmpty() }
+        AccentFolder.foldText(query.lowercase()).split(SPLIT).filter { it.isNotEmpty() }
 
     /**
      * One searched set: its [entries] and, per searched language, its words indexed by
-     * [EmojiCatalog.Entry.index]. The emoji are one source, kaomoji and symbols one each.
+     * [EmojiCatalog.Entry.index]. The emoji are one source, kaomoji, the common
+     * symbols and the rest of them one each.
      */
     class Source(val entries: List<EmojiCatalog.Entry>, val words: List<List<EmojiCatalog.Words>>)
 

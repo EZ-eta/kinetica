@@ -24,6 +24,8 @@
 
 package com.kinetica.keyboard.ui
 
+import java.nio.file.Files
+import java.nio.file.Paths
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -42,6 +44,28 @@ class KaomojiSymbolsTest {
         assertEquals(listOf("(^_^)", "→"), c.groups.map { it.icon })
         // The emoji file names none: its grid stays eight wide.
         assertTrue(EmojiAssetFiles.catalog.groups.all { it.columns == EmojiCatalog.COLUMNS })
+    }
+
+    /** The key fold drops the hyphen, so `plus-minus` was one word and only its start found it. */
+    @Test
+    fun aWordAfterAHyphenIsFound() {
+        val sources = EmojiAssetFiles.extraSources
+        assertTrue("±" in EmojiSearch.rank("minus", sources, limit = 200).map { it.ch })
+        assertTrue("⇽" in EmojiSearch.rank("open headed", sources, limit = 200).map { it.ch })
+        assertTrue("±" in EmojiSearch.rank("plus-minus", sources, limit = 200).map { it.ch })
+        val own = EmojiCatalog.parse(sequenceOf("@Yours\tx\t3", "(b)\tthumbs-up")).ownWords()
+        assertEquals(listOf("thumbs", "up", "yours"), own[0].other)
+    }
+
+    /** At a 1.4 font size an emoji is wider than an eighth of the row: cut, every cell read `…`. */
+    @Test
+    fun onlyATextCellIsEverCut() {
+        assertTrue(EmojiAssetFiles.catalog.groups.none { it.wide })
+        assertTrue(EmojiAssetFiles.kaomoji.groups.all { it.wide })
+        val rel = "src/main/java/com/kinetica/keyboard/ui/EmojiPickerView.kt"
+        val picker = String(Files.readAllBytes(listOf(Paths.get(rel), Paths.get("app/$rel")).first { Files.exists(it) }))
+        assertEquals(1, Regex("ellipsize = ").findAll(picker).count())
+        assertTrue(picker.contains("if (group.wide) ellipsize = TextUtils.TruncateAt.END"))
     }
 
     @Test
@@ -115,6 +139,80 @@ class KaomojiSymbolsTest {
         assertTrue("every symbol has its name", s.entries.all { it.name.isNotBlank() })
     }
 
+    private val common by lazy { EmojiAssetFiles.symbols.entries.map { it.ch } }
+    private val more by lazy { EmojiAssetFiles.symbolsMore.entries.map { it.ch } }
+
+    /** #81: every symbol in Unicode, by its category as this JVM knows it, so none is lost to a range. */
+    @Test
+    fun everySymbolIsOfferedSomewhere() {
+        val emoji = EmojiAssetFiles.catalog.entries.map { it.ch }.toSet()
+        val held = (common + more).mapTo(HashSet()) { it.removeSuffix("\uFE0E") }
+        val kinds = setOf(Character.OTHER_SYMBOL, Character.MATH_SYMBOL, Character.CURRENCY_SYMBOL, Character.MODIFIER_SYMBOL).map { it.toInt() }
+        // A skin tone, half a flag, an attachment's stand-in and the blank Braille cell type nothing of their own.
+        val leftOut = (0x1F3FB..0x1F3FF) + (0x1F1E6..0x1F1FF) + 0xFFFC + 0x2800
+        val missing = (0..Character.MAX_CODE_POINT).filter { cp ->
+            Character.getType(cp) in kinds && cp !in leftOut && String(Character.toChars(cp)).let { it !in emoji && it !in held }
+        }
+        assertTrue("missing: ${missing.take(20).map { Integer.toHexString(it) }}", missing.isEmpty())
+        assertTrue(leftOut.none { String(Character.toChars(it)) in held })
+    }
+
+    @Test
+    fun theRestOfTheSymbolsHoldsWhatWasAskedAndRepeatsNothing() {
+        for (ch in listOf("𓇼", "𓆉", "𓆝", "𓆡", "˚", "①", "ⓐ", "♪", "♞", "☂\uFE0E", "⌘", "█", "฿")) assertTrue("$ch is missing", ch in more)
+        assertTrue("⋆" in common)
+        val dupes = (common + more).groupBy { it.removeSuffix("\uFE0E") }.filterValues { it.size > 1 }.keys
+        assertTrue("in both files or twice: $dupes", dupes.isEmpty())
+        assertTrue("every symbol has its name", EmojiAssetFiles.symbolsMore.entries.all { it.name.isNotBlank() })
+        for (g in EmojiAssetFiles.symbolsMore.groups) assertTrue("${g.name}'s icon is not in it", g.entries.any { it.ch == g.icon })
+    }
+
+    /** The common symbols come first on a tie: alone, `upper half block` beat the fraction on its shorter name. */
+    @Test
+    fun theCommonSymbolsLeadTheRest() {
+        for (q in listOf("arrow", "star", "half", "euro", "square")) {
+            val alone = EmojiSearch.rank(q, EmojiAssetFiles.extraSources.dropLast(1)).map { it.ch }
+            assertEquals("$q: the first five", alone.take(5), EmojiAssetFiles.extraTop(q, n = 5).take(alone.size))
+        }
+        assertTrue("𓇼" in EmojiAssetFiles.extraTop("hieroglyph n014"))
+    }
+
+    private fun own(vararg texts: Pair<String, String>) = EmojiCatalog.own("Yours", "✎", texts.toList())
+
+    @Test
+    fun theUsersOwnAreOneTabFittedToTheLongest() {
+        assertTrue("no entry, no tab", own().groups.isEmpty())
+        assertEquals(8, own("→" to "", "☂\uFE0E" to "", "𓇼" to "").groups.single().columns)
+        assertEquals(3, own("→" to "", "(^_^)" to "").groups.single().columns)
+        val long = own("(^_^)" to "", "⋆.˚ 𓆉 𓆝 𓆡⋆.˚ 𓇼" to "sea").groups.single()
+        assertEquals(2, long.columns)
+        assertEquals(listOf("(^_^)", "⋆.˚ 𓆉 𓆝 𓆡⋆.˚ 𓇼"), long.entries.map { it.ch })
+    }
+
+    /** Found by the words given, by their own letters and by the tab's name; behind the emoji, before the bundled. */
+    @Test
+    fun theUsersOwnAreSearchedAfterTheEmoji() {
+        val set = own("(=^x^=)" to "Gatto cat", "uwu" to "", "┬─┬" to "")
+        val source = EmojiSearch.Source(set.entries, listOf(set.ownWords()))
+        val sources = listOf(source) + EmojiAssetFiles.extraSources
+        fun top(q: String) = EmojiSearch.rank(q, sources).map { it.ch }
+        assertEquals("(=^x^=)", top("gatto").first())
+        assertEquals("(=^x^=)", top("cat").first())
+        assertEquals("uwu", top("uwu").first())
+        assertEquals(set.entries.map { it.ch }.toSet(), top("yours").toSet())
+        val emoji = EmojiSearch.Source(EmojiAssetFiles.catalog.entries, listOf(EmojiAssetFiles.words("en")))
+        val alone = EmojiSearch.rank("cat", listOf(emoji)).map { it.ch }
+        assertEquals(alone.take(3), EmojiSearch.rank("cat", listOf(emoji) + sources).map { it.ch }.take(3))
+    }
+
+    /** A phone whose font lacks a tab's icon alone lost the whole tab. */
+    @Test
+    fun aTabWithoutItsIconTakesItsFirstDrawnEntry() {
+        val c = EmojiCatalog.parse(sequenceOf("@Old\tx\t8", "x\tfirst", "b\tsecond", "c\tthird")) { it != "x" }
+        assertEquals(listOf("b"), c.groups.map { it.icon })
+        assertTrue(EmojiCatalog.parse(sequenceOf("@Old\tx\t8", "x\tfirst")) { it != "x" }.groups.isEmpty())
+    }
+
     @Test
     fun theSecondSetIsFoundByItsWords() {
         assertEquals("¯\\_(ツ)_/¯", EmojiAssetFiles.extraTop("shrug").first())
@@ -150,5 +248,7 @@ class KaomojiSymbolsTest {
         assertEquals(k.entries.map { it.ch }, tab.entries.map { it.ch })
         assertEquals(3, tab.columns)
         assertNull(EmojiCatalog(emptyList()).folded("Kaomoji", "x"))
+        val symbols = EmojiAssetFiles.symbols.folded("Text symbols", "→", EmojiAssetFiles.symbolsMore)!!
+        assertEquals("the common symbols first", common + more, symbols.entries.map { it.ch })
     }
 }

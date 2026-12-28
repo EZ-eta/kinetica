@@ -110,6 +110,56 @@ class ApostropheStrokesTest {
         assertFalse(apostropheRides(strokes = true, wordPending = true, otherThumbDown = true))
     }
 
+    /** `I'd` with `i` lifted after the `'`: the letter was down first, so it is written first (`'Id` before). */
+    @Test
+    fun aLetterDownBeforeARidingApostropheGoesBeforeIt() {
+        val key = com.kinetica.keyboard.layout.Key("apos", com.kinetica.keyboard.layout.KeyType.CHAR, "'", "'", 0.95f, 0.25f, 0.05f, 0.25f)
+        val side = com.kinetica.keyboard.engine.models.StreamId.RIGHT
+        val ride = RidingApostrophe("'", key, com.kinetica.keyboard.engine.models.TapToken.apostrophe(side, latin.apostrophe, 1_050L))
+        assertTrue(typedBeforeRide(ride, "'", 1_000L))
+        assertFalse(typedBeforeRide(ride, "'", 1_050L))
+        assertFalse(typedBeforeRide(ride, "'", 1_200L))
+        // Other letters stand with it already, or its stroke is being read alone.
+        assertFalse(typedBeforeRide(ride, "'t", 1_000L))
+        assertFalse(typedBeforeRide(null, "'", 1_000L))
+        ride.after = true
+        assertFalse(typedBeforeRide(ride, "'", 1_000L))
+    }
+
+    /** The service has no JVM reach: the `'` never stands alone for a stroke's word, nor ahead of its letter. */
+    @Test
+    fun aRidingApostropheIsTypedAfterAWordThatCannotHoldIt() {
+        val src = ImeSources.declaring("private fun joinApostrophe(").text
+        fun body(declaration: String) = src.substring(src.indexOf(declaration).also { assertTrue(declaration, it > 0) })
+            .let { it.substring(0, it.indexOf("\n    }\n")) }
+        fun inOrder(text: String, vararg steps: String) {
+            val at = steps.map { s -> text.indexOf(s).also { assertTrue("missing: $s", it >= 0) } }
+            assertEquals(at.sorted(), at)
+        }
+        val ranked = body("private fun onCandidatesRanked(")
+        inOrder(
+            ranked, "if (strokeAloneForRide(comp, tentative)) return", "replaceTentative(", "autospace.scheduleStaleTimeout()",
+            "wordState.riding = null", "if (ride?.after == true) typeAfterThumb(ride)",
+        )
+        inOrder(
+            body("private fun strokeAloneForRide("), "wordState.tentativeWord != ride.text",
+            "it.apostropheAt == ride.token.tStart", "lead != null && rideFits(lead.dtwDistance, alone)", "!comp.decodeWithoutApostrophe()", "ride.after = true", "wordState.swipeDecodeEmpty = true", "return true",
+        )
+        // Past the stroke's lift, or it would ride it again.
+        inOrder(body("private fun typeAfterThumb("), "(composer?.lastTokenEnd ?: 0L) + 1)", "onPunctuation(ride.text, ride.key)")
+        val token = body("override fun onTokenFinalized(")
+        inOrder(
+            token, "comp?.onToken(ride.token)", "is TapToken -> {", "typedBeforeRide(it, wordState.tentativeWord, token.tStart)",
+            "replaceTentative(\"\")", "commit.abandonWord()", "comp?.onToken(token)", "if (ride != null) typeAfterThumb(ride)",
+            "is SwipeToken -> {",
+        )
+        assertTrue(body("private fun joinApostrophe(").contains("wordState.riding = RidingApostrophe(text, key, token)"))
+        // It ends with its word, wherever the chosen apostrophe does.
+        val commit = ImeSources.declaring("fun finalizePendingWord(").text
+        val resets = Regex("ime\\.wordState\\.apostrophe = '\\\\''\\n\\s+ime\\.wordState\\.riding = null").findAll(commit).count()
+        assertEquals(3, resets)
+    }
+
     @Test
     fun offASwipedWordEndsAtATappedApostrophe() {
         assertFalse(swipedWordMayJoin(strokes = false, hasSwipe = true))
@@ -153,6 +203,22 @@ class ApostropheStrokesTest {
         // The contractions the list spells still join, the switch either way.
         assertTrue(joins("don"))
         assertTrue(joins("i"))
+    }
+
+    @Test
+    fun aSwipedContractionHeadJoinsAndTheWordWaits() {
+        // `we` or `don` drawn, then `'`: the join, and the stale timeout held until the next letter.
+        val en = lexicon("en")
+        val it = lexicon("it")
+        strokeApostrophes(en, true)
+        strokeApostrophes(it, true)
+        val heads = elisionHeadsFor(listOf("en", "it"))
+        assertTrue(swipedWordMayJoin(strokes = true, hasSwipe = true))
+        for (w in listOf("we", "We", "don", "they", "you")) {
+            assertTrue(w, apostropheJoins(w, listOf("en" to en), latin, elidingOn = false))
+            assertTrue("$w beside Italian", apostropheJoins(w, listOf("it" to it, "en" to en), latin, elidingOn = true, heads = heads))
+        }
+        assertTrue(waitsForApostropheS(strokes = true, endsOnTappedApostrophe = true))
     }
 
     @Test

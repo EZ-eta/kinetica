@@ -88,6 +88,7 @@ import com.kinetica.keyboard.settings.ShiftSlide
 import com.kinetica.keyboard.settings.WordSlideStops
 import com.kinetica.keyboard.ui.EmojiPickerView
 import com.kinetica.keyboard.ui.BarAdjust
+import com.kinetica.keyboard.ui.BarEdgeKey
 import com.kinetica.keyboard.ui.BarLift
 import com.kinetica.keyboard.ui.InputContainerView
 import com.kinetica.keyboard.ui.KeyboardView
@@ -188,6 +189,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
     internal val autofill = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) AutofillPills(this) else null
     internal val edits = WordEdits(this)
     internal val commit = CommitPath(this)
+    internal val provisional = ProvisionalLead(this)
     internal val reopen = WordReopen(this)
     internal val languageSync = LanguageSync(this) { config }
 
@@ -294,6 +296,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
                 }
             }
             views.applyViewConfig()
+            if (config.kaomoji != previous.kaomoji) views.warmSymbols()
             if (config.enabledLanguages != previous.enabledLanguages) languageSync.syncEnabledSubtypes()
             // Its own branch: an expansion edit touches no dictionary or layout, and folding
             // it into the chain below would rebuild one.
@@ -428,12 +431,13 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
      * A word has ended: a dictionary held under it installs. Posted, since the path that ended it
      * still uses the composer, and a gesture queued before the post may start the next word.
      * [beat] is false for a word dropped unwritten (a field change, a delete): the meter keeps time
-     * with words typed, not with words thrown away.
+     * with words typed, not with words thrown away. [written] is the word committed, its keys glow.
      */
-    internal fun wordEnded(beat: Boolean = true) {
+    internal fun wordEnded(beat: Boolean = true, written: String = "") {
         keyboardView?.releaseTrail()
         keyboardView?.flightWordEnded()
         if (beat) keyboardView?.meterBeat()
+        if (beat) keyboardView?.glowWord(written)
         if (residents.holdsInstall) mainHandler.post { residents.releaseInstall(installWaits()) }
     }
 
@@ -582,6 +586,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         super.onStartInputView(editorInfo, restarting)
         // Off the main thread, so the bar's first word in this field rarely finds it missing.
         barEmoji.prepare()
+        views.warmSymbols()
         // A day after the last run, on the database thread; a pref read when not due.
         DailyBackupRunner.maybeRun(this, dbExecutor)
         suggestionBar?.endShortcuts()
@@ -619,6 +624,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
     }
 
     override fun onFinishInput() {
+        provisional.stop()
         commit.abandonWord()
         composer?.reset()
         // A notice belongs to the field it was shown in, not to the next one.
@@ -658,6 +664,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
                 val kind = if (verdict == SelectionLedger.Verdict.OWN) "own" else "mismatch"
                 "  selection $kind old=$oldSelStart,$oldSelEnd new=$newSelStart,$newSelEnd left=${selectionLedger.pending}"
             }
+            if (contextMayLag(verdict, oldSelEnd, newSelEnd)) reopen.followText()
             return
         }
         // The user moved the cursor themselves: the pending word is no longer under
@@ -685,6 +692,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             // letter after the cursor and an apostrophe is none.
             if (!reopen.offerMidWord()) reopen.reloadWordUnderCursor()
         }
+        reopen.followText()
         // The correction strip names the text before the cursor, which a selection is not. A
         // pick would delete text beside the selection and replace the selection too. Only the
         // selection case: a plain cursor move already clears the strip through abandonWord,
@@ -723,6 +731,8 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         // The lift's handling begins: its token's own time is the lift, on the uptime clock.
         val handleNs = if (latency != null) System.nanoTime() else 0L
         val handleUptime = if (latency != null) SystemClock.uptimeMillis() else 0L
+        // A stroke's own decode takes the bar from its words before the lift.
+        if (token is SwipeToken) provisional.onLift()
         // Spent by this gesture, whatever it is.
         val shiftAt = autospace.takeShiftAt()
         gestureUndo.forgetCommitted()
@@ -768,8 +778,19 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             return
         }
         val comp = composer
+        // A stroke read alone whose `'` is not back yet: this gesture's decode sees both.
+        wordState.riding?.takeIf { it.after }?.let { ride ->
+            ride.after = false
+            comp?.onToken(ride.token)
+        }
         when (token) {
             is TapToken -> {
+                // Down before the `'` and lifted after it: the letter goes first, then the `'`.
+                val ride = wordState.riding?.takeIf { typedBeforeRide(it, wordState.tentativeWord, token.tStart) }
+                if (ride != null) {
+                    replaceTentative("")
+                    commit.abandonWord()
+                }
                 // Long presses never reach here: the view's hold timer cancels the engine
                 // pointer and opens the alternates popup.
                 //
@@ -797,6 +818,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
                 tapCalibrator.noteTap(token)
                 comp?.onToken(token)
                 if (comp != null) latency?.lift(token, handleNs, handleUptime, comp.currentGeneration, comp.tokenCount)
+                if (ride != null) typeAfterThumb(ride)
             }
             is SwipeToken -> {
                 if (comp == null) {
@@ -834,6 +856,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
 
     override fun onKeyTransition(streamId: StreamId, code: Int) {
         keyboardView?.onEngineKeyTransition(streamId, code)
+        provisional.onStrokeMoved()
     }
 
     override fun onAllPointersUp() = Unit
@@ -871,6 +894,11 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         onCandidatesRanked(ranked, lead, literal, literalScore)
     }
 
+    override fun onProvisional(candidates: List<WordCandidate>, generation: Int) {
+        if (emojiSearch.active) return
+        provisional.onList(demoteRejected(candidates, edits.retypeRejected))
+    }
+
     /** The retyped word [onCandidates] last demoted, so the same list with its tail joined demotes it too. */
     private var barRejected: String? = null
 
@@ -879,7 +907,8 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
      * hand are the list's, so nothing is written and the automatic space keeps its time.
      */
     override fun onTailJoined(candidates: List<WordCandidate>, generation: Int) {
-        if (emojiSearch.active) return
+        // An older list's tail: the bar shows the stroke still down.
+        if (emojiSearch.active || provisional.shown) return
         val ranked = demoteRejected(candidates, barRejected)
         val blocked = residents.blockedSpellings
         val shown = if (blocked.isEmpty()) ranked else ranked.filter { it.word.lowercase() !in blocked }
@@ -894,6 +923,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         literal: String,
         literalScore: Float,
     ) {
+        provisional.onLiftShown()
         // A word blocked a moment ago is still in the trie until the reload: it must not be
         // written or offered meanwhile.
         val blocked = residents.blockedSpellings
@@ -918,6 +948,8 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         }
         if (comp.hasSwipeToken()) {
             wordState.guessOpen = false
+            // The next decode is the stroke's own; its `'` follows it.
+            if (strokeAloneForRide(comp, tentative)) return
             if (tentative != null) {
                 wordState.swipeDecodeEmpty = false
                 wordState.literalGuess = null
@@ -951,7 +983,34 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
                 }
                 if (!engine.hasActivePointers() && !waits) autospace.scheduleStaleTimeout()
             }
+            val ride = wordState.riding
+            wordState.riding = null
+            if (ride?.after == true) typeAfterThumb(ride)
         }
+    }
+
+    /**
+     * The stroke a `'` rode has no word with it that fits ([lead], [rideFits]): `hello'`, `don'` before its `t`. It is
+     * decoded again without it, or the `'` alone would stand for the word. False when no `'` rides or other letters
+     * stand with it.
+     */
+    private fun strokeAloneForRide(comp: WordComposer, lead: WordCandidate?): Boolean {
+        val ride = wordState.riding ?: return false
+        if (ride.after || wordState.tentativeWord != ride.text) return false
+        val alone = residentLexicons().mapNotNull { (_, p) -> p.strokeAlone?.takeIf { it.apostropheAt == ride.token.tStart }?.fit }
+        if (lead != null && rideFits(lead.dtwDistance, alone) || !comp.decodeWithoutApostrophe()) return false
+        ride.after = true
+        wordState.swipeDecodeEmpty = true
+        // One gesture to take back, as if the `'` had not been typed yet.
+        gestureUndo.oldest()?.let { gestureUndo.restore(listOf(it)) }
+        DecodeTrace.log { "  apostrophe after stroke t=${ride.token.tStart}" }
+        return true
+    }
+
+    /** Types [ride]'s `'` again, now that the letter or the stroke down before it has its place. */
+    private fun typeAfterThumb(ride: RidingApostrophe) {
+        keyDownAt[ride.key.id] = maxOf(ride.token.tStart, (composer?.lastTokenEnd ?: 0L) + 1)
+        onPunctuation(ride.text, ride.key)
     }
 
     // -------------------------------------------------------- key handling
@@ -1029,6 +1088,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
                 )
                 if (moveCursorByWord(dir)) return
             }
+            if (slideArrowLeavesField(direction)) return
             sendDownUpKeyEvents(
                 if (direction > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT,
             )
@@ -1238,6 +1298,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         // Every bar pick and swap leaves a line, so a capture tells a stray bar touch from a decode.
         override fun onSuggestionPicked(word: String) {
             DecodeTrace.log { "  bar pick kind=word word=$word" }
+            provisional.liftForPick(word)
             commit.onSuggestionPicked(word)
         }
 
@@ -1292,6 +1353,24 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             }
         }
 
+        // A letter aimed at the top row that came down on the bar's bottom edge mid-word (the captured slips came
+        // 57-108 ms after a key, each swapping the word before and losing an `e`): typed on the key below at its own times.
+        override fun onBarEdgeTap(lift: BarLift): Boolean {
+            val kw = currentGeometry?.keyWidthPx?.takeIf { it > 0f } ?: return false
+            val since = lastKeyDown.takeIf { it > 0L }?.let { lift.downTime - it }
+            val inHand = wordState.tentativeLength > 0 || composer?.hasPendingWord == true
+            val travelKw = kotlin.math.hypot(lift.upX - lift.downX, lift.upY - lift.downY) / kw
+            if (!BarEdgeKey.takesKey(lift.downY, lift.height.toFloat(), travelKw, since, inHand)) return false
+            val keys = keyboardView ?: return false
+            val bar = suggestionBar ?: return false
+            // No letter below, a digit or a gap: the bar keeps the touch.
+            val key = keys.letterBelow(bar, lift.downX)
+            if (key == -1) return false
+            DecodeTrace.log { BarLift.line(lift, kw, since, lastKeyLabel, inHand) }
+            keys.tapFromBar(bar, lift.downX, key, lift.downTime, lift.upTime)
+            return true
+        }
+
         override fun onChipRetype(back: Int) {
             DecodeTrace.log { "  bar chip retype back=$back" }
             views.vibrateForKeyPress()
@@ -1328,6 +1407,9 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         commit.finalizePendingWord()
         commitTracked(text)
         spaceAfterMark(text, owned)
+        // A held top-row digit or an edge output can end a sum; the bar was never refreshed here,
+        // so only the calculator asks for it, and nothing else changes with it off.
+        if (config.barCalculator) barContents.refreshPredictions()
     }
 
     /**
@@ -1385,6 +1467,9 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
     private var lastKeyDown = 0L
     private var lastKeyLabel: String? = null
 
+    /** [word] as the lexicons, the learner and the context spell it ([lexicalForm]). */
+    internal fun lexical(word: String): String = lexicalForm(word, config.apostropheStrokes)
+
     /** The resident lexicons by language, as the apostrophe rules ask them. */
     private fun residentLexicons(): List<Pair<String, WordPredictor>> =
         residentLanguages().mapNotNull { lang -> predictorFor(lang)?.let { lang to it } }
@@ -1401,18 +1486,18 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
     private fun joinsKnownAtApostrophe(word: String): Boolean {
         val g = currentGeometry ?: return false
         val languages = config.enabledLanguages + config.language
-        return apostropheJoins(word, residentLexicons(), g.alphabet, elidingEnabled(languages), elisionHeadsFor(languages))
+        return apostropheJoins(lexical(word), residentLexicons(), g.alphabet, elidingEnabled(languages), elisionHeadsFor(languages))
     }
 
     private fun opensContractionAt(word: String): Boolean {
         val g = currentGeometry ?: return false
-        return opensContraction(word, residentLexicons(), g.alphabet, elisionHeadsFor(config.enabledLanguages + config.language))
+        return opensContraction(lexical(word), residentLexicons(), g.alphabet, elisionHeadsFor(config.enabledLanguages + config.language))
     }
 
     /** Whether the word in hand holds an apostrophe only a new contraction took; see [contractionOpen]. */
     internal fun contractionOpenInHand(word: String): Boolean {
         val g = currentGeometry ?: return false
-        return contractionOpen(word, residentLexicons(), g.alphabet)
+        return contractionOpen(lexical(word), residentLexicons(), g.alphabet)
     }
 
     /**
@@ -1422,9 +1507,10 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
      *
      * With the apostrophe in strokes on, a word with a swipe in it joins too: `[swipe, ']` decodes to nothing
      * until the next letter (`peter` `'` `s`), so the stale timeout waits for it. Off, it ends the word.
+     * A `’` from the symbols page joins too, on only, and the word keeps it.
      */
     private fun joinApostrophe(text: String, key: Key): Boolean {
-        if (text != "'" || config.peckMode || editorState.privateMode || editorState.raw) return false
+        if (!takesApostrophe(text, config.apostropheStrokes) || config.peckMode || editorState.privateMode || editorState.raw) return false
         val comp = composer ?: return false
         val g = currentGeometry ?: return false
         if (g.alphabet.apostrophe < 0) return false
@@ -1439,11 +1525,14 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             barContents.clearCorrection()
             rememberWordBeforeGesture()
             if (wordState.tentativeLength == 0) wordState.wordShift = shift.state
-            commitTracked("'")
+            commitTracked(text)
+            wordState.apostrophe = text[0]
             wordState.tentativeLength += 1
-            wordState.tentativeWord += "'"
+            wordState.tentativeWord += text
             wordState.seededWithoutTokens = false
-            comp.onToken(TapToken.apostrophe(sideOf(key), g.alphabet.apostrophe, t))
+            val token = TapToken.apostrophe(sideOf(key), g.alphabet.apostrophe, t)
+            wordState.riding = RidingApostrophe(text, key, token)
+            comp.onToken(token)
             return true
         }
         val word = wordState.tentativeWord
@@ -1456,9 +1545,10 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         if (!joins) return false
         barContents.clearCorrection()
         rememberWordBeforeGesture()
-        commitTracked("'")
+        commitTracked(text)
+        wordState.apostrophe = text[0]
         wordState.tentativeLength += 1
-        wordState.tentativeWord += "'"
+        wordState.tentativeWord += text
         wordState.seededWithoutTokens = false
         comp.onToken(TapToken.apostrophe(sideOf(key), g.alphabet.apostrophe, t))
         return true
@@ -1492,6 +1582,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         }
         if (live == null || selected == null) {
             slideAnchor = -1
+            if (slideArrowLeavesField(direction)) return
             DecodeTrace.log { "  cursor select arrow dir=$direction" }
             ich.sendKey(
                 if (direction > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT,
@@ -1507,13 +1598,27 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             afterSelection = ich.textAfterCursor(CURSOR_WORD_WINDOW) ?: "",
         )
         val dir = wordStepDirection(direction, before, after)
-        val n = SlideSelect.stepLength(dir, byWord, before, after, config.wordSlideStops.granularity)
+        val n = SlideSelect.stepLength(dir, byWord, before, after, config.wordSlideStops.granularity, reopen::holdsHyphenated)
         if (n <= 0) return
         val to = (focus + dir * n).coerceAtLeast(0)
         slideAnchor = anchor
         slideFocus = to
         DecodeTrace.log { "  cursor select anchor=$anchor focus=$to n=${dir * n}" }
         ich.setSelection(anchor, to)
+    }
+
+    /**
+     * True when the arrow a slide step would send has no text on its side (CursorEdge): unhandled
+     * there, it moves focus to the next field of a form. A raw field keeps its arrows, a
+     * terminal reads them as keys.
+     */
+    private fun slideArrowLeavesField(direction: Int): Boolean {
+        if (editorState.raw) return false
+        val before = ich.textBeforeCursor(WORD_STEP_LOOK_CHARS)
+        val after = ich.textAfterCursor(WORD_STEP_LOOK_CHARS)
+        if (!CursorEdge.holds(direction, before, after)) return false
+        DecodeTrace.log { "  cursor edge held dir=$direction" }
+        return true
     }
 
     private fun moveCursorByWord(direction: Int): Boolean {
@@ -1523,7 +1628,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         if (direction > 0) {
             val after = ich.textAfterCursor(CURSOR_WORD_WINDOW) ?: return false
             if (after.isEmpty()) return false
-            val n = DeleteSpan.forward(after, config.wordSlideStops.granularity)
+            val n = DeleteSpan.forward(after, config.wordSlideStops.granularity, reopen::holdsHyphenated)
             if (n <= 0) return false
             val to = live.second + n
             DecodeTrace.log { "  cursor move word n=$n" }
@@ -1531,7 +1636,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         } else {
             val before = ich.textBeforeCursor(CURSOR_WORD_WINDOW) ?: return false
             if (before.isEmpty()) return false
-            val n = DeleteSpan.back(before, config.wordSlideStops.granularity)
+            val n = DeleteSpan.back(before, config.wordSlideStops.granularity, reopen::holdsHyphenated)
             if (n <= 0) return false
             val to = (live.first - n).coerceAtLeast(0)
             DecodeTrace.log { "  cursor move word n=-$n" }
@@ -1754,7 +1859,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
      */
     internal fun filedLanguage(word: String, provenance: String, seeded: Boolean = false): String {
         val follow = config.languageMode == LanguageMode.FOLLOW
-        val held = residents.heldBy(word, config.language, listsOnly = follow)
+        val held = residents.heldBy(lexical(word), config.language, listsOnly = follow)
         val residentsIfFollow = if (follow) residentLanguages() else emptyList()
         return sharedFiling.languageFor(held, provenance, residentsIfFollow, anchors = !(follow && seeded))
     }
@@ -1764,7 +1869,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
      * not in the current candidate list (a typed literal, a correction never a candidate).
      */
     internal fun languageOf(word: String): String {
-        val w = word.lowercase()
+        val w = lexical(word).lowercase()
         return wordState.candidateLanguages[w] ?: wordState.correctionLanguages[w] ?: config.language
     }
 
@@ -1860,7 +1965,8 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
     /**
      * A decoded word as it should appear: the captured shift state applied,
      * then any language-mandated capitalization on top (idempotent, so a word
-     * already upper-cased by SHIFT or CAPS_LOCK is unaffected).
+     * already upper-cased by SHIFT or CAPS_LOCK is unaffected), then the apostrophe
+     * the user tapped.
      */
     internal fun displayWord(word: String): String {
         val shifted = when (wordState.wordShift) {
@@ -1868,7 +1974,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             ShiftState.State.SHIFT -> word.replaceFirstChar { it.uppercaseChar() }
             ShiftState.State.CAPS_LOCK -> word.uppercase()
         }
-        return AutoCapitalization.forWord(shifted, pronounLanguage(), languageOf(word), config.capitalizeI)
+        return wordState.written(AutoCapitalization.forWord(shifted, pronounLanguage(), languageOf(word), config.capitalizeI))
     }
 
     internal fun updateAutoShift() {

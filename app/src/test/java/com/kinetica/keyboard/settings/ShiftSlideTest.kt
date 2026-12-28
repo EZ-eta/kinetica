@@ -76,7 +76,9 @@ class ShiftSlideTest {
         val values = items(arrays, "shift_slide_values")
         assertEquals(ShiftSlide.entries.map { it.value }, values)
         assertEquals(values.size, items(arrays, "shift_slide_entries").size)
-        assertEquals(values.size, items(res("values-it/arrays.xml"), "shift_slide_entries").size)
+        for (dir in listOf("values-it", "values-pt-rBR")) {
+            assertEquals(dir, values.size, items(res("$dir/arrays.xml"), "shift_slide_entries").size)
+        }
         val prefs = res("xml/keyboard_prefs.xml")
         val default = Regex("""android:key="${Prefs.SHIFT_SLIDE}"[^>]*?android:defaultValue="([^"]+)"""")
             .find(prefs)?.groupValues?.get(1)

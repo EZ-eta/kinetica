@@ -50,12 +50,14 @@ object SetupSteps {
     /**
      * The step a launch opens on.
      *
-     * A keyboard that is off or not chosen comes first, whatever was saved, since nothing else can
-     * be tried without it. An upgrading user counts as [finished] and lands on [Step.DONE], which
-     * offers the setup again.
+     * A saved [Step.DONE] was finished or skipped and stays, even with the keyboard off: that page
+     * turns it on too. Otherwise a keyboard that is off or not chosen comes first, since nothing
+     * else can be tried without it. An upgrading user counts as [finished] and lands on
+     * [Step.DONE], which offers the setup again.
      */
     fun start(enabled: Boolean, selected: Boolean, saved: String?, finished: Boolean, upgraded: Boolean): Step =
         when {
+            saved == Step.DONE.name -> Step.DONE
             !enabled -> Step.ENABLE
             !selected -> Step.SELECT
             finished(saved, finished, upgraded) -> Step.DONE

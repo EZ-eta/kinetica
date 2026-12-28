@@ -41,6 +41,13 @@ internal class WordState {
     var tentativeWord = ""
     var wordShift = ShiftState.State.NONE
 
+    // The apostrophe the user tapped into the word in hand, `'` or `’`. A decode spells U+0027, so
+    // every rewrite of the word puts the chosen one back ([written]).
+    var apostrophe = '\''
+
+    // The `'` typed under the other thumb's stroke, until that thumb's word has taken it.
+    var riding: RidingApostrophe? = null
+
     // Set when the user re-cased the word in hand: its case is theirs, and the commit must not
     // put a learned capital back over it.
     var caseChosen = false
@@ -105,6 +112,14 @@ internal class WordState {
 
     // The commit a reload took out of the composer context, put back if the cursor leaves it.
     var reopenedContext: String? = null
+
+    /** A decoded [word] with the apostrophe the user chose. */
+    fun written(word: String): String = if (apostrophe == '\'') word else word.replace('\'', apostrophe)
+
+    /** The apostrophe of [text], the word in hand as the editor holds it. */
+    fun takeApostropheOf(text: String) {
+        apostrophe = if (CURLY_APOSTROPHE in text) CURLY_APOSTROPHE else '\''
+    }
 }
 
 /** The bar of a buffer the stale timeout closed: the decode still on screen, and the text then. */

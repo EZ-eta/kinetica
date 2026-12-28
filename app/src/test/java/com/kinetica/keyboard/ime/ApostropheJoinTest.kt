@@ -284,8 +284,9 @@ class ApostropheJoinTest {
         val held = listOf(
             "autospace.retractBeforeApostrophe(t)",
             "if (apostropheRides(config.apostropheStrokes, comp.hasPendingWord, engine.trackedSince(t))) {",
-            "commitTracked(\"'\")",
-            "comp.onToken(TapToken.apostrophe(sideOf(key), g.alphabet.apostrophe, t))",
+            "commitTracked(text)",
+            "val token = TapToken.apostrophe(sideOf(key), g.alphabet.apostrophe, t)",
+            "comp.onToken(token)",
             "return true",
             "joinsAtApostrophe(word)",
         ).map { step -> fn.indexOf(step).also { assertTrue("missing: $step", it >= 0) } }
@@ -294,8 +295,8 @@ class ApostropheJoinTest {
         val order = listOf(
             "joinsAtApostrophe(word)",
             "rememberWordBeforeGesture()",
-            "commitTracked(\"'\")",
-            "wordState.tentativeWord += \"'\"",
+            "commitTracked(text)",
+            "wordState.tentativeWord += text",
             "comp.onToken(TapToken.apostrophe(",
         ).map { step -> joinPath.indexOf(step).also { assertTrue("missing: $step", it >= 0) } }
         assertEquals(order.sorted(), order)
@@ -332,7 +333,7 @@ class ApostropheJoinTest {
         val src = ImeSources.declaring("private fun commitWordInternal(").text
         val fn = body(src, "private fun commitWordInternal(")
         val order = listOf(
-            "val spoken = openTailDropped(word, ime.contractionOpenInHand(word))",
+            "val spoken = openTailDropped(spelled, ime.contractionOpenInHand(word))",
             "val parts = learnedParts(spoken, proposed?.joinAt ?: -1)",
             "ime.composer?.commitWord(spoken.lowercase())",
             "ime.composer?.replaceLastContext(parts.map { it.lowercase() })",
@@ -388,6 +389,8 @@ class ApostropheJoinTest {
         for (w in listOf("y'", "y'a", "hello'", "rock'n'")) assertTrue(w, contractionOpen(w, listOf(en), latin))
         // No apostrophe, nothing open.
         assertFalse(contractionOpen("yall", listOf(en), latin))
+        // Nothing before it: the `'` waits for the stroke still down, which must not end it as a word (`'Don't`).
+        for (w in listOf("'", "'t")) assertFalse(w, contractionOpen(w, listOf(en), latin))
         // Italian junk rows (`e'o`) are no say: an eliding language never holds the word open.
         val it = "it" to lexicon("it")
         assertTrue(it.second.isLivePrefix("e'"))

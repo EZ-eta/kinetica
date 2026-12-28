@@ -145,7 +145,7 @@
     <string name="pref_height_landscape_title">Altura do teclado no modo paisagem (% da tela)</string>
     <string name="pref_landscape_arrangement_title">Teclas no modo paisagem</string>
     <string name="pref_landscape_split_gap_title">Vão entre as metades do teclado dividido (% da largura)</string>
-    <string name="pref_landscape_split_gap_summary">Quanto menor, mais largas as teclas. Somente no modo dividido</string>
+    <string name="pref_landscape_split_gap_summary">Quanto menor, mais largas as teclas. Somente com Modo de layout em Largura total e as teclas em Dividido até as bordas</string>
     <string name="pref_suggestion_bar_title">Altura da barra de sugestões (dp)</string>
     <string name="pref_suggestion_bar_summary">Palavras e selos acompanham o tamanho da barra, então uma barra mais fina tem texto menor. O modo paisagem tem um ajuste próprio, em Tamanho e layout</string>
     <string name="pref_drag_handle_title">Altura da alça de redimensionamento</string>
@@ -182,8 +182,13 @@
     <string name="pref_zen_summary">Desativa rastros e efeitos para economizar bateria</string>
     <string name="pref_swipe_look_title">O deslize aparece como</string>
     <string name="pref_key_borders_title">Bordas nas teclas</string>
-    <string name="pref_key_borders_summary">Uma linha ao redor de cada tecla, na cor do tema</string>
+    <string name="pref_key_borders_summary">Uma linha ao redor de cada tecla, na cor do tema ou em uma sua</string>
     <string name="pref_key_border_width_title">Largura da borda das teclas (dp)</string>
+    <string name="pref_key_border_own_title">Cor própria das bordas</string>
+    <string name="pref_key_border_own_summary">Bordas em uma cor à sua escolha, não na do tema</string>
+    <string name="pref_key_border_color_hex_title">Cor das bordas</string>
+    <string name="pref_key_border_style_title">Estilo das bordas</string>
+    <string name="pref_key_border_color2_hex_title">Segunda cor das bordas</string>
     <string name="backdrop_title">Imagem de fundo</string>
     <string name="backdrop_none">Nenhuma: toque para escolher uma imagem</string>
     <string name="backdrop_set">Definida: toque para trocar ou remover</string>
@@ -308,6 +313,14 @@
     <string name="pref_size_inner_landscape_summary">Na horizontal: altura, layout, margens e barra próprios</string>
     <string name="pref_size_portrait_small_title">Tela pequena, retrato</string>
     <string name="pref_size_landscape_small_title">Tela pequena, paisagem</string>
+    <string name="size_group_in_use">Em uso agora. %1$s</string>
+    <string name="size_group_not_in_use">Não é como a tela está agora. %1$s</string>
+    <string name="size_inert_layout_not_full">Sem efeito agora: requer Modo de layout em Largura total</string>
+    <string name="size_inert_keys_not_split">Sem efeito agora: requer as teclas em Dividido até as bordas</string>
+    <string name="size_inert_wide_off">Sem efeito agora: requer Telas largas usam a disposição de paisagem</string>
+    <string name="size_inert_spaceless_off">Sem efeito agora: requer a Zona sem espaço, em Digitação &gt; Espaçamento</string>
+    <string name="size_inert_recent_off">Sem efeito agora: requer Palavras recentes na barra</string>
+    <string name="size_inert_dropdowns_on">Sem efeito agora: as listas suspensas substituem as colunas de palavras recentes</string>
     <string name="pref_side_pad_landscape_title">Margem lateral no modo paisagem</string>
     <string name="pref_bottom_pad_landscape_title">Margem inferior no modo paisagem</string>
     <string name="pref_home_row_spread_landscape_title">Largura da fileira do meio no modo paisagem (%)</string>
@@ -414,7 +427,7 @@
     <string name="chord_row_text">%1$s  →  \"%2$s\"</string>
     <string name="chord_settings_title">Atalhos por combo</string>
     <string name="chord_lead_in_value">%1$d ms</string>
-    <string name="chord_sort_key_asc">Ordenados por tecla (A a Z)</string>
+    <string name="chord_sort_key_asc" tools:ignore="Typos">Ordenados por tecla (A a Z)</string>
     <string name="chord_sort_key_desc">Ordenados por tecla (Z a A)</string>
     <string name="chord_sort_function">Ordenados por função</string>
     <string name="pref_chords_summary">Segure ?123 ou a barra de espaço e toque em uma tecla: expansões, comandos de edição, troca de idioma e digitação exata</string>
@@ -584,6 +597,8 @@
     <string name="word_dropdown_block">Bloquear %1$s</string>
     <string name="word_dropdown_unlearn">Esquecer %1$s</string>
     <string name="word_dropdown_back">Voltar</string>
+    <string name="pref_recent_compact_title">Palavras recentes compactas</string>
+    <string name="pref_recent_compact_summary">A coluna de cada palavra recente fica tão estreita quanto a palavra e deixa mais espaço para as sugestões. Desativado: colunas mais largas, mais fáceis de tocar</string>
     <string name="pref_recent_swipe_reversed_title">Inverter o deslize das palavras recentes</string>
     <string name="pref_recent_swipe_reversed_summary">Deslize para cima em uma palavra recente para pegar a de cima, e para baixo para pegar a de baixo. Desativado: para baixo traz a palavra de cima, como ao rolar uma lista</string>
     <string name="pref_bar_text_pct_title">Tamanho do texto das sugestões (%)</string>
@@ -591,11 +606,17 @@
     <string name="pref_autofill_pills_title">Sugestões de preenchimento automático</string>
     <string name="pref_autofill_pills_summary">Os botões do gerenciador de senhas no lugar da barra, inclusive em campos de senha. O teclado nunca vê o que é preenchido. Android 11 ou mais recente</string>
     <string name="pref_bar_compact_title">Sugestões compactas</string>
-    <string name="pref_bar_compact_summary">As palavras ficam lado a lado com um pequeno espaço, em vez de cada uma ocupar uma parte igual da barra. Cabem mais por página</string>
+    <string name="pref_bar_compact_summary">Cada palavra ocupa a própria largura e o espaço livre é dividido entre elas, em vez de cada uma ocupar uma parte igual da barra. Cabem mais por página</string>
     <string name="pref_bar_middle_cut_title">Cortar palavras longas no meio</string>
     <string name="pref_bar_middle_cut_summary">Uma palavra grande demais para o espaço mantém o começo e o fim, como organi…ção, que é onde palavras com início parecido se diferenciam</string>
+    <string name="pref_bar_calculator_title">Calculadora</string>
+    <string name="pref_bar_calculator_summary">Uma conta digitada antes do cursor, como 4+8 ou 200+10%, mostra o resultado na barra. Um toque escreve o resultado no lugar da conta</string>
+    <string name="pref_one_handed_action_title">Ação do modo para uma mão</string>
+    <string name="pref_calc_format_title">Formato dos números da calculadora</string>
+    <string name="pref_bar_provisional_title">Palavras antes de soltar</string>
+    <string name="pref_bar_provisional_summary">A barra mostra a palavra que você ainda está deslizando, lida como se você soltasse agora. Um toque a escolhe e encerra o traço ali. O texto continua esperando você soltar. Gasta mais bateria</string>
     <string name="pref_bar_emoji_title">Emoji para a palavra</string>
-    <string name="pref_bar_emoji_summary">Um ou dois emojis depois das sugestões quando a palavra os nomeia, como pizza ou haha. Um toque coloca o emoji no lugar da palavra</string>
+    <string name="pref_bar_emoji_summary">Um ou dois emojis depois das sugestões quando a palavra os nomeia, como pizza ou haha. Eles ficam depois da palavra até uma nova começar. Um toque coloca o emoji no lugar da palavra</string>
     <string name="pref_bar_space_bold_title">Negrito na palavra que o espaço vai escrever</string>
     <string name="pref_bar_word_marks_title">Marcar palavras novas e pessoais</string>
     <string name="pref_bar_word_marks_summary">Uma marca ao lado de cada palavra: + será aprendida quando você a escrever, ? desconhecida e não aprendida aqui, C palavra sua. Palavras do dicionário não têm marca</string>
@@ -759,18 +780,22 @@
     <string name="dict_word_row_in_tail">%1$s · linha %2$d das palavras raras</string>
     <plurals name="dict_reweighted_forget_confirm">
         <item quantity="one">Esquecer %1$d palavra? Ela volta ao peso original da lista.</item>
+        <item quantity="many">Esquecer %1$d palavras? Elas voltam ao peso original da lista.</item>
         <item quantity="other">Esquecer %1$d palavras? Elas voltam ao peso original da lista.</item>
     </plurals>
     <plurals name="pref_changed_reset_all_message">
         <item quantity="one">Restaurar %1$d configuração para o padrão? Idiomas, listas de letras e atalhos são mantidos.</item>
+        <item quantity="many">Restaurar %1$d configurações para o padrão? Idiomas, listas de letras e atalhos são mantidos.</item>
         <item quantity="other">Restaurar %1$d configurações para o padrão? Idiomas, listas de letras e atalhos são mantidos.</item>
     </plurals>
     <plurals name="dict_word_row_suggested">
         <item quantity="one">%1$s · %2$d uso, sugerida</item>
+        <item quantity="many">%1$s · %2$d usos, sugerida</item>
         <item quantity="other">%1$s · %2$d usos, sugerida</item>
     </plurals>
     <plurals name="dict_word_row_below_floor">
         <item quantity="one">%1$s · %2$d uso, sugerida a partir de %3$d</item>
+        <item quantity="many">%1$s · %2$d usos, sugerida a partir de %3$d</item>
         <item quantity="other">%1$s · %2$d usos, sugerida a partir de %3$d</item>
     </plurals>
     <string name="dict_word_row_taken_back">%1$s · desfeita, não sugerida</string>
@@ -782,10 +807,12 @@
     <string name="dict_word_lowercase_checked">Pôr marcadas em minúsculas</string>
     <plurals name="dict_words_lowercased">
         <item quantity="one">%d palavra voltou a ser escrita em minúsculas</item>
+        <item quantity="many">%d palavras voltaram a ser escritas em minúsculas</item>
         <item quantity="other">%d palavras voltaram a ser escritas em minúsculas</item>
     </plurals>
     <plurals name="dict_words_raised">
         <item quantity="one">%d palavra reforçada em um uso</item>
+        <item quantity="many">%d palavras reforçadas em um uso</item>
         <item quantity="other">%d palavras reforçadas em um uso</item>
     </plurals>
     <string name="dict_word_search_hint">Pesquisar palavras aprendidas</string>
@@ -801,10 +828,12 @@
     <string name="dict_word_delete_checked">Excluir marcadas</string>
     <plurals name="dict_words_delete_confirm">
         <item quantity="one">Excluir %1$d palavra aprendida e o peso dela? Se você digitá-la de novo, ela será reaprendida.</item>
+        <item quantity="many">Excluir %1$d palavras aprendidas e os pesos delas? Se você digitá-las de novo, elas serão reaprendidas.</item>
         <item quantity="other">Excluir %1$d palavras aprendidas e os pesos delas? Se você digitá-las de novo, elas serão reaprendidas.</item>
     </plurals>
     <plurals name="dict_words_deleted">
         <item quantity="one">%1$d palavra aprendida excluída</item>
+        <item quantity="many">%1$d palavras aprendidas excluídas</item>
         <item quantity="other">%1$d palavras aprendidas excluídas</item>
     </plurals>
     <string name="dict_reset_personal">Redefinir dicionário pessoal</string>
@@ -957,6 +986,20 @@
     <string name="pref_comma_custom_summary">Usado pelas opções de caractere personalizado e texto personalizado acima</string>
     <string name="emoji_recent">Usados com frequência</string>
     <string name="emoji_search">Pesquisar</string>
+    <string name="own_symbols_title">Seus kaomoji e símbolos</string>
+    <string name="own_symbols_summary">Adicione os seus, em uma aba ao lado dos incluídos</string>
+    <string name="own_symbols_tab">Seus</string>
+    <string name="own_symbols_intro">O que você adiciona aqui tem uma aba própria ao lado dos kaomoji e símbolos incluídos e aparece na pesquisa deles. A barra de sugestões nunca o oferece. Os backups o incluem.</string>
+    <string name="own_symbols_off">Teclas &gt; Kaomoji e símbolos está desativado: ative para vê-los.</string>
+    <string name="own_symbols_add">Adicionar um kaomoji ou símbolo</string>
+    <string name="own_symbols_empty">Nenhum ainda.</string>
+    <string name="own_symbols_text_label">Kaomoji ou símbolo</string>
+    <string name="own_symbols_text_hint">O que um toque escreve</string>
+    <string name="own_symbols_words_label">Palavras de pesquisa</string>
+    <string name="own_symbols_words_hint">Opcionais, separadas por espaços</string>
+    <string name="own_symbols_blank">Digite ou cole um</string>
+    <string name="own_symbols_taken">Já está na sua lista</string>
+    <string name="own_symbols_too_long">Mais de 100 caracteres</string>
     <string name="kaomoji_tab">Kaomoji</string>
     <string name="symbols_tab">Símbolos de texto</string>
     <string name="emoji_search_hint">Pesquisar emojis</string>
@@ -966,7 +1009,21 @@
     <string name="pref_theme_brightness_title">Claro ou escuro</string>
     <string name="theme_preview_note_custom">Prévia: digite uma cor acima para mudá-la</string>
     <string name="theme_preview_note_fixed">Prévia: esta paleta ignora a cor. Escolha Cor personalizada para usá-la.</string>
+    <string name="theme_preview_note_palette">Prévia: %1$s, clara ou escura como os autores a fizeram</string>
+    <string name="pref_theme_palette_title">Paleta</string>
+    <string name="pref_theme_preset_title">Tema pronto</string>
+    <string name="pref_theme_preset_custom">Personalizado</string>
+    <string name="theme_preset_kinetica">Kinetica</string>
+    <string name="theme_preset_kinetica_line">O teclado como vem de fábrica</string>
     <string name="pref_theme_color_hex_title">Cor do tema</string>
+    <string name="pref_theme_exact_title">Fundo na cor exata</string>
+    <string name="pref_theme_exact_summary">O teclado e a barra na própria cor, como branco ou preto puro; claro ou escuro acompanha a cor</string>
+    <string name="pref_key_special_shade_title">Tom das teclas especiais (%)</string>
+    <string name="pref_key_special_shade_summary">Quanto Shift, apagar, ?123, espaço e Enter se diferenciam das teclas de letras; 0 deixa todas as teclas da mesma cor</string>
+    <string name="pref_key_text_own_title">Cor própria do texto</string>
+    <string name="pref_key_text_own_summary">Letras das teclas e palavras da barra em uma cor à sua escolha, não na do tema</string>
+    <string name="pref_key_text_color_hex_title">Cor do texto</string>
+    <string name="pref_key_text_low_contrast">Difícil de ler nas teclas (%1$s:1)</string>
     <string name="pref_trail_color_hex_title">Cor personalizada do rastro</string>
     <string name="pref_trail_width_title">Largura do rastro (dp)</string>
     <string name="pref_trail_alpha_title">Opacidade do rastro (%)</string>
@@ -985,18 +1042,30 @@
     <string name="pref_motion_rings_summary">Um anel cresce a partir de cada toque e do fim de cada deslize; um segundo toque na tecla o preenche</string>
     <string name="pref_motion_rings_at_title">Centro do círculo de toque</string>
     <string name="pref_motion_rings_at_summary">De onde o círculo de um toque cresce: de onde está o polegar ou do meio da tecla</string>
+    <string name="pref_motion_ripple_title">Ondulação</string>
+    <string name="pref_motion_ripple_summary">Cada toque, cada tecla cruzada por um deslize e o fim de cada deslize espalham uma onda pelas teclas</string>
     <string name="pref_motion_spring_title">Efeito mola nas teclas</string>
     <string name="pref_motion_spring_summary">A tecla pressionada salta e se acomoda, depois afunda de volta ao ser solta</string>
     <string name="pref_motion_pill_title">Lupa de toque</string>
     <string name="pref_motion_pill_summary">Uma tecla ampliada acima do polegar mostra a letra sob ele, mudando conforme o deslize avança</string>
     <string name="pref_motion_wind_title">Vento</string>
     <string name="pref_motion_wind_summary">Depois de um deslize, o rastro é redesenhado e levado embora; quanto mais rápido o deslize, mais longe ele vai</string>
+    <string name="pref_motion_ripple_strength_title">Força da ondulação</string>
+    <string name="pref_motion_ripple_strength_summary">Com que força cada onda empurra as teclas e até onde ela vai</string>
+    <string name="pref_motion_surface_speed_title">Velocidade da superfície</string>
+    <string name="pref_motion_surface_speed_summary">Com que rapidez as duas áreas se movem e as teclas delas sobem e se acomodam</string>
     <string name="pref_motion_wind_strength_title">Força do vento</string>
     <string name="pref_motion_wind_strength_summary">Até onde e por quanto tempo o rastro é soprado; quanto mais forte, mais os deslizes lentos também são soprados</string>
     <string name="pref_motion_flight_title">Voo da palavra</string>
+    <string name="pref_motion_flash_title">Brilho da palavra</string>
+    <string name="pref_motion_flash_summary">As teclas de cada palavra que você escreve brilham em sequência, na cor do seu polegar</string>
     <string name="pref_motion_meter_title">Medidor de ritmo</string>
     <string name="pref_motion_meter_summary">Uma faixa na barra de espaço pulsa a cada palavra e recua entre elas</string>
     <string name="pref_motion_flight_summary">Uma palavra deslizada voa do polegar até o lugar dela na barra, depois de ser escrita</string>
+    <string name="pref_motion_surface_title">Superfície</string>
+    <string name="pref_motion_drift_title">Bordas em movimento</string>
+    <string name="pref_motion_drift_summary">Bordas em arco-íris e em degradê percorrem o teclado devagar</string>
+    <string name="pref_motion_surface_summary">Em repouso, as teclas sobem e se acomodam em duas áreas, uma de cada lado, que de vez em quando trocam de lado</string>
     <string name="pref_motion_note">Desativadas enquanto as animações do celular estiverem desligadas (Opções do desenvolvedor, Escala de duração do Animator)</string>
     <string name="pref_look_one_title">Aparência</string>
     <string name="pref_look_one_summary">Cores, imagem, rastro e bordas</string>
@@ -1008,7 +1077,7 @@
     <string name="color_pick_saturation">Saturação</string>
     <string name="color_pick_brightness">Brilho</string>
     <string name="color_hex_error_blank">Digite uma cor no formato #RRGGBB</string>
-    <string name="color_hex_error_bad">%1$s não é uma cor: são seis dígitos, de 0 a 9 ou de A a F</string>
+    <string name="color_hex_error_bad" tools:ignore="Typos">%1$s não é uma cor: são seis dígitos, de 0 a 9 ou de A a F</string>
     <string name="pref_theme_color_title">Cor personalizada do tema</string>
     <string name="pref_theme_color_summary">A cor a partir da qual a paleta personalizada é criada</string>
 </resources>

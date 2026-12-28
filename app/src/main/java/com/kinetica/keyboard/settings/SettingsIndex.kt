@@ -79,7 +79,7 @@ object SettingsIndex {
      * tree order, the order they appear in settings.
      */
     fun match(entries: List<Entry>, query: String): List<Entry> {
-        val q = AccentFolder.fold(query.trim().lowercase())
+        val q = AccentFolder.foldText(query.trim().lowercase())
         if (q.isEmpty()) return emptyList()
         return entries
             .map { it to rankOf(it, q) }
@@ -103,7 +103,7 @@ object SettingsIndex {
         else -> RANK_NONE
     }
 
-    private fun fold(s: String): String = AccentFolder.fold(s.lowercase())
+    private fun fold(s: String): String = AccentFolder.foldText(s.lowercase())
 
     internal const val RANK_TITLE = 0
     internal const val RANK_SUMMARY = 1

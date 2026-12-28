@@ -105,6 +105,12 @@
     <PreferenceScreen
         android:key="setup_theme"
         android:title="@string/setup_theme_title">
+        <!-- Not persistent: ThemePreset writes its keys; the summary names the preset in force. -->
+        <Preference
+            android:key="pref_theme_preset"
+            android:title="@string/pref_theme_preset_title"
+            app:singleLineTitle="false"
+            android:persistent="false" />
         <ListPreference
             android:key="pref_theme_mode"
             android:title="@string/pref_theme_mode_title"
@@ -112,6 +118,14 @@
             android:entries="@array/theme_mode_entries"
             android:entryValues="@array/theme_mode_values"
             android:defaultValue="default"
+            app:useSimpleSummaryProvider="true" />
+        <ListPreference
+            android:key="pref_theme_palette"
+            android:title="@string/pref_theme_palette_title"
+            app:singleLineTitle="false"
+            android:entries="@array/theme_palette_entries"
+            android:entryValues="@array/theme_palette_values"
+            android:defaultValue="catppuccin_mocha"
             app:useSimpleSummaryProvider="true" />
         <ListPreference
             android:key="pref_theme_brightness"

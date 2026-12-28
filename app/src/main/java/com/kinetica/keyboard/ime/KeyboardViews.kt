@@ -25,6 +25,7 @@
 package com.kinetica.keyboard.ime
 
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
@@ -44,10 +45,12 @@ import com.kinetica.keyboard.layout.LayoutMutations
 import com.kinetica.keyboard.layout.SymbolRows
 import com.kinetica.keyboard.settings.KeyboardHeights
 import com.kinetica.keyboard.settings.LanguageMode
+import com.kinetica.keyboard.settings.OwnSymbols
 import com.kinetica.keyboard.settings.Prefs
 import com.kinetica.keyboard.settings.ScreenOrientation
 import com.kinetica.keyboard.ui.BackdropCrop
 import com.kinetica.keyboard.ui.BackdropFit
+import com.kinetica.keyboard.ui.BarShade
 import com.kinetica.keyboard.ui.EmojiAssets
 import com.kinetica.keyboard.ui.EmojiCatalog
 import com.kinetica.keyboard.ui.EmojiPickerView
@@ -87,6 +90,34 @@ internal class KeyboardViews(private val ime: KineticaIME) {
 
     /** Read on the first pane or search, then kept: a view rebuild must not reload 1 900 glyphs. */
     val emojiAssets: EmojiAssets by lazy { EmojiAssets(ime) }
+
+    private var ownRead: List<OwnSymbols.Entry> = emptyList()
+
+    /** The user's own entries as the settings hold them now; each open of a pane or a search reads them. */
+    fun readOwnSymbols() {
+        val entries = ime.config.ownSymbols
+        if (entries == ownRead) return
+        ownRead = entries
+        emojiAssets.own = EmojiCatalog.own(ime.getString(R.string.own_symbols_tab), OWN_TAB_ICON, entries.map { it.text to it.words })
+    }
+
+    private var symbolsWarmed = false
+
+    /**
+     * Reads the kaomoji and symbols on the database thread once Keys > Kaomoji and symbols is on:
+     * the font is asked about every symbol, too long to wait for on a tap. Off reads nothing.
+     */
+    fun warmSymbols() {
+        if (symbolsWarmed || !ExtraCatalog.offered(ime.config.kaomoji)) return
+        symbolsWarmed = true
+        val assets = emojiAssets
+        ime.dbExecutor.execute {
+            val t0 = SystemClock.elapsedRealtime()
+            assets.warm()
+            val ms = SystemClock.elapsedRealtime() - t0
+            ime.mainHandler.post { DecodeTrace.log { "  symbols warm ms=$ms kaomoji=${assets.kaomoji.entries.size} symbols=${assets.symbols.entries.size} more=${assets.symbolsMore.entries.size}" } }
+        }
+    }
 
     fun alphaLayout(): KeyboardLayout =
         AlphaLayouts.build(layoutFor(AlphaLayouts.name(ime.config, bundledLayouts)), ime.config, ime.editorState.fieldKind)
@@ -132,16 +163,20 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         val picker = ime.emojiPicker ?: buildPane(emojiAssets.catalog.groups, ExtraCatalog.Pane.EMOJI)
             ?.also { ime.emojiPicker = it } ?: return
         preparePane(picker)
+        readOwnSymbols()
+        // The folded tabs are kept: the same ones again leave the pane as it stands.
         picker.extras = ExtraCatalog.emojiPaneTabs(
             mode,
-            emojiAssets.kaomoji.folded(ime.getString(R.string.kaomoji_tab), KAOMOJI_TAB_ICON),
-            emojiAssets.symbols.folded(ime.getString(R.string.symbols_tab), SYMBOLS_TAB_ICON),
+            own = emojiAssets.own.groups,
+            kaomoji = { folded(R.string.kaomoji_tab) { emojiAssets.kaomoji.folded(it, KAOMOJI_TAB_ICON) } },
+            symbols = { folded(R.string.symbols_tab) { emojiAssets.symbols.folded(it, SYMBOLS_TAB_ICON, emojiAssets.symbolsMore) } },
         )
         // On open, not on every pick: the panel stays up while the user taps, and
         // re-ordering the first tab under a moving finger would shift the next cell.
-        picker.recents = ExtraCatalog.recents(ime.learner.emojiUses.values, mode, ExtraCatalog.Pane.EMOJI, emojiAssets::isExtra)
+        picker.recents = emojiAssets.recents(ime.learner.emojiUses.values, mode, ExtraCatalog.Pane.EMOJI)
         tab?.let { picker.showTab(it) }
         container.showEmojiPicker(picker, dpToPx(KeyboardHeights.emojiSearchDp(ime.config.suggestionBarDp)))
+        applyNavigationBarColor()
     }
 
     /**
@@ -151,8 +186,10 @@ internal class KeyboardViews(private val ime: KineticaIME) {
      */
     fun openKaomojiPane(src: String) {
         val mode = ime.config.kaomoji
+        readOwnSymbols()
         DecodeTrace.log { "  kaomoji pane open src=$src mode=$mode recents=${ime.learner.emojiUses.size} " +
-            "kaomoji=${emojiAssets.kaomoji.entries.size} symbols=${emojiAssets.symbols.entries.size}" }
+            "kaomoji=${emojiAssets.kaomoji.entries.size} symbols=${emojiAssets.symbols.entries.size} " +
+            "more=${emojiAssets.symbolsMore.entries.size} own=${emojiAssets.own.entries.size}" }
         when (ExtraCatalog.opens(mode)) {
             ExtraCatalog.Opens.NOTHING -> return
             ExtraCatalog.Opens.EMOJI_PANE_TAB -> {
@@ -168,12 +205,19 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         ime.autospace.cancel()
         ime.commit.finalizePendingWord()
         val pane = ime.kaomojiPicker
-            ?: buildPane(emojiAssets.kaomoji.groups + emojiAssets.symbols.groups, ExtraCatalog.Pane.OWN)
+            ?: buildPane(emojiAssets.kaomoji.groups + emojiAssets.symbols.groups + emojiAssets.symbolsMore.groups, ExtraCatalog.Pane.OWN)
                 ?.also { ime.kaomojiPicker = it } ?: return
         preparePane(pane)
-        pane.recents = ExtraCatalog.recents(ime.learner.emojiUses.values, mode, ExtraCatalog.Pane.OWN, emojiAssets::isExtra)
+        pane.leading = emojiAssets.own.groups
+        pane.recents = emojiAssets.recents(ime.learner.emojiUses.values, mode, ExtraCatalog.Pane.OWN)
         container.showEmojiPicker(pane, dpToPx(KeyboardHeights.emojiSearchDp(ime.config.suggestionBarDp)))
+        applyNavigationBarColor()
     }
+
+    private val foldedTabs = HashMap<String, EmojiCatalog.Group?>()
+
+    private fun folded(nameRes: Int, build: (String) -> EmojiCatalog.Group?): EmojiCatalog.Group? =
+        ime.getString(nameRes).let { name -> foldedTabs.getOrPut(name) { build(name) } }
 
     private fun buildPane(groups: List<EmojiCatalog.Group>, pane: ExtraCatalog.Pane): EmojiPickerView? = try {
         EmojiPickerView(
@@ -193,9 +237,7 @@ internal class KeyboardViews(private val ime: KineticaIME) {
 
     /** Built lazily, so a pane misses the applyViewConfig that ran at startup. */
     private fun preparePane(pane: EmojiPickerView) {
-        pane.theme = KeyboardTheme.resolve(
-            ime, ime.config.themeMode, ime.config.themeColor, ime.config.themeBrightness,
-        )
+        pane.theme = ime.config.theme(ime)
         pane.tone = ime.config.emojiTone
     }
 
@@ -205,9 +247,14 @@ internal class KeyboardViews(private val ime: KineticaIME) {
 
     /** Closes either pane: every close site of the emoji pane covers the kaomoji pane too. */
     fun closeEmojiPicker() {
+        val shown = paneShown()
         ime.containerView?.hideEmojiPicker(ime.emojiPicker)
         ime.containerView?.hideEmojiPicker(ime.kaomojiPicker)
+        if (shown) applyNavigationBarColor()
     }
+
+    private fun paneShown(): Boolean =
+        listOf(ime.emojiPicker, ime.kaomojiPicker).any { it?.visibility == android.view.View.VISIBLE }
 
     fun layoutFor(name: String): KeyboardLayout =
         layouts.getOrPut(name) { LayoutLoader.load(ime.assets, "layouts/$name.json") }
@@ -267,18 +314,18 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         kv.enterLabel = EnterBehavior.labelKind(ime.editorState, ime.config.enterAction, ime.config.enterHoldSends)
             ?.let { enterLabelText(it) }
         if (!ime.config.typingSpeed || ime.editorState.privateMode) kv.speedLabel = null
-        val theme = KeyboardTheme.resolve(
-            ime, ime.config.themeMode, ime.config.themeColor, ime.config.themeBrightness,
-        )
+        val theme = ime.config.theme(ime)
         kv.theme = theme
         ime.suggestionBar?.theme = theme
         ime.containerView?.applyTheme(theme)
+        navTheme = theme
+        ime.containerView?.onBackdropEdge = { applyNavigationBarColor() }
         ime.emojiPicker?.theme = theme
         ime.emojiPicker?.tone = ime.config.emojiTone
         ime.kaomojiPicker?.theme = theme
         backdrop.refresh(ime.config.backdropStamp, ime.config.nightLook) { applyBackdrop() }
         applyBackdrop()
-        applyNavigationBarColor(theme)
+        applyNavigationBarColor()
         applyCutoutMode()
         kv.trailBaseHue =
             if (ime.config.trailColorMode == "theme") theme.accentHue else ime.config.trailBaseHue
@@ -288,6 +335,9 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         kv.trailWidthDp = ime.config.trailWidthDp
         kv.trailAlphaPct = ime.config.trailAlphaPct
         kv.keyBorderDp = ime.config.keyBorderDp
+        kv.keyBorderColor = ime.config.keyBorderColor
+        kv.keyBorderStyle = ime.config.keyBorderStyle
+        kv.keyBorderColor2 = ime.config.keyBorderColor2
         kv.swipeLook = ime.config.swipeLook
         kv.motion = ime.config.motion
         kv.trailGradient = ime.config.trailGradient
@@ -340,6 +390,7 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         ime.suggestionBar?.compactWords = ime.config.barCompact
         ime.suggestionBar?.middleCut = ime.config.barMiddleCut
         ime.suggestionBar?.recentSwipeReversed = ime.config.recentSwipeReversed
+        ime.suggestionBar?.compactRecent = ime.config.recentCompact
         ime.suggestionBar?.wordDropdowns = ime.config.wordDropdowns
         ime.suggestionBar?.retypeButton = ime.config.retypeButton
         ime.suggestionBar?.retypeButtonDp = ime.config.retypeButtonDp
@@ -383,21 +434,29 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         ime.autofill?.restyle()
     }
 
+    /** The palette the navigation bar was last painted from. */
+    private var navTheme: KeyboardTheme? = null
+
     /**
      * Paints the system navigation bar to match the keyboard; left alone it is a black band
-     * under a themed keyboard.
+     * under a themed keyboard. Over a background image it takes the image's drawn bottom edge
+     * ([BarShade]): the theme's background alone left a grey bar under a white picture. An emoji or
+     * kaomoji pane covers the image with the theme's background, so there the bar takes that.
      *
-     * Icon contrast comes from the background's luminance, so it holds for a custom hue too.
+     * Icon contrast comes from the bar's luminance, so it holds for a custom hue too.
      * navigationBarColor is deprecated once targetSdk 35 enforces edge-to-edge; at 34 it still
      * applies, and raising the target is a reproducible-build change of its own.
      */
-    private fun applyNavigationBarColor(theme: KeyboardTheme) {
+    private fun applyNavigationBarColor() {
+        val theme = navTheme ?: return
         val w = ime.window?.window ?: return
+        val edge = if (backdrop.bitmap != null && !paneShown()) ime.containerView?.backdropEdge else null
+        val color = BarShade.of(theme.background, edge, BackdropFit.alpha255(ime.config.backdropAlphaPct))
         @Suppress("DEPRECATION")
-        w.navigationBarColor = theme.background
-        val lightBackground = Hsv.luminance(theme.background) > 0.5
+        w.navigationBarColor = color
+        DecodeTrace.log { "  navbar color=#%06X edge=%s".format(color and 0xFFFFFF, if (edge == null) "none" else "image") }
         WindowInsetsControllerCompat(w, w.decorView)
-            .isAppearanceLightNavigationBars = lightBackground
+            .isAppearanceLightNavigationBars = Hsv.luminance(color) > 0.5
     }
 
     /**
@@ -512,5 +571,8 @@ internal class KeyboardViews(private val ime: KineticaIME) {
         /** The folded tabs' icons under Keys > Kaomoji and symbols > Tabs. */
         const val KAOMOJI_TAB_ICON = "(^‿^)"
         const val SYMBOLS_TAB_ICON = "→"
+
+        /** The user's own tab, in both panes. */
+        const val OWN_TAB_ICON = "✎"
     }
 }

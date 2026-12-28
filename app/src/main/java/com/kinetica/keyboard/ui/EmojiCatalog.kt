@@ -28,7 +28,7 @@ import com.kinetica.keyboard.engine.AccentFolder
 
 /**
  * A bundled set: the emoji from `assets/emoji/emoji.tsv`, the text symbols from `symbols.tsv`
- * (both by `tools/generate_emoji.py`), or the hand-written `kaomoji.tsv`. Pure, so the parser
+ * and `symbols_more.tsv` (all by `tools/generate_emoji.py`), or the hand-written `kaomoji.tsv`. Pure, so the parser
  * and the search run against the real assets on the JVM, where `org.json` is a stub.
  */
 class EmojiCatalog(val groups: List<Group>) {
@@ -40,7 +40,13 @@ class EmojiCatalog(val groups: List<Group>) {
     class Entry(val ch: String, val name: String, val index: Int, val toned: String? = null)
 
     /** [columns] cells to a grid row: eight emoji, three kaomoji, which run wide. */
-    class Group(val name: String, val icon: String, val entries: List<Entry>, val columns: Int = COLUMNS)
+    class Group(val name: String, val icon: String, val entries: List<Entry>, val columns: Int = COLUMNS) {
+        /**
+         * Cells of text, not of one glyph: smaller, and cut with a mark when longer than the cell. An emoji is
+         * never cut: at a large font size it is wider than its cell, and the mark alone was left of it.
+         */
+        val wide: Boolean get() = columns < COLUMNS
+    }
 
     /**
      * One emoji's search words in one language, folded: [hand] written for this project,
@@ -58,6 +64,14 @@ class EmojiCatalog(val groups: List<Group>) {
 
     /** Every entry's text, for the panes to tell which set a recorded pick came from. */
     val texts: Set<String> by lazy { entries.mapTo(HashSet()) { it.ch } }
+
+    private val plainTexts: Set<String> by lazy { entries.mapTo(HashSet()) { plain(it.ch) } }
+
+    /**
+     * Whether [text] is one of this set's emoji, toned or not, with or without its emoji selector:
+     * a pick recorded from another set of forms is still that emoji.
+     */
+    fun holdsEmoji(text: String): Boolean = plain(text) in plainTexts
 
     /**
      * Search words from the set's own lines, for a set with no `kw_<lang>.tsv`: the name field,
@@ -77,9 +91,11 @@ class EmojiCatalog(val groups: List<Group>) {
         return out
     }
 
-    /** The whole set as one tab, in its groups' order: kaomoji or symbols beside the emoji tabs. */
-    fun folded(name: String, icon: String): Group? =
-        if (entries.isEmpty()) null else Group(name, icon, entries, groups.first().columns)
+    /** The whole set as one tab, in its groups' order, then [more]'s: kaomoji or symbols beside the emoji tabs. */
+    fun folded(name: String, icon: String, more: EmojiCatalog? = null): Group? {
+        val all = entries + more?.entries.orEmpty()
+        return if (all.isEmpty()) null else Group(name, icon, all, groups.firstOrNull()?.columns ?: COLUMNS)
+    }
 
     companion object {
         private const val GROUP_MARK = '@'
@@ -92,11 +108,12 @@ class EmojiCatalog(val groups: List<Group>) {
         private val WORD_SPLIT = Regex("[\\s\\p{Punct}\\p{IsPunctuation}]+")
 
         private fun fold(text: String): List<String> =
-            AccentFolder.fold(text.lowercase()).split(WORD_SPLIT).filter { it.isNotEmpty() }.distinct()
+            AccentFolder.foldText(text.lowercase()).split(WORD_SPLIT).filter { it.isNotEmpty() }.distinct()
 
         /**
          * [drawable] decides per emoji and per tab icon, so a set newer than the phone's font
-         * loses what it cannot draw and a group left empty loses its tab.
+         * loses what it cannot draw and a group left empty loses its tab. A group whose icon alone
+         * is missing takes its first entry's: it still has something to show.
          */
         fun parse(lines: Sequence<String>, drawable: (String) -> Boolean = { true }): EmojiCatalog {
             val groups = ArrayList<Group>()
@@ -106,7 +123,7 @@ class EmojiCatalog(val groups: List<Group>) {
             var entries = ArrayList<Entry>()
             var index = 0
             fun close() {
-                if (entries.isNotEmpty() && drawable(icon)) groups.add(Group(name, icon, entries, columns))
+                if (entries.isNotEmpty()) groups.add(Group(name, if (drawable(icon)) icon else entries.first().ch, entries, columns))
                 entries = ArrayList()
             }
             for (line in lines) {
@@ -151,6 +168,31 @@ class EmojiCatalog(val groups: List<Group>) {
             return seen
         }
 
+        /** Three to a row, the width of a kaomoji's cell. Frequently used never shows fewer. */
+        const val WIDE_COLUMNS = 3
+
+        private const val LONG_COLUMNS = 2
+        private const val WIDE_MAX = 12
+
+        /**
+         * The user's own entries, text to search words, as a set of one tab named [name]. Not asked
+         * of the font: they typed them, and a missing one would look lost. The cells fit the longest
+         * entry. The text joins the search words, so `uwu` finds itself with no words given.
+         */
+        fun own(name: String, icon: String, texts: List<Pair<String, String>>): EmojiCatalog {
+            if (texts.isEmpty()) return EmojiCatalog(emptyList())
+            val longest = texts.maxOf { (text, _) -> text.codePoints().filter { it !in VS_FIRST..VS_LAST }.count() }
+            val columns = when {
+                longest <= 2 -> COLUMNS
+                longest <= WIDE_MAX -> WIDE_COLUMNS
+                else -> LONG_COLUMNS
+            }
+            return EmojiCatalog(listOf(Group(name, icon, texts.mapIndexed { i, (text, words) -> Entry(text, "$words $text", i) }, columns)))
+        }
+
+        private fun plain(text: String): String = EmojiTone.without(text).replace(EMOJI_SELECTOR, "")
+
+        private const val EMOJI_SELECTOR = "\uFE0F"
         private const val ZWJ = 0x200D
         private const val ZWNJ = 0x200C
         private const val VS_FIRST = 0xFE00

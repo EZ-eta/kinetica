@@ -26,11 +26,15 @@ package com.kinetica.keyboard.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -41,6 +45,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.PopupWindow
+import com.kinetica.keyboard.engine.AccentFolder
 import com.kinetica.keyboard.engine.Alphabet
 import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.GestureEngine
@@ -231,7 +236,35 @@ class KeyboardView @JvmOverloads constructor(
             trailRenderer.baseHue = value
         }
 
-    /** The line round each key in dp, 0 = off; drawn in the theme's hint colour. */
+    /** The key borders' own colour, or null for the theme's hint colour. */
+    var keyBorderColor: Int? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            applyThemePaints()
+            if (width > 0 && height > 0) renderStaticLayer()
+            invalidate()
+        }
+
+    /** How the border colour runs across the board ([KeyBorder.colorAt]). */
+    var keyBorderStyle = KeyBorder.Style.ONE
+        set(value) {
+            if (field == value) return
+            field = value
+            if (width > 0 && height > 0) renderStaticLayer()
+            invalidate()
+        }
+
+    /** The border gradient's second colour, on the right. */
+    var keyBorderColor2 = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            if (width > 0 && height > 0) renderStaticLayer()
+            invalidate()
+        }
+
+    /** The line round each key in dp, 0 = off; drawn in [keyBorderColor]. */
     var keyBorderDp = 0
         set(value) {
             if (field == value) return
@@ -579,6 +612,7 @@ class KeyboardView @JvmOverloads constructor(
     private val frameBurst = FrameBurst()
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
+            paced = false
             val now = SystemClock.uptimeMillis()
             val traced = DecodeTrace.enabled
             if (traced) frameBurst.frame(frameTimeNanos)
@@ -587,11 +621,20 @@ class KeyboardView @JvmOverloads constructor(
             invalidate()
             // One more host frame after landing, to take the last one away.
             if (moving and FrameBurst.FX_FLIGHT != 0 || flightDrawn) flightHost?.invalidate()
-            if (moving != 0) {
-                Choreographer.getInstance().postFrameCallback(this)
-            } else {
-                animating = false
-                endFrameBurst()
+            if (traced && frameBurst.full()) endFrameBurst()
+            when {
+                moving == 0 -> {
+                    animating = false
+                    endFrameBurst()
+                }
+                // The surface's rises overlap, so its frames never end by themselves: with the drift, at the cap.
+                FrameBurst.ambientOnly(moving) -> {
+                    if (traced) frameBurst.paced()
+                    paced = true
+                    val wait = KeyBorder.driftDelayMs(SystemClock.uptimeMillis() - now)
+                    Choreographer.getInstance().postFrameCallbackDelayed(this, wait)
+                }
+                else -> Choreographer.getInstance().postFrameCallback(this)
             }
         }
     }
@@ -608,6 +651,10 @@ class KeyboardView @JvmOverloads constructor(
         if (trailRenderer.windAlive(now)) m = m or FrameBurst.FX_WIND
         if (wordFlight.alive(now)) m = m or FrameBurst.FX_FLIGHT
         if (rhythm.alive(now)) m = m or FrameBurst.FX_METER
+        if (ripples.anyAlive(now)) m = m or FrameBurst.FX_RIPPLE
+        if (wordGlow.alive(now)) m = m or FrameBurst.FX_GLOW
+        if (surfaceRises.anyAlive(now)) m = m or FrameBurst.FX_SURFACE
+        if (driftMoves()) m = m or FrameBurst.FX_DRIFT
         return m
     }
 
@@ -628,18 +675,38 @@ class KeyboardView @JvmOverloads constructor(
             trailRenderer.waveTimeScale = value
             wordFlight.lifeMs = MotionGate.scaled(WordFlight.LIFE_MS, value)
             rhythm.timeScale = value
+            ripples.lifeMs = MotionGate.scaled(Ripples.LIFE_MS, value)
+            wordGlow.lifeMs = MotionGate.scaled(WordGlow.LIFE_MS, value)
+            surfaceRises.lifeMs = MotionGate.scaled(SurfaceRises.RISE_MS, value)
+            driftPeriodMs = MotionGate.scaled(KeyBorder.DRIFT_PERIOD_MS, value)
+            syncDrift()
         }
 
-    /** The Look > Motion switches and their settings. */
+    /**
+     * The Look > Motion switches and their settings. Set per field after [zenMode] and [trailsEnabled]
+     * (`applyViewConfig`), so the surface starts or stops on the field's own gate.
+     */
     var motion = Motion()
         set(value) {
             field = value
             trailRenderer.windGain = Wind.gain(value.windStrength)
+            ripples.gain = Ripples.gain(value.rippleStrength)
+            surfaceRises.tempo = SurfaceRises.tempo(value.surfaceSpeed)
+            restartSurface(SURFACE_REST_MS)
+            syncDrift()
         }
 
     private fun motionRuns(switchOn: Boolean): Boolean = MotionGate.runs(switchOn, animatorScale, zenMode, trailsEnabled)
 
     private val tapRings = TapRings()
+    private val ripples = Ripples()
+
+    // The ripple's mesh over the static layer, sized at each rebuild; no columns, no mesh.
+    private var meshCols = Ripples.NO_MESH
+    private var meshRows = Ripples.NO_MESH
+    private var meshPxPerKw = 0f
+    private var meshBase = FloatArray(0)
+    private var meshWarp = FloatArray(0)
     private val keySprings = KeySprings()
     private val touchPills = TouchPills()
     private val pillBox = FloatArray(4)
@@ -685,6 +752,240 @@ class KeyboardView @JvmOverloads constructor(
 
     /** The word in hand ended: the next word flies even when spelled the same. */
     fun flightWordEnded() = wordFlight.wordEnded()
+
+    private val wordGlow = WordGlow()
+
+    private val surfaceRises = SurfaceRises()
+
+    // The keys that may rise, their centres in px, filled at each rebuild.
+    private var surfaceXs = FloatArray(0)
+    private var surfaceYs = FloatArray(0)
+    private var surfaceOk = BooleanArray(0)
+    private var surfaceKeys = 0
+
+    // Visible to the user (the view, its parents, the window) and the screen on: the surface's rest.
+    private var shownToUser = false
+    private var screenOn = true
+
+    // A risen key is the static layer's own pixels for it, scaled: its look exactly, never less.
+    private var surfaceShader: BitmapShader? = null
+    private val surfaceKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val surfaceMatrix = Matrix()
+    private val surfaceShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.BLACK
+    }
+    private val surfaceBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val surfaceRect = RectF()
+    private val surfacePath = Path()
+    private val surfaceShadowPx = SurfaceRises.SHADOW_DP * density
+    private val surfaceSpreadPx = SurfaceRises.SHADOW_SPREAD_DP * density
+    private val surfaceLiftPx = SurfaceRises.LIFT_DP * density
+    private val surfaceBorderPx = SurfaceRises.BORDER_DP * density
+
+    // A delayed post, not the frame clock. The rises it starts overlap, so the board draws at the
+    // ambient effects' cap while the surface runs.
+    private val surfaceTick = object : Runnable {
+        override fun run() {
+            if (!surfaceArmed()) return
+            val now = SystemClock.uptimeMillis()
+            val rose = surfaceRises.tick(now, surfaceXs, surfaceYs, surfaceOk, width.toFloat(), height.toFloat(), meshPxPerKw)
+            if (rose > 0) ensureAnimating()
+            holdHandler.postDelayed(this, surfaceRises.nextDelayMs())
+        }
+    }
+
+    /** The surface may move now: switched on and gated, shown, the screen on, no thumb down, keys to raise. */
+    private fun surfaceArmed(): Boolean {
+        if (!motionRuns(motion.surface) || !shownToUser || !screenOn || surfaceKeys == 0) return false
+        for (r in routeByPointer) if (r != ROUTE_NONE) return false
+        return true
+    }
+
+    /** The surface's next tick in [delayMs], if it may move; otherwise none. */
+    private fun restartSurface(delayMs: Long) {
+        holdHandler.removeCallbacks(surfaceTick)
+        if (surfaceArmed()) holdHandler.postDelayed(surfaceTick, delayMs)
+    }
+
+    /** No more ticks, and every risen key back in the static layer. */
+    private fun stopSurface() {
+        holdHandler.removeCallbacks(surfaceTick)
+        if (surfaceRises.anyAlive(SystemClock.uptimeMillis())) invalidate()
+        surfaceRises.clear()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        shownToUser = isVisible
+        if (isVisible) restartSurface(SURFACE_REST_MS) else stopSurface()
+        // Hidden, movingEffects drops the drift's bit and the clock stops; shown, it starts again.
+        syncDrift()
+    }
+
+    override fun onScreenStateChanged(screenState: Int) {
+        super.onScreenStateChanged(screenState)
+        screenOn = screenState == SCREEN_STATE_ON
+        if (screenOn) restartSurface(SURFACE_REST_MS) else stopSurface()
+        syncDrift()
+    }
+
+    // Border drift: whether the static layer was drawn without borders, so they move on top.
+    private var driftDrawn = false
+    private var driftPeriodMs = KeyBorder.DRIFT_PERIOD_MS
+    // The drift's place this frame, read by every border drawn over the static layer.
+    private var borderPhase = 0f
+    // A frame posted late for the drift's cap, to bring forward when another effect starts.
+    private var paced = false
+
+    /** The borders travel: switched on and gated, a style that varies, a line to draw. */
+    private fun bordersDrift(): Boolean =
+        motionRuns(motion.drift) && keyBorderStyle != KeyBorder.Style.ONE &&
+            keyBorderDp > 0 && borderPaint.strokeWidth > 0f
+
+    /** The drift costs frames now: drawn so, the board shown and the screen on. */
+    private fun driftMoves(): Boolean = driftDrawn && shownToUser && screenOn
+
+    /** The static layer redrawn when the drift turns on or off; the clock started while it moves. */
+    private fun syncDrift() {
+        if (bordersDrift() != driftDrawn && width > 0 && height > 0) {
+            renderStaticLayer()
+            invalidate()
+        } else if (driftMoves()) {
+            ensureAnimating()
+        }
+    }
+
+    /** Every key's line over the static layer, at the drift's place now. */
+    private fun drawDrift(canvas: Canvas) {
+        if (!driftDrawn) return
+        val l = layout ?: return
+        for (i in l.keys.indices) {
+            if (l.keys[i].chromeless || i !in keyInsets.indices) continue
+            drawBorder(canvas, keyInsets[i], borderColorOf(i, borderPhase))
+        }
+    }
+
+    /** The key slot [i] has up now, or -1: a pressed key draws its own press instead. */
+    private fun risenKey(i: Int, now: Long): Int {
+        val idx = surfaceRises.key(i)
+        return if (surfaceRises.lift(i, now) <= 0f || idx !in keyInsets.indices || idx in pressedKeys) -1 else idx
+    }
+
+    /**
+     * Over an image the keys are see-through, so a risen key's resting place is left out of the
+     * layers under it: its letter and line would show twice.
+     */
+    private fun clipOutRisen(canvas: Canvas, now: Long) {
+        if (!motionRuns(motion.surface) || !surfaceRises.anyAlive(now)) return
+        for (i in 0 until SurfaceRises.MAX_RISES) {
+            val idx = risenKey(i, now)
+            if (idx < 0) continue
+            val r = keyInsets[idx]
+            // A pixel more for the smoothed edge; between keys there is nothing to lose.
+            canvas.clipOutRect(r.left - 1f, r.top - 1f, r.right + 1f, r.bottom + 1f)
+        }
+    }
+
+    /**
+     * Each risen key over the static layer: a soft shadow dropped under it, the key's own pixels scaled
+     * up and moved up, a border fading in with the lift. Over an image the shadow stops at the key's
+     * edge, or it would darken the key from below.
+     */
+    private fun drawRisen(canvas: Canvas, now: Long) {
+        val shader = surfaceShader
+        if (shader == null || !motionRuns(motion.surface) || !surfaceRises.anyAlive(now)) return
+        val border = if (keyBorderDp > 0 && borderPaint.strokeWidth > 0f) borderPaint.strokeWidth else surfaceBorderPx
+        surfaceBorderPaint.strokeWidth = border
+        for (i in 0 until SurfaceRises.MAX_RISES) {
+            val lift = surfaceRises.lift(i, now)
+            val idx = risenKey(i, now)
+            if (idx < 0) continue
+            val inset = keyInsets[idx]
+            val s = SurfaceRises.scale(lift)
+            val cx = inset.centerX()
+            val cy = inset.centerY()
+            val hw = inset.width() * s / 2f
+            val hh = inset.height() * s / 2f
+            val r = cornerPx * s
+            val drop = surfaceShadowPx * lift
+            val top = cy - surfaceLiftPx * lift
+            val saved = if (overBackdrop) canvas.save() else -1
+            if (saved != -1) {
+                surfacePath.rewind()
+                surfacePath.addRoundRect(cx - hw, top - hh, cx + hw, top + hh, r, r, Path.Direction.CW)
+                canvas.clipOutPath(surfacePath)
+            }
+            // Stacked from the widest ring in: each adds a share, so the edge fades out without a blur.
+            val layers = SurfaceRises.SHADOW_LAYERS
+            surfaceShadowPaint.alpha = (255 * SurfaceRises.SHADOW_ALPHA * lift / layers).toInt()
+            for (j in 0 until layers) {
+                val out = surfaceSpreadPx * lift * (layers - 1 - j) / (layers - 1)
+                surfaceRect.set(cx - hw - out, cy - hh + drop - out, cx + hw + out, cy + hh + drop + out)
+                canvas.drawRoundRect(surfaceRect, r + out, r + out, surfaceShadowPaint)
+            }
+            if (saved != -1) canvas.restoreToCount(saved)
+            surfaceMatrix.setScale(s, s, cx, cy)
+            surfaceMatrix.postTranslate(0f, top - cy)
+            shader.setLocalMatrix(surfaceMatrix)
+            surfaceRect.set(cx - hw, top - hh, cx + hw, top + hh)
+            canvas.drawRoundRect(surfaceRect, r, r, surfaceKeyPaint)
+            val d = border / 2f
+            surfaceRect.set(cx - hw + d, top - hh + d, cx + hw - d, top + hh - d)
+            val line = borderColorOf(idx)
+            surfaceBorderPaint.color = line
+            // A drifting line is not in the key's pixels, and over an image not under it either: whole here.
+            val share = if (overBackdrop && driftDrawn) 1f else SurfaceRises.borderAlpha(lift)
+            surfaceBorderPaint.alpha = (Color.alpha(line) * share).toInt()
+            canvas.drawRoundRect(surfaceRect, r - d, r - d, surfaceBorderPaint)
+        }
+    }
+
+    // The word's keys, filled per word; the glow's colour, the thumb's that ended it.
+    private val glowKeys = IntArray(WordGlow.MAX_KEYS)
+    private var glowColor = 0
+    private val glowFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val glowEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val glowRect = RectF()
+    private val glowEdgePx = WordGlow.EDGE_DP * density
+
+    /** [word] was written: its keys light in turn, in the colour of the thumb that ended it. */
+    fun glowWord(word: String) {
+        val l = layout
+        if (!motionRuns(motion.flash) || l == null || word.isEmpty()) return
+        // Folded, so an accented letter lights its base key, as the decode reads it.
+        val letters = AccentFolder.fold(word.lowercase())
+        var n = 0
+        for (c in letters) {
+            if (n >= glowKeys.size) break
+            glowKeys[n++] = keyOfCode.getOrElse(l.alphabet.codeOf(c)) { -1 }
+        }
+        glowColor = trailRenderer.effectColor(lastLiftStream)
+        wordGlow.start(glowKeys, n, SystemClock.uptimeMillis())
+        if (wordGlow.count > 0) ensureAnimating()
+    }
+
+    /** Each lit key of the last word: a fill the letter shows through, and a brighter edge. */
+    private fun drawGlow(canvas: Canvas, now: Long) {
+        if (!motionRuns(motion.flash) || !wordGlow.alive(now)) return
+        val base = Color.alpha(glowColor) / 255f
+        glowFill.color = glowColor
+        glowEdge.color = glowColor
+        glowEdge.strokeWidth = glowEdgePx
+        val d = glowEdgePx / 2f
+        val r = (cornerPx - d).coerceAtLeast(0f)
+        for (i in 0 until wordGlow.count) {
+            val g = wordGlow.glowAt(i, now)
+            val idx = wordGlow.key(i)
+            if (g <= 0f || idx !in keyInsets.indices) continue
+            val inset = keyInsets[idx]
+            glowFill.alpha = (255 * base * WordGlow.FILL_ALPHA * g).toInt()
+            canvas.drawRoundRect(inset, cornerPx, cornerPx, glowFill)
+            glowRect.set(inset.left + d, inset.top + d, inset.right - d, inset.bottom - d)
+            glowEdge.alpha = (255 * base * WordGlow.EDGE_ALPHA * g).toInt()
+            canvas.drawRoundRect(glowRect, r, r, glowEdge)
+        }
+    }
 
     private val rhythm = RhythmMeter()
     private val meterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -809,6 +1110,10 @@ class KeyboardView @JvmOverloads constructor(
     private val borderRect = RectF()
     private var narrowestKeySidePx = 0f
 
+    // The border colour before the style turns it per key, and each key's centre across the board.
+    private var borderBase = 0
+    private var borderFractions = FloatArray(0)
+
     /** Resolved color roles; the setter restains every paint and re-renders. */
     var theme: KeyboardTheme = KeyboardTheme.fromResources(context)
         set(value) {
@@ -843,7 +1148,7 @@ class KeyboardView @JvmOverloads constructor(
         pressedPaint.color = theme.keyPressed
         labelPaint.color = theme.keyText
         hintPaint.color = theme.keyHint
-        borderPaint.color = theme.keyHint
+        borderBase = KeyBorder.color(keyBorderColor, theme.keyHint)
         popupBgPaint.color = theme.popupBg
         popupSelectedPaint.color = theme.accent
         deletePreviewPaint.color = theme.keyText
@@ -855,6 +1160,9 @@ class KeyboardView @JvmOverloads constructor(
     private val downKeyByPointer = IntArray(MAX_POINTERS) { -1 }
     private val downXByPointer = FloatArray(MAX_POINTERS)
     private val downYByPointer = FloatArray(MAX_POINTERS)
+    // Where each pointer was last seen: a bar pick made mid-stroke lifts the stroke there.
+    private val lastXByPointer = FloatArray(MAX_POINTERS)
+    private val lastYByPointer = FloatArray(MAX_POINTERS)
     // Displacement at the furthest sample from the down point, per pointer. Read only by
     // EdgeSwipeDetector: a flick off the top row is short and curves back before the lift.
     private val peakDxByPointer = FloatArray(MAX_POINTERS)
@@ -1124,7 +1432,7 @@ class KeyboardView @JvmOverloads constructor(
     }
     private val ghostDot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ghostLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val ghostPath = android.graphics.Path()
+    private val ghostPath = Path()
 
     init {
         applyThemePaints()
@@ -1167,6 +1475,7 @@ class KeyboardView @JvmOverloads constructor(
         val now = SystemClock.uptimeMillis()
         if (swipeLook.drawsTrail) burstRenderer.spawn(letterCenterX[code], letterCenterY[code], now)
         if (swipeLook.drawsKeys) keyWake.mark(keyOfCode[code], trailRenderer.effectColor(streamId), now)
+        rippleAtCross(code, now)
         ensureAnimating()
     }
 
@@ -1230,6 +1539,7 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        shownToUser = false
         cancelActivePointers()
         GhostPath.detach(this)
         super.onDetachedFromWindow()
@@ -1258,6 +1568,8 @@ class KeyboardView @JvmOverloads constructor(
         }
         keyWake.resize(l.keys.size)
         keySprings.resize(l.keys.size)
+        sizeMesh(w, h, p.unitPx)
+        placeSurface(l)
         apostropheKeyIdx = l.keys.indexOfFirst { it.id == LayoutMutations.APOSTROPHE_KEY_ID }
         spaceKeyIdx = l.keys.indexOfFirst { it.type == KeyType.SPACE }
         narrowestKeySidePx = 0f
@@ -1267,9 +1579,65 @@ class KeyboardView @JvmOverloads constructor(
             if (side > 0f && (narrowestKeySidePx == 0f || side < narrowestKeySidePx)) narrowestKeySidePx = side
         }
         updateBorderWidth()
+        placeBorderColors(l)
         buildGeometry(l)
         renderStaticLayer()
         invalidate()
+    }
+
+    /** Each key's centre across the span of every key, so a split's halves share one run of colour. */
+    private fun placeBorderColors(l: KeyboardLayout) {
+        var left = Float.MAX_VALUE
+        var right = -Float.MAX_VALUE
+        for (i in l.keys.indices) {
+            left = minOf(left, keyInsets[i].left)
+            right = maxOf(right, keyInsets[i].right)
+        }
+        borderFractions = FloatArray(l.keys.size) { KeyBorder.fractionOf(keyInsets[it].centerX(), left, right) }
+    }
+
+    /** Key [idx]'s line colour under the style, moved [phase] board widths by the drift. */
+    private fun borderColorOf(idx: Int, phase: Float = borderPhase): Int {
+        val at = KeyBorder.shifted(keyBorderStyle, borderFractions.getOrElse(idx) { 0.5f }, phase)
+        return KeyBorder.colorAt(keyBorderStyle, at, borderBase, keyBorderColor2)
+    }
+
+    /** The keys that may rise: the character keys with a face, at their centres. */
+    private fun placeSurface(l: KeyboardLayout) {
+        surfaceRises.clear()
+        val n = l.keys.size
+        if (surfaceXs.size != n) {
+            surfaceXs = FloatArray(n)
+            surfaceYs = FloatArray(n)
+            surfaceOk = BooleanArray(n)
+        }
+        surfaceKeys = 0
+        for (i in 0 until n) {
+            val k = l.keys[i]
+            surfaceOk[i] = k.type == KeyType.CHAR && !k.chromeless
+            surfaceXs[i] = keyInsets[i].centerX()
+            surfaceYs[i] = keyInsets[i].centerY()
+            if (surfaceOk[i]) surfaceKeys++
+        }
+        restartSurface(SURFACE_REST_MS)
+    }
+
+    /** The ripple's grid over the whole view, a vertex about every [Ripples.MESH_STEP_KW]. */
+    private fun sizeMesh(w: Float, h: Float, pxPerKw: Float) {
+        ripples.clear()
+        meshPxPerKw = pxPerKw
+        meshCols = Ripples.meshCols(w, pxPerKw)
+        meshRows = Ripples.meshRows(h, pxPerKw)
+        if (meshCols == Ripples.NO_MESH || meshRows == Ripples.NO_MESH) {
+            meshCols = Ripples.NO_MESH
+            return
+        }
+        val n = Ripples.meshFloats(meshCols, meshRows)
+        if (meshBase.size != n) {
+            meshBase = FloatArray(n)
+            meshWarp = FloatArray(n)
+        }
+        Ripples.fillGrid(meshBase, meshCols, meshRows, w, h)
     }
 
     private fun buildGeometry(l: KeyboardLayout) {
@@ -1321,19 +1689,28 @@ class KeyboardView @JvmOverloads constructor(
         // Rects of another board, mid-switch: the rebuild draws this one.
         if (keyInsets.size != l.keys.size) return
         val bmp = staticLayer?.takeIf { it.width == width && it.height == height }
-            ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { staticLayer = it }
+            ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                staticLayer = it
+                val shader = BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                surfaceShader = shader
+                surfaceKeyPaint.shader = shader
+            }
         val c = Canvas(bmp)
+        val drift = bordersDrift()
+        driftDrawn = drift
         if (overBackdrop) {
             bmp.eraseColor(Color.TRANSPARENT)
         } else {
             c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
         }
         for (i in l.keys.indices) {
-            drawKey(c, l.keys[i], keyInsets[i], spacelessEdges.getOrElse(i) { Float.NaN })
+            drawKey(c, l.keys[i], keyInsets[i], spacelessEdges.getOrElse(i) { Float.NaN }, if (drift) null else borderColorOf(i, 0f))
         }
+        if (driftMoves()) ensureAnimating()
     }
 
-    private fun drawKey(c: Canvas, key: Key, inset: RectF, zoneEdge: Float) {
+    /** [borderColor] null: the line is drawn over the layer instead, by the drift. */
+    private fun drawKey(c: Canvas, key: Key, inset: RectF, zoneEdge: Float, borderColor: Int?) {
         // Chromeless keys (apostrophe) paint no background, only the glyph, so they blend in
         // Nintype-style.
         if (!key.chromeless) {
@@ -1343,7 +1720,7 @@ class KeyboardView @JvmOverloads constructor(
                 else -> specialKeyPaint
             }
             c.drawRoundRect(inset, cornerPx, cornerPx, paint)
-            drawBorder(c, inset)
+            if (borderColor != null) drawBorder(c, inset, borderColor)
         }
 
         val action = if (key.type == KeyType.ENTER) enterLabel else null
@@ -1368,16 +1745,14 @@ class KeyboardView @JvmOverloads constructor(
             c.drawText(label, inset.centerX(), baseline, labelPaint)
         }
         key.hintChar?.let {
-            // 40% alpha: visible enough to advertise the long-press default
-            // without competing with the main label.
-            hintPaint.alpha = 102
+            hintPaint.alpha = KeyboardTheme.HINT_ALPHA
             hintPaint.textSize = KeyGlyphs.hintPx(inset.height())
             c.drawText(it, inset.right - 3f * density, inset.top + hintPaint.textSize + 2f * density, hintPaint)
         }
         // A line at the spaceless zone's edge, since the zone has no other visible boundary.
         // Ambient alpha, not the dot's: it is a standing affordance, not a state.
         if (key.type == KeyType.SPACE && spaceController.spacelessZone && !zoneEdge.isNaN()) {
-            hintPaint.alpha = 102
+            hintPaint.alpha = KeyboardTheme.HINT_ALPHA
             val edge = zoneEdge.coerceIn(inset.left, inset.right)
             c.drawLine(edge, inset.top + inset.height() * 0.30f, edge, inset.bottom - inset.height() * 0.30f, hintPaint)
         }
@@ -1390,7 +1765,7 @@ class KeyboardView @JvmOverloads constructor(
             languageLabel?.let {
                 // Bottom-center so it coexists with the autospace dot (top) and
                 // never collides with the cursor-slide affordance.
-                hintPaint.alpha = 102
+                hintPaint.alpha = KeyboardTheme.HINT_ALPHA
                 hintPaint.textSize = KeyGlyphs.hintPx(inset.height())
                 hintPaint.textAlign = Paint.Align.CENTER
                 c.drawText(it, inset.centerX(), inset.bottom - 4f * density, hintPaint)
@@ -1548,14 +1923,28 @@ class KeyboardView @JvmOverloads constructor(
         ensureAnimating()
     }
 
+    /** A smaller ripple from each key a swipe crosses, at the key's centre: the board moves under the stroke. */
+    private fun rippleAtCross(code: Int, t: Long) {
+        if (!motionRuns(motion.ripple) || meshCols == Ripples.NO_MESH) return
+        ripples.spawn(letterCenterX[code], letterCenterY[code], t, Ripples.CROSS_STRENGTH)
+    }
+
+    /** A ripple from an engine lift, after the engine took it: the text first, then the motion. */
+    private fun rippleAtLift(token: InputToken?, x: Float, y: Float, t: Long) {
+        if (token == null || !motionRuns(motion.ripple) || meshCols == Ripples.NO_MESH) return
+        ripples.spawn(x, y, t)
+        ensureAnimating()
+    }
+
     private fun updateBorderWidth() {
         borderPaint.strokeWidth = KeyBorder.widthPx(keyBorderDp, density, narrowestKeySidePx)
     }
 
-    /** The key's line, inside its fill so the gap between keys is unchanged. */
-    private fun drawBorder(c: Canvas, inset: RectF) {
+    /** The key's line in [color], inside its fill so the gap between keys is unchanged. */
+    private fun drawBorder(c: Canvas, inset: RectF, color: Int) {
         val w = borderPaint.strokeWidth
         if (keyBorderDp <= 0 || w <= 0f) return
+        borderPaint.color = color
         val d = KeyBorder.inset(w)
         borderRect.set(inset.left + d, inset.top + d, inset.right - d, inset.bottom - d)
         val r = (cornerPx - d).coerceAtLeast(0f)
@@ -1587,7 +1976,7 @@ class KeyboardView @JvmOverloads constructor(
             labelPaint.alpha = (textAlpha * share).toInt()
         }
         canvas.drawRoundRect(inset, cornerPx, cornerPx, pressedPaint)
-        if (share >= 1f) drawBorder(canvas, inset)
+        if (share >= 1f) drawBorder(canvas, inset, borderColorOf(idx))
         val label = if (key.isLetter && uppercase) key.label.uppercase() else key.label
         if (label.isNotEmpty() && key.type == KeyType.CHAR) {
             labelPaint.textSize = KeyGlyphs.labelPx(label, inset.height())
@@ -1606,11 +1995,17 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     private fun drawLayers(canvas: Canvas) {
-        staticLayer?.let { canvas.drawBitmap(it, 0f, 0f, null) }
+        val now = SystemClock.uptimeMillis()
+        borderPhase = if (driftDrawn) KeyBorder.phaseAt(now, driftPeriodMs) else 0f
+        val saved = if (overBackdrop) canvas.save() else -1
+        if (saved != -1) clipOutRisen(canvas, now)
+        drawStatic(canvas, now)
+        drawDrift(canvas)
+        if (saved != -1) canvas.restoreToCount(saved)
+        drawRisen(canvas, now)
         drawChordLabels(canvas)
         val l = layout
         val springs = motionRuns(motion.spring)
-        val now = SystemClock.uptimeMillis()
         if (pressedKeys.isNotEmpty() && l != null) {
             for (idx in pressedKeys) drawPressed(canvas, l, idx, if (springs) keySprings.scale(idx, now) else 1f, 1f)
         }
@@ -1621,6 +2016,7 @@ class KeyboardView @JvmOverloads constructor(
             }
         }
         if (!zenMode) {
+            drawGlow(canvas, now)
             drawWake(canvas, now)
             if (swipeLook.drawsTrail) {
                 trailRenderer.draw(canvas, now)
@@ -1636,6 +2032,20 @@ class KeyboardView @JvmOverloads constructor(
         deletePreview?.let { drawDeletePreview(canvas, it) }
     }
 
+    /**
+     * The keys' layer: through the mesh while a ripple lives, plain otherwise, so a board at rest
+     * costs one bitmap as before.
+     */
+    private fun drawStatic(canvas: Canvas, now: Long) {
+        val bmp = staticLayer ?: return
+        if (meshCols != Ripples.NO_MESH && !zenMode && motionRuns(motion.ripple) && ripples.anyAlive(now)) {
+            ripples.warpInto(meshBase, meshWarp, meshCols, meshRows, now, meshPxPerKw)
+            canvas.drawBitmapMesh(bmp, meshCols, meshRows, meshWarp, 0, null, 0, null)
+            return
+        }
+        canvas.drawBitmap(bmp, 0f, 0f, null)
+    }
+
     /** The speed in the spacebar's free corner; not while it is held or a notice covers it. */
     private fun drawSpeed(canvas: Canvas) {
         val text = speedLabel ?: return
@@ -1644,7 +2054,7 @@ class KeyboardView @JvmOverloads constructor(
         val idx = l.keys.indexOfFirst { it.type == KeyType.SPACE }
         if (idx < 0 || idx !in keyInsets.indices || idx in pressedKeys) return
         val inset = keyInsets[idx]
-        hintPaint.alpha = 102
+        hintPaint.alpha = KeyboardTheme.HINT_ALPHA
         hintPaint.textSize = inset.height() * 0.22f
         hintPaint.textAlign = Paint.Align.RIGHT
         canvas.drawText(text, inset.right - 6f * density, inset.bottom - 4f * density, hintPaint)
@@ -1777,12 +2187,42 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     private fun ensureAnimating() {
-        if (zenMode || animating) return
+        if (zenMode || (animating && !paced)) return
+        // A drift frame waiting out its cap: brought forward, so the new effect starts on the next vsync.
+        if (paced) Choreographer.getInstance().removeFrameCallback(frameCallback)
+        paced = false
         animating = true
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
     // ------------------------------------------------------------- touch
+
+    /** The letter right below [x] of [from] (the suggestion bar), or -1: a digit of the numbers row is none. */
+    fun letterBelow(from: View, x: Float): Int {
+        if (!engineActive) return -1
+        val i = BarEdgeKey.keyBelow(xFrom(from, x), keyRects.map { floatArrayOf(it.left, it.top, it.right, it.bottom) })
+        return if (layout?.keys?.getOrNull(i)?.isLetter == true) i else -1
+    }
+
+    private fun xFrom(from: View, x: Float): Float {
+        val there = IntArray(2).also { from.getLocationOnScreen(it) }
+        val here = IntArray(2).also { getLocationOnScreen(it) }
+        return x + there[0] - here[0]
+    }
+
+    /**
+     * A tap that came down on [from] (the suggestion bar) at [x], typed here on the letter [key] below it
+     * ([letterBelow]) with its own down and up times for the merge. On the key's top edge: above the letters the
+     * nearest one takes no touch, and the tap was lost.
+     */
+    fun tapFromBar(from: View, x: Float, key: Int, downTime: Long, upTime: Long) {
+        val kx = xFrom(from, x)
+        val ky = keyRects.getOrNull(key)?.top ?: return
+        handleDown(BAR_POINTER_ID, kx, ky, downTime)
+        handleUp(BAR_POINTER_ID, kx, ky, upTime)
+        // The down stopped the surface, and no touch of this view's own follows to start it again.
+        restartSurface(SURFACE_REST_MS)
+    }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
@@ -1803,10 +2243,17 @@ class KeyboardView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_CANCEL -> cancelActivePointers()
         }
+        // The last thumb up: the surface waits for the board to rest.
+        if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+            restartSurface(SURFACE_REST_MS)
+        }
         return true
     }
 
     private fun handleDown(pid: Int, x: Float, y: Float, t: Long) {
+        stopSurface()
+        lastXByPointer[pid] = x
+        lastYByPointer[pid] = y
         val l = layout ?: return
         if (stickyPopup && takeStickyTouch(pid, x, y)) return
         // A touch on no key (the split gap, a row's open end) goes to the nearest letter; a key of
@@ -2444,6 +2891,8 @@ class KeyboardView @JvmOverloads constructor(
             if (pid !in 0 until MAX_POINTERS) continue
             val x = ev.getX(p)
             val y = ev.getY(p)
+            lastXByPointer[pid] = x
+            lastYByPointer[pid] = y
             trackPeak(pid, x, y)
             if (pid == pendingHoldPid || (pid == modeHoldPointer && !modeHoldMoved) ||
                 (pid == spacePointer && !spaceHoldMoved)
@@ -2616,6 +3065,7 @@ class KeyboardView @JvmOverloads constructor(
                     val token = engine?.onPointerUp(pid, x, y, t)
                     trailAtLift(token, pid, x, y, t)
                     ringAtLift(token, pid, x, y, t)
+                    rippleAtLift(token, x, y, t)
                     windAtLift(token, t)
                     lastLiftX = x
                     lastLiftY = y
@@ -2805,6 +3255,22 @@ class KeyboardView @JvmOverloads constructor(
         listener?.onKeyTap(key)
     }
 
+    /**
+     * Lifts every stroke still down where it was last seen, through the lift a thumb makes: a bar pick made
+     * mid-stroke ends the stroke there. Its route is spent, so the thumb's own lift does nothing. True when
+     * one was lifted.
+     */
+    fun liftStrokesNow(t: Long): Boolean {
+        val e = engine ?: return false
+        var lifted = false
+        for (pid in 0 until MAX_POINTERS) {
+            if (routeByPointer[pid] != ROUTE_ENGINE || !e.isSwipeCommitted(pid)) continue
+            handleUp(pid, lastXByPointer[pid], lastYByPointer[pid], t)
+            lifted = true
+        }
+        return lifted
+    }
+
     private fun cancelActivePointers() {
         liftMenu.clear()
         engine?.cancelAll()
@@ -2838,6 +3304,9 @@ class KeyboardView @JvmOverloads constructor(
         burstRenderer.clear()
         keyWake.clear()
         tapRings.clear()
+        ripples.clear()
+        wordGlow.clear()
+        stopSurface()
         keySprings.clear()
         touchPills.clear()
         wordFlight.clear()
@@ -2879,8 +3348,14 @@ class KeyboardView @JvmOverloads constructor(
         const val STRIP_MAX_CELLS = 9
         const val MAX_POINTERS = 64
 
+        /** The pointer id a bar-edge tap is typed under; the last id, which no screen touch reaches in practice. */
+        const val BAR_POINTER_ID = MAX_POINTERS - 1
+
         // Samples held before a touch is a swipe; one per dp moved, so far more than that slop needs.
         const val TRAIL_LEAD_IN_POINTS = 64
+
+        /** The board rests this long after the last lift before a key rises. Set by eye. */
+        const val SURFACE_REST_MS = 2_000L
 
         // A tap circle's line, and its glow three lines wide at 30%: faint enough to read as light.
         const val RING_WIDTH_DP = 2f

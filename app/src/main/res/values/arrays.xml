@@ -206,6 +206,16 @@
         <item>keys</item>
         <item>both</item>
     </string-array>
+    <string-array name="key_border_style_entries">
+        <item>One colour</item>
+        <item>Rainbow</item>
+        <item>Gradient</item>
+    </string-array>
+    <string-array name="key_border_style_values" translatable="false">
+        <item>one</item>
+        <item>rainbow</item>
+        <item>gradient</item>
+    </string-array>
     <string-array name="trail_gradient_entries">
         <item>Off</item>
         <item>Along its length</item>
@@ -268,11 +278,56 @@
         <item>Kinetica dark (default)</item>
         <item>Material You (Android 12+)</item>
         <item>Custom colour</item>
+        <item>Published palette</item>
     </string-array>
     <string-array name="theme_mode_values" translatable="false">
         <item>default</item>
         <item>dynamic</item>
         <item>custom</item>
+        <item>palette</item>
+    </string-array>
+    <!-- In ThemePalette's order (ThemePaletteTest); the projects' own names. -->
+    <string-array name="theme_palette_entries" translatable="false">
+        <item>Catppuccin Latte</item>
+        <item>Catppuccin Frappé</item>
+        <item>Catppuccin Macchiato</item>
+        <item>Catppuccin Mocha</item>
+        <item>Rosé Pine</item>
+        <item>Rosé Pine Moon</item>
+        <item>Rosé Pine Dawn</item>
+        <item>Kanagawa Wave</item>
+        <item>Kanagawa Dragon</item>
+        <item>Kanagawa Lotus</item>
+        <item>Nord</item>
+        <item>Dracula</item>
+        <item>Alucard</item>
+        <item>Gruvbox Dark</item>
+        <item>Gruvbox Light</item>
+        <item>Tokyo Night</item>
+        <item>Tokyo Night Storm</item>
+        <item>Tokyo Night Moon</item>
+        <item>Tokyo Night Day</item>
+    </string-array>
+    <string-array name="theme_palette_values" translatable="false">
+        <item>catppuccin_latte</item>
+        <item>catppuccin_frappe</item>
+        <item>catppuccin_macchiato</item>
+        <item>catppuccin_mocha</item>
+        <item>rose_pine</item>
+        <item>rose_pine_moon</item>
+        <item>rose_pine_dawn</item>
+        <item>kanagawa_wave</item>
+        <item>kanagawa_dragon</item>
+        <item>kanagawa_lotus</item>
+        <item>nord</item>
+        <item>dracula</item>
+        <item>alucard</item>
+        <item>gruvbox_dark</item>
+        <item>gruvbox_light</item>
+        <item>tokyo_night</item>
+        <item>tokyo_night_storm</item>
+        <item>tokyo_night_moon</item>
+        <item>tokyo_night_day</item>
     </string-array>
 
     <string-array name="theme_color_entries">
@@ -404,6 +459,21 @@
         <item>Swap the step</item>
         <item>Select text</item>
     </string-array>
+    <string-array name="one_handed_action_entries">
+        <item>Full width and the last side</item>
+        <item>Left, right, full width in turn</item>
+    </string-array>
+    <string-array name="one_handed_action_values" translatable="false">
+        <item>toggle</item>
+        <item>cycle</item>
+    </string-array>
+    <string-array name="calc_format_entries">
+        <item>From the phone\'s region</item>
+        <item>1,234.5</item>
+        <item>1.234,5</item>
+        <item>1 234,5</item>
+        <item>1\'234.5</item>
+    </string-array>
     <string-array name="word_slide_stops_entries">
         <item>Whole words</item>
         <item>Pieces</item>
@@ -469,6 +539,13 @@
         <item>off</item>
         <item>step</item>
         <item>select</item>
+    </string-array>
+    <string-array name="calc_format_values" translatable="false">
+        <item>region</item>
+        <item>point_comma</item>
+        <item>comma_point</item>
+        <item>comma_space</item>
+        <item>point_apostrophe</item>
     </string-array>
     <string-array name="word_slide_stops_values" translatable="false">
         <item>words</item>

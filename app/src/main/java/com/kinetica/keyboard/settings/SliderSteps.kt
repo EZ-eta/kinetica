@@ -35,7 +35,7 @@ object SliderSteps {
      * instead of jumping to an end.
      */
     fun nearestIndex(steps: IntArray, value: Int): Int {
-        require(steps.isNotEmpty()) { "a slider needs at least one step" }
+        require(steps.isNotEmpty()) { "no step to land on" }
         var best = 0
         for (i in 1 until steps.size) {
             if (Math.abs(steps[i] - value) < Math.abs(steps[best] - value)) best = i

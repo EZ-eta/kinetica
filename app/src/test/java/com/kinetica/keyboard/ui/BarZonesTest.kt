@@ -116,23 +116,33 @@ class BarZonesTest {
         assertEquals(listOf(5, 1), BarZones.compactPages(List(6) { 40f }, bar, 12f, 5))
     }
 
+    /** The report: `su` had an empty strip beside it, the room left over sitting at the two ends. */
     @Test
-    fun compactWordsSitAGapApartAndEveryTouchLandsOnOne() {
+    fun compactWordsShareTheFreeRoomAlike() {
         val widths = listOf(40f, 60f, 50f)
-        val gap = 12f
-        val l = BarZones.compactLayout(widths, bar, gap)
+        val l = BarZones.compactLayout(widths, bar)
+        val share = (bar - widths.sum()) / widths.size
         assertEquals(0f, l.bounds.first(), 0f)
         assertEquals(bar, l.bounds.last(), 0f)
-        for (i in 0 until widths.size - 1) {
-            assertEquals(widths[i] / 2f + gap + widths[i + 1] / 2f, l.centers[i + 1] - l.centers[i], 1e-4f)
-            // The boundary sits in the middle of the gap between the two words.
-            assertEquals(l.centers[i] + widths[i] / 2f + gap / 2f, l.bounds[i + 1], 1e-4f)
+        for (i in widths.indices) {
+            assertEquals("zone $i", widths[i] + share, l.bounds[i + 1] - l.bounds[i], 1e-3f)
+            assertEquals("centre $i", (l.bounds[i] + l.bounds[i + 1]) / 2f, l.centers[i], 1e-3f)
         }
-        // The group is centred on the bar.
-        assertEquals(bar - (l.centers.last() + widths.last() / 2f), l.centers.first() - widths.first() / 2f, 1e-4f)
         assertEquals(0, BarZones.zoneOf(l, 0f))
         assertEquals(1, BarZones.zoneOf(l, l.centers[1]))
         assertEquals(2, BarZones.zoneOf(l, bar - 1f))
+    }
+
+    @Test
+    fun aFullPageIsSharedAlikeAndCutsNoWord() {
+        val widths = listOf(100f, 110f, 80f)
+        assertEquals(listOf(3), BarZones.compactPages(widths, bar, 12f, 5))
+        val l = BarZones.compactLayout(widths, bar)
+        // 30 free, 10 a word: the first word is as far from the bar's edge as from its neighbour's zone.
+        for (i in widths.indices) {
+            assertEquals("zone $i", widths[i] + 10f, l.bounds[i + 1] - l.bounds[i], 1e-3f)
+        }
+        assertEquals(5f, l.centers[0] - widths[0] / 2f, 1e-3f)
     }
 
     @Test

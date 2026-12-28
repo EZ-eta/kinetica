@@ -82,6 +82,12 @@ data class WordCandidate(
     val joinAt: Int = -1,
     /** Decoded from the language's tail, the rows past its list: it joins the list's words, never ahead of their lead. */
     val tail: Boolean = false,
+    /**
+     * The geometric term as applied to [score]: the buffer's own cap in (`saturationOf`), or no cap for a
+     * beam reading. A field because neither is known from [dtwDistance] alone, and without it a row's
+     * product does not close.
+     */
+    val geo: Float = 1f,
 ) {
     enum class Source {
         EXACT_TAP, SWIPE, MERGED, FUZZY_TAP,

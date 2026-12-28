@@ -506,12 +506,26 @@
                 android:summary="@string/pref_bar_emoji_summary"
                 android:defaultValue="false" />
             <SwitchPreferenceCompat
-                android:key="pref_bar_emoji_keep"
-                android:title="@string/pref_bar_emoji_keep_title"
+                android:key="pref_bar_calculator"
+                android:title="@string/pref_bar_calculator_title"
                 app:singleLineTitle="false"
-                android:summary="@string/pref_bar_emoji_keep_summary"
-                android:defaultValue="false"
-                android:dependency="pref_bar_emoji" />
+                android:summary="@string/pref_bar_calculator_summary"
+                android:defaultValue="false" />
+            <ListPreference
+                android:key="pref_calc_format"
+                android:title="@string/pref_calc_format_title"
+                app:singleLineTitle="false"
+                android:dependency="pref_bar_calculator"
+                android:entries="@array/calc_format_entries"
+                android:entryValues="@array/calc_format_values"
+                app:useSimpleSummaryProvider="true"
+                android:defaultValue="region" />
+            <SwitchPreferenceCompat
+                android:key="pref_bar_provisional"
+                android:title="@string/pref_bar_provisional_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_bar_provisional_summary"
+                android:defaultValue="false" />
             <!-- app:min and android:max match BarMetrics.RECENT_PCT_MIN and RECENT_PCT_MAX. -->
             <SeekBarPreference
                 android:key="pref_recent_text_pct"
@@ -519,11 +533,18 @@
                 app:singleLineTitle="false"
                 android:summary="@string/pref_recent_text_pct_summary"
                 android:defaultValue="150"
-                android:max="170"
+                android:max="180"
                 app:min="60"
                 app:seekBarIncrement="10"
                 app:showSeekBarValue="true"
                 android:dependency="pref_recent_words" />
+            <SwitchPreferenceCompat
+                android:key="pref_recent_compact"
+                android:title="@string/pref_recent_compact_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_recent_compact_summary"
+                android:dependency="pref_recent_words"
+                android:defaultValue="false" />
             <SwitchPreferenceCompat
                 android:key="pref_recent_swipe_reversed"
                 android:title="@string/pref_recent_swipe_reversed_title"
@@ -574,6 +595,14 @@
                     <extra android:name="set" android:value="menu" />
                 </intent>
             </Preference>
+            <ListPreference
+                android:key="pref_one_handed_action"
+                android:title="@string/pref_one_handed_action_title"
+                app:singleLineTitle="false"
+                android:entries="@array/one_handed_action_entries"
+                android:entryValues="@array/one_handed_action_values"
+                android:defaultValue="toggle"
+                app:useSimpleSummaryProvider="true" />
             <!-- Rows built for the three now actions; a pattern row shows only under Custom
                  (KeyboardPrefsFragment.wireNowFormats). -->
             <PreferenceScreen
@@ -673,6 +702,21 @@
                         android:entryValues="@array/motion_rings_at_values"
                         android:defaultValue="touch" />
                     <SwitchPreferenceCompat
+                        android:key="pref_motion_ripple"
+                        android:title="@string/pref_motion_ripple_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_ripple_summary"
+                        android:defaultValue="false" />
+                    <SeekBarPreference
+                        android:key="pref_motion_ripple_strength"
+                        android:title="@string/pref_motion_ripple_strength_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_ripple_strength_summary"
+                        android:defaultValue="100"
+                        android:max="200"
+                        app:min="25"
+                        app:showSeekBarValue="true" />
+                    <SwitchPreferenceCompat
                         android:key="pref_motion_spring"
                         android:title="@string/pref_motion_spring_title"
                         app:singleLineTitle="false"
@@ -706,10 +750,37 @@
                         android:summary="@string/pref_motion_flight_summary"
                         android:defaultValue="false" />
                     <SwitchPreferenceCompat
+                        android:key="pref_motion_flash"
+                        android:title="@string/pref_motion_flash_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_flash_summary"
+                        android:defaultValue="false" />
+                    <SwitchPreferenceCompat
                         android:key="pref_motion_meter"
                         android:title="@string/pref_motion_meter_title"
                         app:singleLineTitle="false"
                         android:summary="@string/pref_motion_meter_summary"
+                        android:defaultValue="false" />
+                    <SwitchPreferenceCompat
+                        android:key="pref_motion_surface"
+                        android:title="@string/pref_motion_surface_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_surface_summary"
+                        android:defaultValue="false" />
+                    <SeekBarPreference
+                        android:key="pref_motion_surface_speed"
+                        android:title="@string/pref_motion_surface_speed_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_surface_speed_summary"
+                        android:defaultValue="100"
+                        android:max="300"
+                        app:min="25"
+                        app:showSeekBarValue="true" />
+                    <SwitchPreferenceCompat
+                        android:key="pref_motion_drift"
+                        android:title="@string/pref_motion_drift_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_motion_drift_summary"
                         android:defaultValue="false" />
                     <Preference
                         android:key="pref_motion_note"
@@ -732,6 +803,12 @@
                     android:key="pref_theme_preview"
                     android:persistent="false"
                     android:selectable="false" />
+                <!-- Not persistent: ThemePreset writes its keys; the summary names the preset in force. -->
+                <Preference
+                    android:key="pref_theme_preset"
+                    android:title="@string/pref_theme_preset_title"
+                    app:singleLineTitle="false"
+                    android:persistent="false" />
                 <ListPreference
                     android:key="pref_theme_brightness"
                     android:title="@string/pref_theme_brightness_title"
@@ -748,10 +825,46 @@
                     android:entryValues="@array/theme_mode_values"
                     android:defaultValue="default"
                     app:useSimpleSummaryProvider="true" />
+                <ListPreference
+                    android:key="pref_theme_palette"
+                    android:title="@string/pref_theme_palette_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/theme_palette_entries"
+                    android:entryValues="@array/theme_palette_values"
+                    android:defaultValue="catppuccin_mocha"
+                    app:useSimpleSummaryProvider="true" />
                 <com.kinetica.keyboard.settings.ColorHexPreference
                     android:key="pref_theme_color_hex"
                     android:title="@string/pref_theme_color_hex_title"
                     app:singleLineTitle="false" />
+                <SwitchPreferenceCompat
+                    android:key="pref_theme_exact"
+                    android:title="@string/pref_theme_exact_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_theme_exact_summary"
+                    android:defaultValue="false" />
+                <!-- android:max matches KeyboardTheme.SPECIAL_SHADE_MAX. -->
+                <SeekBarPreference
+                    android:key="pref_key_special_shade"
+                    android:title="@string/pref_key_special_shade_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_key_special_shade_summary"
+                    android:defaultValue="100"
+                    android:max="100"
+                    app:min="0"
+                    app:showSeekBarValue="true"
+                    app:updatesContinuously="true" />
+                <SwitchPreferenceCompat
+                    android:key="pref_key_text_own"
+                    android:title="@string/pref_key_text_own_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_key_text_own_summary"
+                    android:defaultValue="false" />
+                <com.kinetica.keyboard.settings.ColorHexPreference
+                    android:key="pref_key_text_color_hex"
+                    android:title="@string/pref_key_text_color_hex_title"
+                    app:singleLineTitle="false"
+                    android:dependency="pref_key_text_own" />
                 <Preference
                     android:key="pref_backdrop_image"
                     android:title="@string/backdrop_title"
@@ -857,6 +970,32 @@
                     app:showSeekBarValue="true"
                     app:updatesContinuously="true"
                     android:dependency="pref_key_borders" />
+                <SwitchPreferenceCompat
+                    android:key="pref_key_border_own"
+                    android:title="@string/pref_key_border_own_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_key_border_own_summary"
+                    android:defaultValue="false"
+                    android:dependency="pref_key_borders" />
+                <com.kinetica.keyboard.settings.ColorHexPreference
+                    android:key="pref_key_border_color_hex"
+                    android:title="@string/pref_key_border_color_hex_title"
+                    app:singleLineTitle="false"
+                    android:dependency="pref_key_border_own" />
+                <ListPreference
+                    android:key="pref_key_border_style"
+                    android:title="@string/pref_key_border_style_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/key_border_style_entries"
+                    android:entryValues="@array/key_border_style_values"
+                    android:defaultValue="one"
+                    app:useSimpleSummaryProvider="true"
+                    android:dependency="pref_key_borders" />
+                <com.kinetica.keyboard.settings.ColorHexPreference
+                    android:key="pref_key_border_color2_hex"
+                    android:title="@string/pref_key_border_color2_hex_title"
+                    app:singleLineTitle="false"
+                    android:dependency="pref_key_borders" />
             </PreferenceCategory>
             <Preference
                 android:key="pref_look_night"
@@ -869,6 +1008,12 @@
                     android:key="pref_theme_preview_night"
                     android:persistent="false"
                     android:selectable="false" />
+                <!-- Not persistent: ThemePreset writes its keys; the summary names the preset in force. -->
+                <Preference
+                    android:key="pref_theme_preset_night"
+                    android:title="@string/pref_theme_preset_title"
+                    app:singleLineTitle="false"
+                    android:persistent="false" />
                 <ListPreference
                     android:key="pref_theme_brightness_night"
                     android:title="@string/pref_theme_brightness_title"
@@ -885,10 +1030,46 @@
                     android:entryValues="@array/theme_mode_values"
                     android:defaultValue="default"
                     app:useSimpleSummaryProvider="true" />
+                <ListPreference
+                    android:key="pref_theme_palette_night"
+                    android:title="@string/pref_theme_palette_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/theme_palette_entries"
+                    android:entryValues="@array/theme_palette_values"
+                    android:defaultValue="catppuccin_mocha"
+                    app:useSimpleSummaryProvider="true" />
                 <com.kinetica.keyboard.settings.ColorHexPreference
                     android:key="pref_theme_color_hex_night"
                     android:title="@string/pref_theme_color_hex_title"
                     app:singleLineTitle="false" />
+                <SwitchPreferenceCompat
+                    android:key="pref_theme_exact_night"
+                    android:title="@string/pref_theme_exact_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_theme_exact_summary"
+                    android:defaultValue="false" />
+                <!-- android:max matches KeyboardTheme.SPECIAL_SHADE_MAX. -->
+                <SeekBarPreference
+                    android:key="pref_key_special_shade_night"
+                    android:title="@string/pref_key_special_shade_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_key_special_shade_summary"
+                    android:defaultValue="100"
+                    android:max="100"
+                    app:min="0"
+                    app:showSeekBarValue="true"
+                    app:updatesContinuously="true" />
+                <SwitchPreferenceCompat
+                    android:key="pref_key_text_own_night"
+                    android:title="@string/pref_key_text_own_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_key_text_own_summary"
+                    android:defaultValue="false" />
+                <com.kinetica.keyboard.settings.ColorHexPreference
+                    android:key="pref_key_text_color_hex_night"
+                    android:title="@string/pref_key_text_color_hex_title"
+                    app:singleLineTitle="false"
+                    android:dependency="pref_key_text_own_night" />
                 <Preference
                     android:key="pref_backdrop_image_night"
                     android:title="@string/backdrop_title"
@@ -992,6 +1173,32 @@
                     app:min="1"
                     app:showSeekBarValue="true"
                     app:updatesContinuously="true"
+                    android:dependency="pref_key_borders_night" />
+                <SwitchPreferenceCompat
+                    android:key="pref_key_border_own_night"
+                    android:title="@string/pref_key_border_own_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_key_border_own_summary"
+                    android:defaultValue="false"
+                    android:dependency="pref_key_borders_night" />
+                <com.kinetica.keyboard.settings.ColorHexPreference
+                    android:key="pref_key_border_color_hex_night"
+                    android:title="@string/pref_key_border_color_hex_title"
+                    app:singleLineTitle="false"
+                    android:dependency="pref_key_border_own_night" />
+                <ListPreference
+                    android:key="pref_key_border_style_night"
+                    android:title="@string/pref_key_border_style_title"
+                    app:singleLineTitle="false"
+                    android:entries="@array/key_border_style_entries"
+                    android:entryValues="@array/key_border_style_values"
+                    android:defaultValue="one"
+                    app:useSimpleSummaryProvider="true"
+                    android:dependency="pref_key_borders_night" />
+                <com.kinetica.keyboard.settings.ColorHexPreference
+                    android:key="pref_key_border_color2_hex_night"
+                    android:title="@string/pref_key_border_color2_hex_title"
+                    app:singleLineTitle="false"
                     android:dependency="pref_key_borders_night" />
             </PreferenceCategory>
         </PreferenceScreen>
@@ -1191,7 +1398,7 @@
                     app:singleLineTitle="false"
                     android:summary="@string/pref_recent_text_pct_summary"
                     android:defaultValue="150"
-                    android:max="170"
+                    android:max="180"
                     app:min="60"
                     app:showSeekBarValue="true" />
             </PreferenceCategory>
@@ -1304,7 +1511,7 @@
                     app:singleLineTitle="false"
                     android:summary="@string/pref_suggestion_bar_summary"
                     android:defaultValue="44"
-                    android:max="72"
+                    android:max="96"
                     app:min="24"
                     app:showSeekBarValue="true" />
                 <!-- app:min and android:max match BarMetrics.TEXT_PCT_MIN and TEXT_PCT_MAX. -->
@@ -1323,7 +1530,7 @@
                     app:singleLineTitle="false"
                     android:summary="@string/pref_recent_text_pct_summary"
                     android:defaultValue="150"
-                    android:max="170"
+                    android:max="180"
                     app:min="60"
                     app:showSeekBarValue="true" />
             </PreferenceCategory>
@@ -1422,7 +1629,7 @@
                     app:singleLineTitle="false"
                     android:summary="@string/pref_suggestion_bar_summary"
                     android:defaultValue="44"
-                    android:max="72"
+                    android:max="96"
                     app:min="16"
                     app:showSeekBarValue="true" />
                 <!-- app:min and android:max match BarMetrics.TEXT_PCT_MIN and TEXT_PCT_MAX. -->
@@ -1441,7 +1648,7 @@
                     app:singleLineTitle="false"
                     android:summary="@string/pref_recent_text_pct_summary"
                     android:defaultValue="150"
-                    android:max="170"
+                    android:max="180"
                     app:min="60"
                     app:showSeekBarValue="true" />
             </PreferenceCategory>
@@ -1604,6 +1811,17 @@
                 android:entryValues="@array/kaomoji_values"
                 android:defaultValue="off"
                 app:useSimpleSummaryProvider="true" />
+            <!-- A key of its own, not Prefs.OWN_SYMBOLS: Reset all would clear the user's entries. -->
+            <Preference
+                android:key="pref_own_symbols_screen"
+                android:title="@string/own_symbols_title"
+                app:singleLineTitle="false"
+                android:summary="@string/own_symbols_summary"
+                android:persistent="false">
+                <intent
+                    android:targetPackage="@string/app_pkg"
+                    android:targetClass="com.kinetica.keyboard.settings.OwnSymbolsActivity" />
+            </Preference>
             <SwitchPreferenceCompat
                 android:key="pref_apostrophe_key"
                 android:title="@string/pref_apostrophe_key_title"

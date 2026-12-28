@@ -66,7 +66,7 @@ class EnabledLanguagesSummaryTest {
         val names = entries.indices.map { if (bases.count { b -> b == bases[it] } > 1) entries[it] else bases[it] }
         assertEquals(Prefs.ALL_LANGUAGES.size, names.size)
         val latin = names.take(Prefs.DEFAULT_ENABLED_LANGUAGES.size)
-        for (dir in listOf("values", "values-it")) {
+        for (dir in listOf("values", "values-it", "values-pt-rBR")) {
             val text = summary(res("$dir/strings.xml"))
             for (name in names) assertTrue("$dir summary lacks $name", name in text)
             val at = latin.map { text.indexOf(it) }

@@ -62,6 +62,29 @@ class LinkCleanerTest {
     }
 
     @Test
+    fun aSharedShortLosesItsShareIdAndKeepsItsTime() {
+        assertEquals(
+            "https://youtube.com/shorts/2wPTsTAgMyI",
+            LinkCleaner.cleanUrl("https://youtube.com/shorts/2wPTsTAgMyI?is=mUSfiVYEH2Szr1Lz"),
+        )
+        assertEquals(
+            "https://youtu.be/dQw4w9WgXcQ?t=42",
+            LinkCleaner.cleanUrl("https://youtu.be/dQw4w9WgXcQ?is=AbCdEf123&pp=ygUF&t=42"),
+        )
+        assertEquals(
+            "https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=42s",
+            LinkCleaner.cleanUrl("https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=42s&is=AbC"),
+        )
+        assertEquals(
+            "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
+            LinkCleaner.cleanUrl("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=1a2b&nd=1&dlsi=9f8e"),
+        )
+        // `is` means nothing to the cleaner off YouTube.
+        val other = "https://example.com/search?is=open"
+        assertEquals(other, LinkCleaner.cleanUrl(other))
+    }
+
+    @Test
     fun aSitesShareIdIsLeftAloneOnOtherSites() {
         // `t` is a time on YouTube and `s` a search elsewhere: only the site that uses them for
         // tracking loses them.

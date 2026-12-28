@@ -34,7 +34,6 @@ import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.settings.KeyboardHeights
 import com.kinetica.keyboard.settings.Prefs
 import com.kinetica.keyboard.ui.ClipPaneView
-import com.kinetica.keyboard.ui.KeyboardTheme
 
 /**
  * The clipboard history on the keyboard's side: the listener that keeps copies, and the pane in
@@ -148,7 +147,7 @@ internal class ClipKeeper(private val ime: KineticaIME) {
             Log.w(KineticaIME.TAG, "clip pane unavailable", e)
             return
         }
-        v.theme = KeyboardTheme.resolve(ime, ime.config.themeMode, ime.config.themeColor, ime.config.themeBrightness)
+        v.theme = ime.config.theme(ime)
         v.overBackdrop = ime.views.backdrop.bitmap != null
         container.showClipPane(v, ime.views.dpToPx(KeyboardHeights.emojiSearchDp(ime.config.suggestionBarDp)))
         active = true

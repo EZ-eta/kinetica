@@ -48,7 +48,16 @@ class SetupStepsTest {
     }
 
     @Test
-    fun theKeyboardComesFirstWhateverWasSaved() {
+    fun aSkippedSetupStaysSkippedWithTheKeyboardOff() {
+        // Issues #85-#87: Skip setup before turning the keyboard on, then a relaunch.
+        assertEquals(Step.DONE, start(enabled = false, selected = false, saved = "DONE", finished = true))
+        assertEquals(Step.DONE, start(selected = false, saved = "DONE", finished = true))
+        // The last page is not moved off by a refresh either.
+        assertEquals(Step.DONE, SetupSteps.settle(Step.DONE, enabled = false, selected = false, finished = true))
+    }
+
+    @Test
+    fun theKeyboardComesFirstUntilTheLastPageIsReached() {
         assertEquals(Step.ENABLE, start(enabled = false, selected = false, finished = true))
         assertEquals(Step.SELECT, start(selected = false, saved = "THEME"))
         assertEquals(Step.SELECT, start(selected = false, finished = true))

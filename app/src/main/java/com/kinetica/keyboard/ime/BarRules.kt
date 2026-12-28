@@ -27,6 +27,7 @@ package com.kinetica.keyboard.ime
 import com.kinetica.keyboard.engine.AccentFolder
 import com.kinetica.keyboard.engine.WordPredictor
 import com.kinetica.keyboard.engine.models.WordCandidate
+import com.kinetica.keyboard.keys.NOT_HELD
 import com.kinetica.keyboard.ui.BarMark
 
 /**
@@ -70,19 +71,26 @@ internal fun emojiOffered(on: Boolean, privateMode: Boolean, raw: Boolean, searc
     on && !privateMode && !raw && !searching
 
 /**
+ * Whether the bar offers a sum's result: the switch on, never in a private or a raw field, and with nothing
+ * [selected]: the pick replaces the text before the cursor, and the selection would go with it.
+ */
+internal fun calcOffered(on: Boolean, privateMode: Boolean, raw: Boolean, selected: Int): Boolean =
+    on && !privateMode && !raw && selected == 0
+
+/**
  * The word the bar's emoji are for while a word is in hand: the bar's first, unless an offer of
  * another kind holds the bar (a mid-word pick, expansions, a kept stale bar).
  */
 internal fun emojiWordInHand(first: String?, otherOffer: Boolean): String? = if (otherOffer) null else first
 
 /**
- * The word the idle bar's emoji are for: with Keep the emoji after the word on, the last commit,
- * while no word is in hand and [before] (the text before the cursor) holds it with nothing after
- * but spaces and marks. Under autospace a swiped word is committed 300 ms after its lift, and the
- * cells went with it before the user could reach them. An emoji written after it ends the offer.
+ * The word the idle bar's emoji are for: the last commit, while no word is in hand and [before]
+ * (the text before the cursor) holds it with nothing after but spaces and marks. Under autospace a
+ * swiped word is committed 300 ms after its lift, and the cells went with it before the user could
+ * reach them. An emoji written after it ends the offer.
  */
-internal fun keptEmojiWord(keep: Boolean, lastCommit: String?, wordInHand: Boolean, before: CharSequence?): String? {
-    if (!keep || wordInHand || lastCommit == null || before == null) return null
+internal fun keptEmojiWord(lastCommit: String?, wordInHand: Boolean, before: CharSequence?): String? {
+    if (wordInHand || lastCommit == null || before == null) return null
     val span = commitSpan(before, lastCommit, KineticaIME.COMMIT_TAIL_CHARS)
     if (span < 0) return null
     val tail = before.subSequence(before.length - span + lastCommit.length, before.length)
@@ -97,11 +105,10 @@ private fun isPunctuationChar(c: Char): Boolean = when (Character.getType(c).toB
 }
 
 /**
- * The commit an emoji cell replaces once no word is in hand: the strip's word, or with the
- * switch on the last commit, the word the kept cells are for.
+ * The commit an emoji cell replaces once no word is in hand: the strip's word, else the last
+ * commit, the word the kept cells are for.
  */
-internal fun emojiCommitTarget(stripWord: String?, lastCommit: String?, keep: Boolean): String? =
-    stripWord ?: if (keep) lastCommit else null
+internal fun emojiCommitTarget(stripWord: String?, lastCommit: String?): String? = stripWord ?: lastCommit
 
 /**
  * Whether the bar after a commit shows the strip's first [corrections] beside the next words
@@ -175,16 +182,20 @@ internal fun boldIndex(words: List<String>, spaceWord: String?): Int =
  * other punctuation (there is no pair across it to read), and nothing inside a token such as
  * `name@mail.com`, whose last piece is not a word the user wrote.
  */
-internal fun previousWordForPrediction(before: CharSequence?): String? {
+internal fun previousWordForPrediction(
+    before: CharSequence?,
+    curly: Boolean = false,
+    held: (String) -> Boolean = NOT_HELD,
+): String? {
     if (before.isNullOrEmpty() || before.last() != ' ') return null
     var end = before.length
     while (end > 0 && before[end - 1] == ' ') end--
     var start = end
-    while (start > 0 && (before[start - 1].isLetter() || before[start - 1] == '\'')) start--
+    while (start > 0 && isWordCharAt(before, start - 1, curly, held)) start--
     if (start == end) return null
     if (start > 0 && !before[start - 1].isWhitespace() && before[start - 1] !in PREDICT_OPENERS) return null
     val word = before.substring(start, end).trim('\'')
-    return word.ifEmpty { null }
+    return straightApostrophes(word).ifEmpty { null }
 }
 
 private const val PREDICT_OPENERS = "\"(«“‘"

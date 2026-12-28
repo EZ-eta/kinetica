@@ -47,8 +47,8 @@ enum class FeelPreset(val pref: String, val values: Map<String, Any>) {
     /** Quick: the space comes sooner, a light tick per key crossed, a ring per tap. */
     SWIFT("swift", feel(200, 250, intensity = 1, ticks = 30, motion = setOf(Prefs.MOTION_RINGS), style = "classic")),
 
-    /** Everything on: every motion, the phosphor trail, ticks and the rhythm meter. */
-    LIVELY("lively", feel(300, 300, intensity = 2, ticks = 50, motion = Prefs.MOTION_KEYS.toSet(), style = "phosphor"));
+    /** Everything on: every motion but the surface, the phosphor trail, ticks and the rhythm meter. */
+    LIVELY("lively", feel(300, 300, intensity = 2, ticks = 50, motion = Prefs.FEEL_MOTION_KEYS.toSet(), style = "phosphor"));
 
     /** Whether every key of this preset holds its value in [stored]; an absent key reads as its default. */
     fun holds(stored: Map<String, *>): Boolean =
@@ -91,7 +91,7 @@ private fun feel(
     out[Prefs.SWIPE_TICKS] = ticks != null
     out[Prefs.SWIPE_TICK_STRENGTH] = ticks ?: SwipeTicks.DEFAULT_STRENGTH
     out[Prefs.SWIPE_TICK_GAP_MS] = SwipeTicks.DEFAULT_GAP_MS
-    for (key in Prefs.MOTION_KEYS) out[key] = key in motion
+    for (key in Prefs.FEEL_MOTION_KEYS) out[key] = key in motion
     out[Prefs.TRAIL_STYLE] = style
     out[Prefs.nightTwin(Prefs.TRAIL_STYLE)] = style
     return out

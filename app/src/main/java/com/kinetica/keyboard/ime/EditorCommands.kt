@@ -470,7 +470,15 @@ internal class EditorCommands(private val ime: KineticaIME) {
         // The retype's reads: inside a word nothing is guessed, a commit counts while the editor holds it.
         val after = ime.ich.textAfterCursor(1)
         val midWord = after != null && after.isNotEmpty() && after[0].isLetter()
-        val run = if (midWord) "" else trailingLetterRun(ime.ich.textBeforeCursor(KineticaConstants.MAX_WORD_LEN + 1) ?: "")
+        val run = if (midWord) {
+            ""
+        } else {
+            trailingLetterRun(
+                ime.ich.textBeforeCursor(KineticaConstants.MAX_WORD_LEN + 1) ?: "",
+                curly = ime.config.apostropheStrokes,
+                held = ime.reopen::holdsHyphenated,
+            )
+        }
         val committed = ime.lastCommit.retypeWord
         val held = committed != null && commitSpan(
             ime.ich.textBeforeCursor(committed.length + KineticaIME.COMMIT_TAIL_CHARS) ?: "", committed, KineticaIME.COMMIT_TAIL_CHARS,
@@ -482,7 +490,7 @@ internal class EditorCommands(private val ime: KineticaIME) {
         ime.commit.finalizePendingWord()
         ime.requestHideSelf(0)
         ime.startActivity(
-            WordSheetActivity.intent(ime, target.word.ifEmpty { null }, target.lang).apply {
+            WordSheetActivity.intent(ime, ime.lexical(target.word).ifEmpty { null }, target.lang).apply {
                 // A service context has no activity task to attach to.
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             },
@@ -555,6 +563,8 @@ internal class EditorCommands(private val ime: KineticaIME) {
             language = ime.config.language,
             layoutMode = PosturePrefs.stringOf(prefs, Prefs.LAYOUT_MODE, ime.posture),
             rememberedOneHanded = prefs.getString(Prefs.LAYOUT_MODE_ONE_HANDED, null),
+            oneHandedAction = prefs.getString(Prefs.ONE_HANDED_ACTION, Prefs.DEFAULT_ONE_HANDED_ACTION)
+                ?: Prefs.DEFAULT_ONE_HANDED_ACTION,
             nextWord = ime.config.nextWord,
             recentWords = ime.config.recentWords,
             numberRow = ime.config.numberRow,
@@ -631,7 +641,8 @@ internal class EditorCommands(private val ime: KineticaIME) {
     }
 
     /**
-     * One-handed on or off, remembering which side.
+     * One-handed on or off, remembering which side; or, as the user chose, a cycle through
+     * left, right and full width.
      *
      * Toggling to a fixed mode would take a left-hander back to the right-hand default every
      * time, so the mode being left is stored and handed back. The hand is part of LayoutMode's
@@ -643,7 +654,9 @@ internal class EditorCommands(private val ime: KineticaIME) {
         // Each posture keeps its own layout: the toggle changes the one shown, the hand is shared.
         val current = PosturePrefs.stringOf(prefs, Prefs.LAYOUT_MODE, ime.posture)
         val remembered = prefs.getString(Prefs.LAYOUT_MODE_ONE_HANDED, null)
-        val next = ActionRow.oneHandedToggle(current, remembered)
+        val action = prefs.getString(Prefs.ONE_HANDED_ACTION, Prefs.DEFAULT_ONE_HANDED_ACTION)
+            ?: Prefs.DEFAULT_ONE_HANDED_ACTION
+        val next = ActionRow.oneHandedNext(action, current, remembered)
         val edit = prefs.edit().putString(Prefs.postureKey(Prefs.LAYOUT_MODE, ime.posture), next.mode)
         if (next.remember != null) edit.putString(Prefs.LAYOUT_MODE_ONE_HANDED, next.remember)
         edit.apply()

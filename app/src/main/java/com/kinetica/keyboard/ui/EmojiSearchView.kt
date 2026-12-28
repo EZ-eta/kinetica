@@ -67,7 +67,7 @@ class EmojiSearchView(
         }
 
     /**
-     * Whether a result is a kaomoji, drawn in a cell as wide as it needs. Set by the search's
+     * Whether a result is text ([EmojiAssets.isWide]), drawn in a cell as wide as it needs. Set by the search's
      * scope; above `init`, which draws the first row.
      */
     var wide: (String) -> Boolean = { false }

@@ -52,7 +52,7 @@ class SlipLearnSourceTest {
         val read = internal.indexOf("val literal = ime.wordState.lastLiteral")
         val cleared = internal.indexOf("ime.wordState.lastLiteral = \"\"")
         assertTrue("literal read at $read, cleared at $cleared", read in 0 until cleared)
-        val rule = internal.indexOf("learnsTyped(word, literal, picked, ime.residents::spellsSlipRow)")
+        val rule = internal.indexOf("learnsTyped(spelled, literal, picked, ime.residents::spellsSlipRow)")
         val learn = internal.indexOf("lesson = learnOne(")
         assertTrue("rule at $rule, learn at $learn", rule in 0 until learn)
         assertTrue(internal.contains("if (learns && !typedSlip) {"))

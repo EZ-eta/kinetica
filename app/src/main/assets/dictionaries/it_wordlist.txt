@@ -76,7 +76,7 @@ più	819006
 voglio	421594
 perché	906849
 tuo	415427
-beh	415077
+beh	415076
 sia	410692
 nel	402628
 lui	400840
@@ -90,7 +90,7 @@ niente	376096
 qualcosa	375353
 sai	374989
 siamo	373696
-davvero	362026
+davvero	362013
 ancora	357766
 hanno	357477
 stai	356920
@@ -115,7 +115,7 @@ sto	290409
 andare	289404
 ad	287858
 po	282817
-loro	278390
+loro	278369
 devo	277618
 quel	275369
 forse	270956
@@ -132,7 +132,7 @@ cose	248094
 sul	246230
 quanto	244964
 puoi	244689
-fuori	244546
+fuori	244593
 anni	244312
 cui	242757
 andiamo	239851
@@ -244,7 +244,7 @@ forza	122800
 tutte	121576
 pensi	120588
 signora	120368
-faccio	119843
+faccio	119853
 nome	119807
 avuto	119366
 problema	119026
@@ -274,7 +274,7 @@ sarà	211402
 tuoi	107623
 capito	107460
 notte	107292
-volte	106812
+volte	106818
 testa	106617
 serve	106161
 tesoro	106015
@@ -305,7 +305,7 @@ pronto	94258
 meno	93373
 dovuto	93267
 avanti	91453
-capisco	91382
+capisco	91340
 secondo	90669
 venire	90399
 polizia	90196
@@ -321,7 +321,7 @@ fine	86358
 aiuto	86224
 paura	85829
 fratello	85320
-stavo	85144
+stavo	85111
 uomini	85054
 domani	85002
 facciamo	84221
@@ -331,7 +331,7 @@ amore	83502
 nei	83338
 ucciso	83264
 state	82920
-piano	82815
+piano	82812
 macchina	82522
 trovare	82166
 comunque	82046
@@ -340,7 +340,7 @@ giorni	81066
 nemmeno	81033
 mano	80423
 presto	80233
-stati	79929
+stati	79916
 merda	79692
 far	79591
 bambino	79508
@@ -350,7 +350,7 @@ tornare	78980
 quelle	78978
 primo	78747
 vostro	78512
-neanche	78190
+neanche	78191
 sera	77766
 giro	77718
 morte	77648
@@ -390,7 +390,7 @@ col	69323
 ore	69165
 passato	69134
 magari	68849
-minuti	68593
+minuti	68575
 terra	68331
 vostra	68199
 strada	67968
@@ -413,7 +413,7 @@ ultima	66059
 possibile	66058
 scuola	65965
 significa	65799
-sapevo	65718
+sapevo	65748
 nelle	65294
 potrei	65268
 stava	65197
@@ -439,7 +439,7 @@ quelli	61732
 dovremmo	61640
 lasciato	61632
 ascolta	61486
-difficile	61272
+difficile	61280
 auto	61008
 chiamato	60982
 ciò	139802
@@ -491,7 +491,7 @@ donne	54728
 sappiamo	54405
 bravo	54264
 ragazze	54178
-festa	54052
+festa	54070
 senso	53977
 genere	53941
 quattro	53750
@@ -664,7 +664,7 @@ scelta	36337
 voluto	36256
 portare	36248
 assolutamente	36177
-molte	36003
+molte	36038
 chiedo	35957
 torna	35930
 scoperto	35881
@@ -753,7 +753,7 @@ intenzione	31147
 speciale	31144
 cambiare	31140
 vera	31138
-camera	31102
+camera	31123
 oltre	31088
 semplice	31031
 dirti	31022
@@ -944,7 +944,7 @@ arma	23819
 conosce	23781
 uscita	23763
 ii	23890
-fin	23741
+fin	23775
 disse	23659
 david	23649
 vattene	23618
@@ -1022,7 +1022,7 @@ uh	21636
 poliziotto	21583
 scappare	21561
 fronte	21511
-vinto	21501
+vinto	21508
 averlo	21473
 tranquillo	21383
 silenzio	21326
@@ -1314,7 +1314,7 @@ vivi	16015
 speranza	16010
 rischio	15973
 rosso	15963
-soprattutto	15943
+soprattutto	15941
 combattere	15940
 tocca	15926
 operazione	15909
@@ -1389,7 +1389,7 @@ animali	14992
 enorme	14980
 metto	14976
 harry	14972
-passaggio	14970
+passaggio	14968
 imparare	14966
 progetto	14961
 danno	14940
@@ -1572,7 +1572,7 @@ andartene	12862
 legale	12848
 carte	12819
 compito	12795
-srt	12789
+srt	12786
 stronza	12777
 contenta	12765
 provi	12763
@@ -1987,7 +1987,7 @@ uccidermi	9976
 andarsene	9974
 sposa	9973
 partito	9971
-lascialo	9969
+lascialo	9967
 strade	9965
 cappello	9964
 pagina	9961
@@ -2397,13 +2397,13 @@ piatto	7928
 folle	7927
 proposta	7925
 rapporti	7925
-tuttavia	7916
+tuttavia	7915
 cazzate	7909
 affascinante	7904
 virus	7901
 simili	7900
 jenny	7893
-carter	7890
+carter	7888
 prenderla	7885
 bugie	7881
 clark	7880
@@ -3123,7 +3123,7 @@ poveri	5800
 divertendo	5798
 raggio	5795
 scientifica	5786
-marty	5784
+marty	5785
 raggiunto	5783
 resistenza	5783
 partecipare	5783
@@ -3152,7 +3152,7 @@ doug	5733
 fredda	5733
 adatto	5726
 prime	5724
-dille	5723
+dille	5722
 strane	5721
 brillante	5710
 potevamo	5710
@@ -3169,7 +3169,7 @@ harvey	5697
 dì	5693
 eva	5691
 chiacchiere	5679
-figura	5678
+figura	5677
 scoprirlo	5676
 maledetta	5674
 deserto	5672
@@ -3244,7 +3244,7 @@ sistemato	5500
 miller	5498
 lucas	5497
 racconti	5495
-stupendo	5487
+stupendo	5492
 elicottero	5485
 consigli	5483
 mistero	5481
@@ -3726,7 +3726,7 @@ conte	4641
 bici	4640
 perdonare	4638
 confessione	4634
-singolo	4633
+singolo	4631
 persi	4629
 russia	4629
 piaccio	4628
@@ -3860,7 +3860,7 @@ civili	4425
 flotta	4422
 uccidi	4422
 rivedere	4421
-ahi	4415
+ahi	4416
 spostare	4414
 imbecille	4413
 attaccare	4413
@@ -4777,7 +4777,7 @@ dog	3423
 cartella	3423
 sorridere	3422
 indica	3422
-sbirro	3421
+sbirro	3420
 partite	3416
 lance	3415
 discorsi	3415

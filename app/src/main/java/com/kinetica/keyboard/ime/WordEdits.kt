@@ -72,7 +72,11 @@ internal class WordEdits(private val ime: KineticaIME) {
         val run = if (midWord) {
             ""
         } else {
-            trailingLetterRun(ime.ich.textBeforeCursor(KineticaConstants.MAX_WORD_LEN + 1) ?: "")
+            trailingLetterRun(
+                ime.ich.textBeforeCursor(KineticaConstants.MAX_WORD_LEN + 1) ?: "",
+                curly = ime.config.apostropheStrokes,
+                held = ime.reopen::holdsHyphenated,
+            )
         }
         // Same read as the recase and for the same reason: a remembered length deleted
         // into the word instead of past it.
@@ -100,7 +104,7 @@ internal class WordEdits(private val ime: KineticaIME) {
         // Armed only for a commit retype: the tentative and cursor cases have no committed
         // word the user can be said to have rejected.
         retypeRejected = if (ime.config.retypeAvoidsRejected && src == "commit") {
-            committed
+            committed?.let(ime::lexical)
         } else {
             null
         }
@@ -134,7 +138,7 @@ internal class WordEdits(private val ime: KineticaIME) {
         if (!ime.config.retypeChain || midWord || ime.wordState.tentativeLength > 0) return -1
         val before = ime.ich.textBeforeCursor(CommitPath.KEPT_BAR_TAIL_CHARS) ?: return -1
         if (!retypeChains(before, retypeTail)) return -1
-        return DeleteSpan.back(before, ime.config.wordSlideStops.granularity)
+        return DeleteSpan.back(before, ime.config.wordSlideStops.granularity, ime.reopen::holdsHyphenated)
     }
 
     /** Shift's popup cell, by its place in [LayoutMutations.SHIFT_CASE_CELLS]. */
@@ -214,6 +218,8 @@ internal class WordEdits(private val ime: KineticaIME) {
             else -> {
                 val run = trailingLetterRun(
                     ime.ich.textBeforeCursor(KineticaConstants.MAX_WORD_LEN + 1) ?: "",
+                    curly = ime.config.apostropheStrokes,
+                    held = ime.reopen::holdsHyphenated,
                 )
                 if (run.isEmpty()) return
                 val recased = want.applyTo(run)
@@ -236,8 +242,9 @@ internal class WordEdits(private val ime: KineticaIME) {
 
     /**
      * A shift tap under its switch: the selection, or the word the cursor is parked inside, to its
-     * next case ([WordCase.nextOnTap]). True when it acted, so the tap sets no shift. Anywhere
-     * else, the word in hand included, the tap is shift's as before.
+     * next case ([WordCase.nextOnTap]). True when it acted, so the tap sets no shift. A word in
+     * hand counts only with letters after the cursor ([shiftTapAct]); anywhere else the tap is
+     * shift's as before.
      */
     fun recaseOnShiftTap(): Boolean {
         // Refused, the tap is an ordinary shift.
@@ -246,12 +253,23 @@ internal class WordEdits(private val ime: KineticaIME) {
             val text = ime.ich.selectedText()?.toString()
             if (!text.isNullOrEmpty()) return recaseSelection(WordCase.nextOnTap(text))
         }
-        if (ime.wordState.tentativeLength != 0) return false
         val read = KineticaConstants.MAX_WORD_LEN + 1
         val before = ime.ich.textBeforeCursor(read) ?: return false
         val after = ime.ich.textAfterCursor(read) ?: return false
-        if (!cursorInsideWord(before, after)) return recaseAfterCursor(before, after) { WordCase.nextOnTap(it) }
-        val word = wordAroundCursor(before, after, KineticaConstants.MAX_WORD_LEN) ?: return false
+        val inHand = ime.wordState.tentativeLength
+        when (shiftTapAct(inHand, before, after, ime.config.apostropheStrokes, ime.reopen::holdsHyphenated)) {
+            ShiftTapAct.SHIFT -> return false
+            ShiftTapAct.AFTER -> return recaseAfterCursor(before, after) { WordCase.nextOnTap(it) }
+            ShiftTapAct.INSIDE -> Unit
+        }
+        val word = wordAroundCursor(before, after, KineticaConstants.MAX_WORD_LEN, ime.config.apostropheStrokes, ime.reopen::holdsHyphenated) ?: return false
+        if (inHand != 0) {
+            // Letters typed in front of a word: the word in hand is closed unlearned, its letters
+            // kept, so its decode cannot write the old case back over the re-case.
+            DecodeTrace.log { "  recase closes word in hand len=$inHand" }
+            ime.autospace.cancel()
+            ime.commit.abandonWord()
+        }
         return recaseAroundCursor(WordCase.nextOnTap(word.head + word.tail))
     }
 
@@ -266,7 +284,7 @@ internal class WordEdits(private val ime: KineticaIME) {
         want: (String) -> WordCase,
     ): Boolean {
         if (before == null || after == null) return false
-        val word = wordAfterCursor(before, after, KineticaConstants.MAX_WORD_LEN) ?: return false
+        val word = wordAfterCursor(before, after, KineticaConstants.MAX_WORD_LEN, ime.config.apostropheStrokes, ime.reopen::holdsHyphenated) ?: return false
         val case = want(word)
         val recased = case.applyTo(word)
         DecodeTrace.log { "  recase to=$case src=after span=${word.length}" }
@@ -309,10 +327,10 @@ internal class WordEdits(private val ime: KineticaIME) {
         val read = KineticaConstants.MAX_WORD_LEN + 1
         val before = ime.ich.textBeforeCursor(read) ?: return false
         val after = ime.ich.textAfterCursor(read) ?: return false
-        if (!cursorInsideWord(before, after)) return false
+        if (!cursorInsideWord(before, after, ime.config.apostropheStrokes, ime.reopen::holdsHyphenated)) return false
         // A selection is a range the user chose; re-casing that is its own request.
         if (ime.selectionLength() > 0) return true
-        val word = wordAroundCursor(before, after, KineticaConstants.MAX_WORD_LEN)
+        val word = wordAroundCursor(before, after, KineticaConstants.MAX_WORD_LEN, ime.config.apostropheStrokes, ime.reopen::holdsHyphenated)
         DecodeTrace.log {
             val span = word?.let { "${it.head.length}+${it.tail.length}" } ?: "refused"
             "  recase to=$want src=inside span=$span"

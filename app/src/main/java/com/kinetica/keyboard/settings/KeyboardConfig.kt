@@ -24,6 +24,7 @@
 
 package com.kinetica.keyboard.settings
 
+import android.content.Context
 import android.content.SharedPreferences
 import com.kinetica.keyboard.engine.Alphabet
 import com.kinetica.keyboard.engine.KineticaConstants
@@ -46,7 +47,10 @@ import com.kinetica.keyboard.ui.EmojiTone
 import com.kinetica.keyboard.ui.ExtraCatalog
 import com.kinetica.keyboard.ui.Hsv
 import com.kinetica.keyboard.ui.KeyBorder
+import com.kinetica.keyboard.ui.KeyboardTheme
 import com.kinetica.keyboard.ui.Motion
+import com.kinetica.keyboard.ui.Ripples
+import com.kinetica.keyboard.ui.SurfaceRises
 import com.kinetica.keyboard.ui.SwipeLook
 import com.kinetica.keyboard.ui.TrailGradient
 import com.kinetica.keyboard.ui.TrailLook
@@ -108,6 +112,12 @@ data class KeyboardConfig(
     val trailAlphaPct: Int,
     /** The line round each key in dp; 0 = off. */
     val keyBorderDp: Int,
+    /** The key borders' own colour, or null for the theme's hint colour. */
+    val keyBorderColor: Int?,
+    /** How the border colour runs across the board. */
+    val keyBorderStyle: KeyBorder.Style = KeyBorder.Style.ONE,
+    /** The border gradient's second colour. */
+    val keyBorderColor2: Int = 0,
     /** The background image's pick stamp, empty for none ([Prefs.BACKDROP]). */
     val backdropStamp: String,
     /** The image's opacity, percent. */
@@ -207,12 +217,16 @@ data class KeyboardConfig(
     val barCompact: Boolean,
     /** A bar word too wide for its place is cut in the middle, not at its end. */
     val barMiddleCut: Boolean,
+    /** A sum typed before the cursor offers its result on the bar. */
+    val barCalculator: Boolean,
+    /** The bar shows the stroke still down, read as if lifted, before the lift. */
+    val barProvisional: Boolean,
+    /** The calculator's number format, the region's resolved here. */
+    val calcFormat: CalcFormat,
     /** Bold on the word space writes; the typed letters second. */
     val barSpaceBold: Boolean,
     /** Emoji for the word in hand or the last commit, after the bar's words. */
     val barEmoji: Boolean,
-    /** The last commit's emoji kept on the idle bar, beside the next words. */
-    val barEmojiKeep: Boolean,
     /** A password manager's inline pills in the bar's place (Android 11+), private fields too. */
     val autofillPills: Boolean,
     /** A mark on each bar word for what it is to the dictionaries. */
@@ -225,6 +239,8 @@ data class KeyboardConfig(
     val tapCalibration: Boolean,
     /** Recent-word columns swap up for the word above. */
     val recentSwipeReversed: Boolean,
+    /** Recent-word columns as narrow as their words. */
+    val recentCompact: Boolean,
     /** Keys show their ?123 chords while it is held. */
     val chordLabels: Boolean,
     /** The spacebar's labels hold through a small drift, as ?123's do. */
@@ -289,6 +305,14 @@ data class KeyboardConfig(
     val periodCustom: String,
     val themeMode: String,
     val themeColor: Int,
+    /** The custom look's board in [themeColor] itself. */
+    val themeExact: Boolean,
+    /** The palette look's [com.kinetica.keyboard.ui.ThemePalette] id. */
+    val themePalette: String = Prefs.DEFAULT_THEME_PALETTE,
+    /** Special keys' shade against the letter keys, percent; 100 the palette's own. */
+    val keySpecialShade: Int,
+    /** The labels' and bar words' own colour, or null for the theme's ([KeyboardTheme.withText]). */
+    val keyTextColor: Int? = null,
     /** dark | light | system; resolved against the configuration at use. */
     val themeBrightness: String,
     /** Raw trail selection; "theme" resolves against the active theme accent. */
@@ -332,7 +356,18 @@ data class KeyboardConfig(
     val editPage: EditPage = EditPage.DEFAULT,
     /** Where kaomoji and text symbols show ([ExtraCatalog]); off hides the action and the key mode. */
     val kaomoji: String = ExtraCatalog.OFF,
+    /** The user's own kaomoji and symbols, in a tab of their own beside the bundled ones. */
+    val ownSymbols: List<OwnSymbols.Entry> = emptyList(),
 ) {
+    /**
+     * The palette every surface draws with: mode, colour, brightness, the exact board, the palette,
+     * the special keys' shade, the own text colour.
+     */
+    fun theme(context: Context): KeyboardTheme =
+        KeyboardTheme.resolve(context, themeMode, themeColor, themeBrightness, themeExact, themePalette)
+            .withSpecialShade(keySpecialShade)
+            .withText(keyTextColor)
+
     /** The recent-word columns are drawn: the word dropdowns take the bar instead while on. */
     val recentColumns: Boolean get() = recentWords && !wordDropdowns
 
@@ -373,7 +408,7 @@ data class KeyboardConfig(
             wideArrangement = prefs.getBoolean(Prefs.WIDE_ARRANGEMENT, Prefs.DEFAULT_WIDE_ARRANGEMENT),
             landscapeSplitGapPct = sizeOf(Prefs.LANDSCAPE_SPLIT_GAP_PCT).coerceIn(0, Prefs.MAX_LANDSCAPE_SPLIT_GAP_PCT),
             suggestionBarDp = sizeOf(Prefs.SUGGESTION_BAR_DP)
-                .coerceIn(BarMetrics.minDp(landscape).toInt(), BarMetrics.MAX_DP.toInt()),
+                .coerceIn(BarMetrics.minDp(landscape).toInt(), BarMetrics.maxDp(posture.inner).toInt()),
             dragHandleDp = sizeOf(Prefs.DRAG_HANDLE_DP).coerceIn(0, KeyboardHeights.MAX_HANDLE_DP),
             layoutMode = LayoutMode.fromPref(PosturePrefs.stringOf(prefs, Prefs.LAYOUT_MODE, posture)),
             keyArrangement = prefs.getString(
@@ -441,13 +476,21 @@ data class KeyboardConfig(
             motion = Motion(
                 rings = prefs.getBoolean(Prefs.MOTION_RINGS, Prefs.DEFAULT_MOTION),
                 ringsOnKey = prefs.getString(Prefs.MOTION_RINGS_AT, Prefs.DEFAULT_MOTION_RINGS_AT) == Motion.RINGS_ON_KEY,
+                ripple = prefs.getBoolean(Prefs.MOTION_RIPPLE, Prefs.DEFAULT_MOTION),
+                rippleStrength = prefs.getInt(Prefs.MOTION_RIPPLE_STRENGTH, Ripples.DEFAULT_STRENGTH)
+                    .coerceIn(Ripples.MIN_STRENGTH, Ripples.MAX_STRENGTH),
                 spring = prefs.getBoolean(Prefs.MOTION_SPRING, Prefs.DEFAULT_MOTION),
                 pill = prefs.getBoolean(Prefs.MOTION_PILL, Prefs.DEFAULT_MOTION),
                 wind = prefs.getBoolean(Prefs.MOTION_WIND, Prefs.DEFAULT_MOTION),
                 windStrength = prefs.getInt(Prefs.MOTION_WIND_STRENGTH, Wind.DEFAULT_STRENGTH)
                     .coerceIn(Wind.MIN_STRENGTH, Wind.MAX_STRENGTH),
                 flight = prefs.getBoolean(Prefs.MOTION_FLIGHT, Prefs.DEFAULT_MOTION),
+                flash = prefs.getBoolean(Prefs.MOTION_FLASH, Prefs.DEFAULT_MOTION),
                 meter = prefs.getBoolean(Prefs.MOTION_METER, Prefs.DEFAULT_MOTION),
+                surface = prefs.getBoolean(Prefs.MOTION_SURFACE, Prefs.DEFAULT_MOTION),
+                surfaceSpeed = prefs.getInt(Prefs.MOTION_SURFACE_SPEED, SurfaceRises.DEFAULT_SPEED)
+                    .coerceIn(SurfaceRises.MIN_SPEED, SurfaceRises.MAX_SPEED),
+                drift = prefs.getBoolean(Prefs.MOTION_DRIFT, Prefs.DEFAULT_MOTION),
             ),
             keyBorderDp = if (prefs.getBoolean(Prefs.KEY_BORDERS, Prefs.DEFAULT_KEY_BORDERS)) {
                 prefs.getInt(Prefs.KEY_BORDER_WIDTH, Prefs.DEFAULT_KEY_BORDER_WIDTH)
@@ -455,6 +498,19 @@ data class KeyboardConfig(
             } else {
                 0
             },
+            keyBorderColor = if (prefs.getBoolean(Prefs.KEY_BORDER_OWN, Prefs.DEFAULT_KEY_BORDER_OWN)) {
+                HexColor.colorOr(
+                    prefs.getString(Prefs.KEY_BORDER_COLOR_HEX, null),
+                    HexColor.colorOr(Prefs.DEFAULT_KEY_BORDER_COLOR_HEX, 0),
+                )
+            } else {
+                null
+            },
+            keyBorderStyle = KeyBorder.Style.of(prefs.getString(Prefs.KEY_BORDER_STYLE, Prefs.DEFAULT_KEY_BORDER_STYLE)),
+            keyBorderColor2 = HexColor.colorOr(
+                prefs.getString(Prefs.KEY_BORDER_COLOR2_HEX, null),
+                HexColor.colorOr(Prefs.DEFAULT_KEY_BORDER_COLOR2_HEX, 0),
+            ),
             backdropStamp = prefs.getString(Prefs.BACKDROP, "") ?: "",
             backdropAlphaPct = prefs.getInt(Prefs.BACKDROP_ALPHA, BackdropFit.IMAGE_ALPHA_DEFAULT).coerceIn(0, 100),
             keyAlphaPct = prefs.getInt(Prefs.KEY_ALPHA, BackdropFit.KEY_ALPHA_DEFAULT)
@@ -556,9 +612,11 @@ data class KeyboardConfig(
             ),
             barCompact = prefs.getBoolean(Prefs.BAR_COMPACT, Prefs.DEFAULT_BAR_COMPACT),
             barMiddleCut = prefs.getBoolean(Prefs.BAR_MIDDLE_CUT, Prefs.DEFAULT_BAR_MIDDLE_CUT),
+            barCalculator = prefs.getBoolean(Prefs.BAR_CALCULATOR, Prefs.DEFAULT_BAR_CALCULATOR),
+            barProvisional = prefs.getBoolean(Prefs.BAR_PROVISIONAL, Prefs.DEFAULT_BAR_PROVISIONAL),
+            calcFormat = CalcFormat.fromPref(prefs.getString(Prefs.CALC_FORMAT, Prefs.DEFAULT_CALC_FORMAT)),
             barSpaceBold = prefs.getBoolean(Prefs.BAR_SPACE_BOLD, Prefs.DEFAULT_BAR_SPACE_BOLD),
             barEmoji = prefs.getBoolean(Prefs.BAR_EMOJI, Prefs.DEFAULT_BAR_EMOJI),
-            barEmojiKeep = prefs.getBoolean(Prefs.BAR_EMOJI_KEEP, Prefs.DEFAULT_BAR_EMOJI_KEEP),
             autofillPills = prefs.getBoolean(Prefs.AUTOFILL_PILLS, Prefs.DEFAULT_AUTOFILL_PILLS),
             barWordMarks = prefs.getBoolean(Prefs.BAR_WORD_MARKS, Prefs.DEFAULT_BAR_WORD_MARKS),
             barRareFirstPage = prefs.getBoolean(Prefs.BAR_RARE_FIRST_PAGE, Prefs.DEFAULT_BAR_RARE_FIRST_PAGE),
@@ -572,6 +630,7 @@ data class KeyboardConfig(
             recentSwipeReversed = prefs.getBoolean(
                 Prefs.RECENT_SWIPE_REVERSED, Prefs.DEFAULT_RECENT_SWIPE_REVERSED,
             ),
+            recentCompact = prefs.getBoolean(Prefs.RECENT_COMPACT, Prefs.DEFAULT_RECENT_COMPACT),
             enterAction = prefs.getBoolean(Prefs.ENTER_ACTION, Prefs.DEFAULT_ENTER_ACTION),
             enterHoldSends = prefs.getBoolean(Prefs.ENTER_HOLD_SENDS, Prefs.DEFAULT_ENTER_HOLD_SENDS),
             enterCorrects = EnterCorrects.fromPref(prefs.getString(Prefs.ENTER_CORRECTS, Prefs.DEFAULT_ENTER_CORRECTS)),
@@ -631,6 +690,19 @@ data class KeyboardConfig(
                 prefs.getString(Prefs.THEME_COLOR_HEX, null),
                 HexColor.colorOr(Prefs.DEFAULT_THEME_COLOR_HEX, 0),
             ),
+            themeExact = prefs.getBoolean(Prefs.THEME_EXACT, Prefs.DEFAULT_THEME_EXACT),
+            themePalette = prefs.getString(Prefs.THEME_PALETTE, Prefs.DEFAULT_THEME_PALETTE)
+                ?: Prefs.DEFAULT_THEME_PALETTE,
+            keySpecialShade = prefs.getInt(Prefs.KEY_SPECIAL_SHADE, Prefs.DEFAULT_KEY_SPECIAL_SHADE)
+                .coerceIn(KeyboardTheme.SPECIAL_SHADE_MIN, KeyboardTheme.SPECIAL_SHADE_MAX),
+            keyTextColor = if (prefs.getBoolean(Prefs.KEY_TEXT_OWN, Prefs.DEFAULT_KEY_TEXT_OWN)) {
+                HexColor.colorOr(
+                    prefs.getString(Prefs.KEY_TEXT_COLOR_HEX, null),
+                    HexColor.colorOr(Prefs.DEFAULT_KEY_TEXT_COLOR_HEX, 0),
+                )
+            } else {
+                null
+            },
             themeBrightness = prefs.getString(
                 Prefs.THEME_BRIGHTNESS, Prefs.DEFAULT_THEME_BRIGHTNESS,
             ) ?: Prefs.DEFAULT_THEME_BRIGHTNESS,
@@ -665,6 +737,7 @@ data class KeyboardConfig(
             symbolAlternates = symbolAlternatesFrom(prefs.all),
             editPage = EditPage.parse(prefs.getString(Prefs.EDIT_PAGE, null)),
             kaomoji = ExtraCatalog.mode(prefs.getString(Prefs.KAOMOJI, Prefs.DEFAULT_KAOMOJI)),
+            ownSymbols = OwnSymbols.parse(prefs.getString(Prefs.OWN_SYMBOLS, null)),
         )
         }
 

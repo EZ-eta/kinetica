@@ -55,11 +55,11 @@ object ExpansionRows {
      * hunting an expansion usually remembers what it produces, not the shorthand they chose.
      */
     fun filtered(rows: List<Expansion>, query: String): List<Expansion> {
-        val q = AccentFolder.fold(query.trim().lowercase())
+        val q = AccentFolder.foldText(query.trim().lowercase())
         if (q.isEmpty()) return rows
         return rows.filter {
-            AccentFolder.fold(it.trigger.lowercase()).contains(q) ||
-                AccentFolder.fold(it.target.lowercase()).contains(q)
+            AccentFolder.foldText(it.trigger.lowercase()).contains(q) ||
+                AccentFolder.foldText(it.target.lowercase()).contains(q)
         }
     }
 

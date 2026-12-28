@@ -262,6 +262,108 @@ class KeyboardThemeTest {
         }
     }
 
+    @Test
+    fun anExactBoardIsTheTypedColourItself() {
+        // The derived surfaces stop at 90% and 10% value: no plain white or black board.
+        val white = 0xFFFFFFFF.toInt()
+        val black = 0xFF000000.toInt()
+        assertNotEquals(white, KeyboardTheme.fromPrimary(white, light = true).background)
+        assertNotEquals(black, KeyboardTheme.fromPrimary(black, light = false).background)
+        for (c in listOf(white, black, 0xFF3366CC.toInt(), 0xFFFFE0B2.toInt())) {
+            val t = KeyboardTheme.exactBackground(c)
+            assertEquals(c, t.background)
+            assertEquals("the bar meets the board", c, t.suggestionBg)
+            // The table follows the colour: text stays readable whatever the brightness setting.
+            assertTrue("text on #%06X".format(c and 0xFFFFFF), contrast(t.keyText, t.key) >= 4.5)
+            assertTrue("bar text on #%06X".format(c and 0xFFFFFF), contrast(t.suggestionPrimary, c) >= 4.5)
+        }
+        // A colour typed with no alpha still paints an opaque board.
+        assertEquals(white, KeyboardTheme.exactBackground(0x00FFFFFF).background)
+    }
+
+    @Test
+    fun theSpecialKeysShadeRunsFromTheLetterKeysToTheirOwn() {
+        // An exact white board left shift, space and enter at #F0F0F0 beside white letter keys.
+        val t = KeyboardTheme.exactBackground(0xFFFFFFFF.toInt())
+        assertNotEquals(t.key, t.keySpecial)
+        assertEquals("100 is the palette as designed", t.keySpecial, t.withSpecialShade(100).keySpecial)
+        assertEquals("0 is one colour for every key", t.key, t.withSpecialShade(0).keySpecial)
+        assertEquals(t.key, t.withSpecialShade(-5).keySpecial)
+        assertEquals(t.background, t.withSpecialShade(0).background)
+        assertEquals(t.keyText, t.withSpecialShade(0).keyText)
+        // Halfway, every channel alpha included.
+        assertEquals(0x80808080.toInt(), KeyboardTheme.blendArgb(0x00000000, 0xFFFFFFFF.toInt(), 50))
+        assertEquals(0xFFF8F8F8.toInt(), KeyboardTheme.blendArgb(0xFFFFFFFF.toInt(), 0xFFF0F0F0.toInt(), 50))
+    }
+
+    @Test
+    fun anOwnTextColourTakesTheLabelsTheBarWordsAndTheHints() {
+        val t = KeyboardTheme.fromPrimary(KeyboardTheme.primaryForHue(233f), light = false)
+        assertEquals("null keeps the palette", roles(t), roles(t.withText(null)))
+        val own = 0xFFFFC107.toInt()
+        val o = t.withText(own)
+        assertEquals(own, o.keyText)
+        assertEquals(own, o.suggestionText)
+        // The hint is the same colour at the alpha the keys draw hints at.
+        assertEquals(0x66FFC107, o.keyHint)
+        assertEquals(102, KeyboardTheme.HINT_ALPHA)
+        // The lead word keeps its stronger shade; every surface role stays.
+        assertEquals(t.suggestionPrimary, o.suggestionPrimary)
+        val untouched = listOf(t.background, t.key, t.keySpecial, t.keyPressed, t.suggestionBg, t.chip, t.popupBg, t.accent)
+        assertEquals(untouched, listOf(o.background, o.key, o.keySpecial, o.keyPressed, o.suggestionBg, o.chip, o.popupBg, o.accent))
+        // After the shade, as the config applies them.
+        assertEquals(own, t.withSpecialShade(0).withText(own).keyText)
+        assertEquals(t.key, t.withSpecialShade(0).withText(own).keySpecial)
+    }
+
+    @Test
+    fun aPaletteFillsEveryRoleFromItsOwnTable() {
+        val p = ThemePalette.KANAGAWA_LOTUS
+        val t = KeyboardTheme.fromPalette(p)
+        assertEquals(p.base, t.background)
+        assertEquals(p.mantle, t.suggestionBg)
+        assertEquals(p.surface, t.key)
+        assertEquals(p.special, t.keySpecial)
+        assertEquals(p.raised, t.keyPressed)
+        assertEquals(p.text, t.keyText)
+        assertEquals(p.text, t.suggestionPrimary)
+        assertEquals(p.subtext, t.suggestionText)
+        assertEquals(p.accent, t.accent)
+        // The hint is the label at the hint alpha, as an own text colour's is.
+        assertEquals(p.text and 0xFFFFFF, t.keyHint and 0xFFFFFF)
+        assertEquals(KeyboardTheme.HINT_ALPHA, t.keyHint ushr 24)
+        // The shade and the own text colour still apply on top.
+        assertEquals(p.surface, t.withSpecialShade(0).keySpecial)
+        assertEquals(t.keyText, t.withText(null).keyText)
+    }
+
+    @Test
+    fun onlyThePaletteModeDrawsAPalette() {
+        assertEquals(ThemePalette.NORD.base, KeyboardTheme.paletteLook(KeyboardTheme.MODE_PALETTE, "nord")?.background)
+        assertEquals(ThemePalette.DEFAULT.base, KeyboardTheme.paletteLook(KeyboardTheme.MODE_PALETTE, null)?.background)
+        for (mode in listOf(KeyboardTheme.MODE_DEFAULT, KeyboardTheme.MODE_DYNAMIC, KeyboardTheme.MODE_CUSTOM)) {
+            assertEquals(mode, null, KeyboardTheme.paletteLook(mode, "nord"))
+        }
+        assertFalse("a palette ignores the typed colour", KeyboardTheme.colourAffects(KeyboardTheme.MODE_PALETTE))
+    }
+
+    @Test
+    fun aFaintTextColourIsFlaggedUnderThreeToOne() {
+        val white = 0xFFFFFFFF.toInt()
+        assertEquals(1.0, TextContrast.low(white, white)!!, 1e-9)
+        val dark = KeyboardTheme.fromPrimary(KeyboardTheme.primaryForHue(233f), light = false)
+        assertEquals("the default label on dark keys reads", null, TextContrast.low(0xFFEDEDF2.toInt(), dark.key))
+        // #959595 on white is 3.0:1 to two places; the bound is strict.
+        val grey = 0xFF949494.toInt()
+        val ratio = Hsv.contrast(grey, white)
+        assertTrue(ratio in 2.9..3.1)
+        assertEquals(ratio < TextContrast.MIN_RATIO, TextContrast.low(grey, white) != null)
+        assertEquals(3.0, TextContrast.MIN_RATIO, 0.0)
+        assertEquals(null, TextContrast.low(0xFF000000.toInt(), white))
+        // #A0A0A0 on white is 2.6:1: flagged, with its ratio.
+        assertEquals(2.62, TextContrast.low(0xFFA0A0A0.toInt(), white)!!, 0.01)
+    }
+
     private fun roles(t: KeyboardTheme): List<String> = listOf(
         t.background, t.key, t.keySpecial, t.keyPressed, t.keyText, t.keyHint,
         t.suggestionBg, t.suggestionText, t.suggestionPrimary, t.chip, t.popupBg, t.accent,

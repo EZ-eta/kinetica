@@ -95,26 +95,27 @@ object DeleteSpan {
      * cuts one, but a contraction's apostrophe: `don't` and `we're` are one word, as to the word
      * step, while an elision stays two pieces, `dell'` and `altro`. A surrogate pair is never
      * split: both halves are on the same side of that line. A line break is a step of its own, as
-     * in [words].
+     * in [words]. A hyphen inside a word [held] answers for ([heldHyphen]) cuts nothing: `diz-me` is
+     * one piece, `half-hearted` two.
      */
-    fun pieces(text: CharSequence, units: Int): Int {
+    fun pieces(text: CharSequence, units: Int, held: (String) -> Boolean = NOT_HELD): Int {
         if (units <= 0) return 0
         var i = text.length
         var n = 0
         while (n < units && i > 0) {
-            i = pieceStart(text, i)
+            i = pieceStart(text, i, held)
             n++
         }
         return text.length - i
     }
 
     /** Where the piece step ending at [end] starts: [pieces] one unit at a time. */
-    private fun pieceStart(text: CharSequence, end: Int): Int {
+    private fun pieceStart(text: CharSequence, end: Int, held: (String) -> Boolean): Int {
         var i = backOverSpaces(text, end)
         val lineBreak = breakEndingAt(text, i)
         if (lineBreak > 0) return i - lineBreak
         while (i > 0 && isMark(text[i - 1])) i--
-        while (i > 0 && (isPieceChar(text[i - 1]) || isInnerApostrophe(text, i - 1))) i--
+        while (i > 0 && (isPieceChar(text[i - 1]) || isInnerMark(text, i - 1, held))) i--
         var open = i
         while (open > 0 && isMark(text[open - 1])) open--
         if (open == 0 || text[open - 1].isWhitespace()) i = open
@@ -125,56 +126,57 @@ object DeleteSpan {
      * Length of one unit of [granularity] ending at [end] in [text], read on the whole text: one
      * turn of the walk, so steps taken one at a time land where one walk of as many units does.
      */
-    fun step(text: CharSequence, end: Int, granularity: Granularity): Int {
+    fun step(text: CharSequence, end: Int, granularity: Granularity, held: (String) -> Boolean = NOT_HELD): Int {
         if (end <= 0) return 0
         return end - when (granularity) {
             Granularity.CHARS -> end - grapheme(text, end)
             Granularity.WORDS -> wordStart(text, end)
-            Granularity.PIECES -> pieceStart(text, end)
-            Granularity.MARKS -> markStart(text, end)
+            Granularity.PIECES -> pieceStart(text, end, held)
+            Granularity.MARKS -> markStart(text, end, held)
         }
     }
 
     /** Length of one unit of [granularity] at the end of [text]: a slide step back from the cursor. */
-    fun back(text: CharSequence, granularity: Granularity): Int = step(text, text.length, granularity)
+    fun back(text: CharSequence, granularity: Granularity, held: (String) -> Boolean = NOT_HELD): Int =
+        step(text, text.length, granularity, held)
 
     /** Length of one unit of [granularity] at the start of [text]: the spacebar's step forward. */
-    fun forward(text: CharSequence, granularity: Granularity): Int = when (granularity) {
+    fun forward(text: CharSequence, granularity: Granularity, held: (String) -> Boolean = NOT_HELD): Int = when (granularity) {
         Granularity.CHARS -> if (text.isEmpty()) 0 else clusterEnd(text, 0)
         Granularity.WORDS -> wordsForward(text, 1)
-        Granularity.PIECES -> piecesForward(text, 1)
-        Granularity.MARKS -> marksForward(text, 1)
+        Granularity.PIECES -> piecesForward(text, 1, held)
+        Granularity.MARKS -> marksForward(text, 1, held)
     }
 
     /**
      * Length of the tail of [text] holding the last [units] marks or words: every punctuation mark
      * is a step of its own, so `"word" ` goes `" `, `word`, `"`, and `...` takes three steps.
      *
-     * A word is a piece as in [pieces], a contraction's apostrophe inside it, so `don't` stays
-     * whole. A mark is one grapheme, so an emoji goes whole and a surrogate pair is never split.
+     * A word is a piece as in [pieces], a contraction's apostrophe and a held hyphen inside it, so
+     * `don't` stays whole. A mark is one grapheme, so an emoji goes whole and a surrogate pair is never split.
      * Whitespace after a step goes with it; a line break is a step of its own.
      */
-    fun marks(text: CharSequence, units: Int): Int {
+    fun marks(text: CharSequence, units: Int, held: (String) -> Boolean = NOT_HELD): Int {
         if (units <= 0) return 0
         var i = text.length
         var n = 0
         while (n < units && i > 0) {
-            i = markStart(text, i)
+            i = markStart(text, i, held)
             n++
         }
         return text.length - i
     }
 
     /** Where the mark step ending at [end] starts: [marks] one unit at a time. */
-    private fun markStart(text: CharSequence, end: Int): Int {
+    private fun markStart(text: CharSequence, end: Int, held: (String) -> Boolean): Int {
         var i = backOverSpaces(text, end)
         val lineBreak = breakEndingAt(text, i)
         if (lineBreak > 0) return i - lineBreak
         if (i == 0) return 0
         val last = grapheme(text, i)
-        if (!isInnerApostrophe(text, i - 1) && !startsPiece(text, i - last)) return i - last
+        if (!isInnerMark(text, i - 1, held) && !startsPiece(text, i - last)) return i - last
         while (i > 0) {
-            if (isInnerApostrophe(text, i - 1)) {
+            if (isInnerMark(text, i - 1, held)) {
                 i--
                 continue
             }
@@ -190,7 +192,7 @@ object DeleteSpan {
      * [marks]. A step takes the whitespace before it, then one mark or one word, so it lands where
      * [marks] lands going back.
      */
-    fun marksForward(text: CharSequence, units: Int): Int {
+    fun marksForward(text: CharSequence, units: Int, held: (String) -> Boolean = NOT_HELD): Int {
         if (units <= 0) return 0
         var i = 0
         var n = 0
@@ -202,12 +204,12 @@ object DeleteSpan {
                 i += if (text[i] == '\r' && i + 1 < text.length && text[i + 1] == '\n') 2 else 1
                 continue
             }
-            if (!isInnerApostrophe(text, i) && !startsPiece(text, i)) {
+            if (!isInnerMark(text, i, held) && !startsPiece(text, i)) {
                 i = clusterEnd(text, i)
                 continue
             }
             while (i < text.length) {
-                if (isInnerApostrophe(text, i)) {
+                if (isInnerMark(text, i, held)) {
                     i++
                     continue
                 }
@@ -266,15 +268,20 @@ object DeleteSpan {
 
     private fun isMark(c: Char): Boolean = !c.isWhitespace() && !isPieceChar(c)
 
+    /** A mark inside a word, no stop: a contraction's apostrophe, or a hyphen of a word [held] answers for. */
+    private fun isInnerMark(text: CharSequence, at: Int, held: (String) -> Boolean): Boolean =
+        isInnerApostrophe(text, at, held) || heldHyphen(text, at, held)
+
     /**
      * A contraction's apostrophe: a letter before it and at most [CONTRACTION_TAIL_MAX] letters
-     * after it to the word's end. An elision is followed by a whole word, so it stays a stop.
+     * after it to the word's end. An elision is followed by a whole word, so it stays a stop, and
+     * `l'e-mail`'s word is the whole `e-mail`.
      */
-    private fun isInnerApostrophe(text: CharSequence, at: Int): Boolean {
+    private fun isInnerApostrophe(text: CharSequence, at: Int, held: (String) -> Boolean): Boolean {
         if (text[at] != '\'' && text[at] != '\u2019') return false
         if (at == 0 || !text[at - 1].isLetter()) return false
         var end = at + 1
-        while (end < text.length && text[end].isLetter()) end++
+        while (end < text.length && (text[end].isLetter() || heldHyphen(text, end, held))) end++
         val tail = end - at - 1
         return tail in 1..CONTRACTION_TAIL_MAX
     }
@@ -328,7 +335,7 @@ object DeleteSpan {
      * moving right through `example.com/path` lands after `example.`, `com/` and `path`, the
      * points [pieces] lands on going back. A line break is a step of its own.
      */
-    fun piecesForward(text: CharSequence, units: Int): Int {
+    fun piecesForward(text: CharSequence, units: Int, held: (String) -> Boolean = NOT_HELD): Int {
         if (units <= 0) return 0
         var i = 0
         var n = 0
@@ -340,7 +347,7 @@ object DeleteSpan {
                 continue
             }
             while (i < text.length && isMark(text[i])) i++
-            while (i < text.length && (isPieceChar(text[i]) || isInnerApostrophe(text, i))) i++
+            while (i < text.length && (isPieceChar(text[i]) || isInnerMark(text, i, held))) i++
             while (i < text.length && isMark(text[i])) i++
         }
         return i

@@ -52,9 +52,11 @@ object EmojiAssetFiles {
 
     val symbols: EmojiCatalog by lazy { EmojiCatalog.parse(lines("symbols.tsv").asSequence()) }
 
-    /** The second set as the panes search it: kaomoji, then symbols, on their own words. */
+    val symbolsMore: EmojiCatalog by lazy { EmojiCatalog.parse(lines("symbols_more.tsv").asSequence()) }
+
+    /** The second set as the panes search it: kaomoji, the common symbols, the rest, on their own words. */
     val extraSources: List<EmojiSearch.Source> by lazy {
-        listOf(kaomoji, symbols).map { EmojiSearch.Source(it.entries, listOf(it.ownWords())) }
+        listOf(kaomoji, symbols, symbolsMore).map { EmojiSearch.Source(it.entries, listOf(it.ownWords())) }
     }
 
     /** The top [n] for [query] in the second set alone. */

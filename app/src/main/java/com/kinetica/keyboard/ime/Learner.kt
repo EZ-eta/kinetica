@@ -107,6 +107,9 @@ internal class Learner(
         }
     }
 
+    /** [word] as it is stored: a `’` the user wrote is learned as `'`. */
+    private fun stored(word: String): String = lexicalForm(word, config().apostropheStrokes).lowercase()
+
     /**
      * Adaptive weighting: every final commit adds [amount] (default 1) to the
      * word's personal count, in the live map (ranking reacts immediately) and
@@ -120,7 +123,7 @@ internal class Learner(
     fun learnWord(word: String, amount: Int = 1, lang: String = languageOf(word), slide: Boolean = false): Boolean {
         val field = editorState()
         if (field.teachesNothing && !(slide && weightSlideLearns(true, field.privateMode, config().privateWeightSlide))) return false
-        val w = word.lowercase()
+        val w = stored(word)
         if (!learnable(w)) return false
         // A blocked word is not learned back: its row would count up again behind the block.
         if (amount > 0 && w in residents.blockedSpellings) {
@@ -181,7 +184,7 @@ internal class Learner(
     /** Applies [case] to [word]'s learned capital; true when it changed. */
     fun voteCase(word: String, lang: String, case: CaseVote): Boolean {
         if (case.vote == 0 || editorState().teachesNothing) return false
-        val w = word.lowercase()
+        val w = stored(word)
         val map = casesFor(lang)
         val old = map[w]
         val next = nextCase(old, case) ?: return false
@@ -210,7 +213,7 @@ internal class Learner(
      */
     fun forgetCase(word: String) {
         if (editorState().teachesNothing) return
-        val w = word.lowercase()
+        val w = stored(word)
         for (lang in residents.languages(config().language)) {
             if (casesFor(lang)[w] == null) continue
             // Logged before the vote's own line, which carries the votes it leaves.
@@ -331,8 +334,8 @@ internal class Learner(
     fun learnPair(context: List<String>?, word: String, lang: String): Pair<String, String>? {
         if (!config().learnPhrases || editorState().teachesNothing) return null
         val prev = context?.getOrNull((context.size) - 2) ?: return null
-        val w = word.lowercase()
-        val p = prev.lowercase()
+        val w = stored(word)
+        val p = stored(prev)
         if (!learnable(w) || !learnable(p)) return null
         lastLearnedPair = p to w
         lastLearnedPairLang = lang
@@ -386,8 +389,8 @@ internal class Learner(
      */
     fun adjustPair(prev: String, word: String, lang: String, delta: Int) {
         if (!config().learnPhrases || editorState().teachesNothing || delta == 0) return
-        val w = word.lowercase()
-        val p = prev.lowercase()
+        val w = stored(word)
+        val p = stored(prev)
         if (!learnable(w) || !learnable(p)) return
         val key = pairKey(p, w)
         if (delta < 0) {
@@ -441,9 +444,9 @@ internal class Learner(
 
     /** Inverse of [learnWord] for commits the user explicitly took back. */
     fun unlearnWord(word: String, filed: String? = null) {
-        unlearned?.invoke(word)
+        unlearned?.invoke(lexicalForm(word, config().apostropheStrokes))
         if (editorState().teachesNothing) return
-        val w = word.lowercase()
+        val w = stored(word)
         if (!learnable(w)) return
         val lang = filed ?: lastLearnedWordLang?.takeIf { w == lastLearnedWord } ?: languageOf(word)
         countsFor(lang).computeIfPresent(w) { _, v -> (v - 1).coerceAtLeast(0) }
@@ -474,11 +477,12 @@ internal class Learner(
     }
 }
 
-// Any-letter (accented Italian included) with internal apostrophes.
-private val WORD_RE = Regex("^\\p{L}+(?:'\\p{L}+)*$")
+// Any-letter (accented Italian included) with internal apostrophes or hyphens: European
+// Portuguese lists `diz-me`, and the key drops the hyphen.
+private val WORD_RE = Regex("^\\p{L}+(?:['-]\\p{L}+)*$")
 
 /**
- * Whether the lowercase [w] may be learned: letters with inner apostrophes, no longer than the
- * trie holds. Pure because the learn path has no JVM reach.
+ * Whether the lowercase [w] may be learned: letters with inner apostrophes or hyphens, no longer
+ * than the trie holds. Pure because the learn path has no JVM reach.
  */
 internal fun learnable(w: String): Boolean = w.length <= KineticaConstants.MAX_WORD_LEN && WORD_RE.matches(w)

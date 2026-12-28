@@ -27,12 +27,16 @@ package com.kinetica.keyboard.keys
 /**
  * The text a backspace slide has staged, as a stack of steps over one snapshot: [before] is the
  * text before the selection, [selectionLength] the selection the user had, which is the first
- * step whatever the unit.
+ * step whatever the unit. [held] says which hyphenated words are one step ([heldHyphen]).
  *
  * Each step keeps its own unit and length, so shift can change the unit of the next one, and a
  * step back in letters returns a staged word one letter at a time. Pure: no editor, no view.
  */
-class StagedSteps(private val before: CharSequence, private val selectionLength: Int) {
+class StagedSteps(
+    private val before: CharSequence,
+    private val selectionLength: Int,
+    private val held: (String) -> Boolean = NOT_HELD,
+) {
 
     private class Step(val unit: DeleteSpan.Granularity, val selection: Boolean, var chars: Int)
 
@@ -56,7 +60,7 @@ class StagedSteps(private val before: CharSequence, private val selectionLength:
             steps.add(Step(unit, selection = true, chars = selectionLength))
             return selectionLength
         }
-        val n = DeleteSpan.step(before, before.length - tail, unit)
+        val n = DeleteSpan.step(before, before.length - tail, unit, held)
         steps.add(Step(unit, selection = false, chars = n))
         tail += n
         return n

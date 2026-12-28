@@ -82,12 +82,12 @@ internal class Backspace(private val ime: KineticaIME) {
         ime.ich.deleteBeforeCursor(1)
         ime.expectAfter(1, 0)
         ime.autospace.forget()
-        ime.commitMarks.newest?.takeIf { it.end == ime.cursorExpected() && it.word == kept.word.lowercase() }?.let { mark ->
+        ime.commitMarks.newest?.takeIf { it.end == ime.cursorExpected() && it.word == ime.lexical(kept.word).lowercase() }?.let { mark ->
             mark.lesson?.let { ime.learner.takeBack(it) }
             ime.commitMarks.drop(mark)
         }
         // Its answer is not needed: a userdict reload since the commit starts an empty context.
-        comp.reopenLastCommit(kept.word)
+        comp.reopenLastCommit(ime.lexical(kept.word))
         ime.barContents.recentWords.dropNewest()
         ime.barContents.clearCorrection()
         ime.wordState.tentativeLength = kept.word.length
@@ -108,12 +108,14 @@ internal class Backspace(private val ime: KineticaIME) {
             ime.commit.abandonWord()
         } else {
             ime.wordState.wordShift = state.wordShift
+            if (ime.config.apostropheStrokes) ime.wordState.takeApostropheOf(state.text)
             ime.wordState.caseChosen = false
             ime.wordState.swipeDecodeEmpty = state.noWords
             // The decode of the tokens kept writes a guess again if it finds nothing.
             ime.wordState.literalGuess = null
             ime.wordState.guessOpen = false
             ime.wordState.seededWithoutTokens = true
+            ime.provisional.onLiftShown()
             ime.wordState.lastCandidates = emptyList()
             ime.wordState.lastTentative = null
             ime.wordState.lastLiteral = ""
@@ -180,7 +182,7 @@ internal class Backspace(private val ime: KineticaIME) {
      */
     private fun traceInto(word: String, src: String) {
         val before = ime.ich.textBeforeCursor(word.length + KineticaIME.COMMIT_TAIL_CHARS) ?: ""
-        val left = backspaceLeft(before, word, KineticaIME.COMMIT_TAIL_CHARS)
+        val left = backspaceLeft(before, word, KineticaIME.COMMIT_TAIL_CHARS, ime.config.apostropheStrokes)
         target = if (left == null || left == 0) null else word
         if (left != null && left >= 0) DecodeTrace.log { "  backspace into commit word=$word left=$left src=$src" }
     }
@@ -251,7 +253,7 @@ internal class Backspace(private val ime: KineticaIME) {
         } else {
             ""
         }
-        return StagedSteps(before, stageSelected).also { steps = it }
+        return StagedSteps(before, stageSelected, ime.reopen::holdsHyphenated).also { steps = it }
     }
 
     /**

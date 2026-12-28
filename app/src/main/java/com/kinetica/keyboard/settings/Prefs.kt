@@ -24,6 +24,7 @@
 
 package com.kinetica.keyboard.settings
 
+import com.kinetica.keyboard.keys.ActionRow
 import com.kinetica.keyboard.layout.LayoutTransforms
 import com.kinetica.keyboard.layout.Posture
 
@@ -71,6 +72,9 @@ object Prefs {
      * back to the right-hand default every time.
      */
     const val LAYOUT_MODE_ONE_HANDED = "pref_layout_mode_one_handed"
+
+    /** What the one-handed button does: `toggle` (full and the last side) or `cycle` (left, right, full). */
+    const val ONE_HANDED_ACTION = "pref_one_handed_action"
 
     /**
      * Shortcut actions offered in the suggestion bar, as a set of [EditorAction] names.
@@ -247,6 +251,12 @@ object Prefs {
     /** Where a tap's circle grows from: `touch`, where the thumb lifted; `key`, the key's centre. */
     const val MOTION_RINGS_AT = "pref_motion_rings_at"
 
+    /** Look > Motion: a wave through the keys at each lift ([com.kinetica.keyboard.ui.Ripples]). */
+    const val MOTION_RIPPLE = "pref_motion_ripple"
+
+    /** The ripple's strength, percent: how far each wave pushes and how far it travels. */
+    const val MOTION_RIPPLE_STRENGTH = "pref_motion_ripple_strength"
+
     /** Look > Motion: the key press spring ([com.kinetica.keyboard.ui.KeySprings]). */
     const val MOTION_SPRING = "pref_motion_spring"
 
@@ -262,15 +272,30 @@ object Prefs {
     /** Look > Motion: the written word flying into the bar ([com.kinetica.keyboard.ui.WordFlight]). */
     const val MOTION_FLIGHT = "pref_motion_flight"
 
+    /** Look > Motion: the keys of each written word glow in turn ([com.kinetica.keyboard.ui.WordGlow]); the key kept from the word flash. */
+    const val MOTION_FLASH = "pref_motion_flash"
+
     /** Look > Motion: the rhythm meter on the spacebar ([com.kinetica.keyboard.ui.RhythmMeter]). */
     const val MOTION_METER = "pref_motion_meter"
 
+    /** Look > Motion: keys rising at rest ([com.kinetica.keyboard.ui.SurfaceRises]); in no feel, since it costs frames at rest. */
+    const val MOTION_SURFACE = "pref_motion_surface"
+
+    /** The surface's speed, percent: how fast its patches move and its keys rise and settle. */
+    const val MOTION_SURFACE_SPEED = "pref_motion_surface_speed"
+
+    /** Look > Motion: the border colours travelling across the board ([com.kinetica.keyboard.ui.KeyBorder.shifted]); in no feel, as the surface. */
+    const val MOTION_DRIFT = "pref_motion_drift"
+
     /** Every Look > Motion switch, in the screen's order. */
-    val MOTION_KEYS: List<String> = listOf(MOTION_RINGS, MOTION_SPRING, MOTION_PILL, MOTION_WIND, MOTION_FLIGHT, MOTION_METER)
+    val MOTION_KEYS: List<String> = listOf(MOTION_RINGS, MOTION_RIPPLE, MOTION_SPRING, MOTION_PILL, MOTION_WIND, MOTION_FLIGHT, MOTION_FLASH, MOTION_METER, MOTION_SURFACE, MOTION_DRIFT)
+
+    /** The switches a feel writes: every one but the surface and the drift, which cost frames at rest. */
+    val FEEL_MOTION_KEYS: List<String> = MOTION_KEYS - MOTION_SURFACE - MOTION_DRIFT
 
     /** The Motion screen's rows in order: each switch, then its own settings. */
     val MOTION_ROWS: List<String> = listOf(
-        MOTION_RINGS, MOTION_RINGS_AT, MOTION_SPRING, MOTION_PILL, MOTION_WIND, MOTION_WIND_STRENGTH, MOTION_FLIGHT, MOTION_METER,
+        MOTION_RINGS, MOTION_RINGS_AT, MOTION_RIPPLE, MOTION_RIPPLE_STRENGTH, MOTION_SPRING, MOTION_PILL, MOTION_WIND, MOTION_WIND_STRENGTH, MOTION_FLIGHT, MOTION_FLASH, MOTION_METER, MOTION_SURFACE, MOTION_SURFACE_SPEED, MOTION_DRIFT,
     )
     const val VIBRATION = "pref_vibration"
     const val VIBRATION_INTENSITY = "pref_vibration_intensity"
@@ -303,6 +328,14 @@ object Prefs {
     /** trail | keys | both ([com.kinetica.keyboard.ui.SwipeLook]). */
     const val SWIPE_LOOK = "pref_swipe_look"
     const val KEY_BORDER_WIDTH = "pref_key_border_width"
+    /** The key borders in their own colour, not the theme's ([KEY_BORDER_COLOR_HEX]). */
+    const val KEY_BORDER_OWN = "pref_key_border_own"
+    /** The key borders' own colour, `#RRGGBB`. */
+    const val KEY_BORDER_COLOR_HEX = "pref_key_border_color_hex"
+    /** one | rainbow | gradient ([com.kinetica.keyboard.ui.KeyBorder.Style]). */
+    const val KEY_BORDER_STYLE = "pref_key_border_style"
+    /** The border gradient's second colour, on the right, `#RRGGBB`. */
+    const val KEY_BORDER_COLOR2_HEX = "pref_key_border_color2_hex"
 
     /**
      * When the background image was picked, as millis; empty for none. The image is a file in
@@ -378,6 +411,8 @@ object Prefs {
     const val EMOJI_TONE = "pref_emoji_tone"
     /** Kaomoji and text symbols: off, tabs in the emoji pane, or a pane of their own (`ExtraCatalog`). */
     const val KAOMOJI = "pref_kaomoji"
+    /** The user's own kaomoji and symbols (`OwnSymbols`). No row carries this key: a reset must not clear them. */
+    const val OWN_SYMBOLS = "pref_own_symbols"
     /**
      * Put the digit or symbol ahead of the accents in a letter key's alternates.
      *
@@ -602,20 +637,29 @@ object Prefs {
     /** A recent-word column swaps the other way: an up swipe brings the word above. */
     const val RECENT_SWIPE_REVERSED = "pref_recent_swipe_reversed"
 
+    /** Recent-word columns as narrow as their words. */
+    const val RECENT_COMPACT = "pref_recent_compact"
+
     /** The bar's words sit at their own width with a small gap, instead of in equal zones. */
     const val BAR_COMPACT = "pref_bar_compact"
 
     /** A bar word too wide for its place keeps its start and its end, cut in the middle. */
     const val BAR_MIDDLE_CUT = "pref_bar_middle_cut"
 
+    /** A sum typed before the cursor offers its result on the bar ([com.kinetica.keyboard.ime.Calculator]). */
+    const val BAR_CALCULATOR = "pref_bar_calculator"
+
+    /** The calculator's decimal and thousands marks as one choice ([CalcFormat]); `region` follows the phone. */
+    const val CALC_FORMAT = "pref_calc_format"
+
+    /** The bar reads the stroke still down and shows its words before the lift ([com.kinetica.keyboard.ime.ProvisionalLead]). */
+    const val BAR_PROVISIONAL = "pref_bar_provisional"
+
     /** Bold marks the word space will write, and the typed letters sit second on the bar. */
     const val BAR_SPACE_BOLD = "pref_bar_space_bold"
 
     /** One or two emoji after the bar's words, for a word that is one of their whole keywords. */
     const val BAR_EMOJI = "pref_bar_emoji"
-
-    /** The last commit's emoji stay beside the next words until the next word starts. */
-    const val BAR_EMOJI_KEEP = "pref_bar_emoji_keep"
 
     /** A password manager's inline pills take the bar's place, Android 11 and later. */
     const val AUTOFILL_PILLS = "pref_autofill_pills"
@@ -870,6 +914,12 @@ object Prefs {
     const val PECK_CHORD_KEY = "pref_peck_chord_key"
     const val THEME_MODE = "pref_theme_mode"
 
+    /** The palette look's [com.kinetica.keyboard.ui.ThemePalette] id, read under the palette mode only. */
+    const val THEME_PALETTE = "pref_theme_palette"
+    const val DEFAULT_THEME_PALETTE = "catppuccin_mocha"
+    /** The Theme preset row's key; never stored, the preset is read off the values ([ThemePreset]). */
+    const val THEME_PRESET = "pref_theme_preset"
+
     /** The retired thirteen-colour list's pick, read only to migrate ([ColorPrefs.migrate]). */
     const val THEME_COLOR = "pref_theme_color"
 
@@ -881,15 +931,29 @@ object Prefs {
 
     /** The custom theme's colour, `#RRGGBB`; every surface is derived from it. */
     const val THEME_COLOR_HEX = "pref_theme_color_hex"
+    /** A custom look's board and bar in the typed colour itself ([com.kinetica.keyboard.ui.KeyboardTheme.exactBackground]). */
+    const val THEME_EXACT = "pref_theme_exact"
+    const val DEFAULT_THEME_EXACT = false
+    /** How far special keys differ from letter keys, percent ([com.kinetica.keyboard.ui.KeyboardTheme.withSpecialShade]). */
+    const val KEY_SPECIAL_SHADE = "pref_key_special_shade"
+    const val DEFAULT_KEY_SPECIAL_SHADE = 100
+    /** Key labels and bar words in their own colour, not the theme's ([KEY_TEXT_COLOR_HEX]). */
+    const val KEY_TEXT_OWN = "pref_key_text_own"
+    const val DEFAULT_KEY_TEXT_OWN = false
+    /** The labels' own colour, `#RRGGBB`. */
+    const val KEY_TEXT_COLOR_HEX = "pref_key_text_color_hex"
+    /** The dark table's label colour, so a first switch-on on the default look changes nothing. */
+    const val DEFAULT_KEY_TEXT_COLOR_HEX = "#EDEDF2"
 
     /**
      * What a look holds, each under its key plus [NIGHT_SUFFIX] for the night look. Zen and the
      * kept trail are how the keyboard behaves, not how it looks, so they stay one setting.
      */
     val NIGHT_TWINS: List<String> = listOf(
-        THEME_MODE, THEME_BRIGHTNESS, THEME_COLOR_HEX,
+        THEME_MODE, THEME_PALETTE, THEME_BRIGHTNESS, THEME_COLOR_HEX, THEME_EXACT, KEY_SPECIAL_SHADE, KEY_TEXT_OWN, KEY_TEXT_COLOR_HEX,
         BACKDROP, BACKDROP_CROP, BACKDROP_CROP_LANDSCAPE, BACKDROP_CROP_INNER, BACKDROP_CROP_INNER_LANDSCAPE,
         BACKDROP_ALPHA, KEY_ALPHA, SWIPE_LOOK, TRAIL_COLOR, TRAIL_COLOR_HEX, TRAIL_GRADIENT, TRAIL_GRADIENT_HEX, TRAIL_STYLE, TRAIL_SPLIT, TRAIL_WIDTH, TRAIL_ALPHA, KEY_BORDERS, KEY_BORDER_WIDTH,
+        KEY_BORDER_OWN, KEY_BORDER_COLOR_HEX, KEY_BORDER_STYLE, KEY_BORDER_COLOR2_HEX,
     )
     const val NIGHT_SUFFIX = "_night"
 
@@ -981,6 +1045,12 @@ object Prefs {
     // Off: an upgrade draws the keys as before.
     const val DEFAULT_KEY_BORDERS = false
     const val DEFAULT_KEY_BORDER_WIDTH = 1
+    const val DEFAULT_KEY_BORDER_OWN = false
+    /** The trail's default, so a border colour first switched on matches the swipe. */
+    const val DEFAULT_KEY_BORDER_COLOR_HEX = DEFAULT_TRAIL_COLOR_HEX
+    const val DEFAULT_KEY_BORDER_STYLE = "one"
+    /** The trail gradient's second colour, so the two gradients start as one pair. */
+    const val DEFAULT_KEY_BORDER_COLOR2_HEX = DEFAULT_TRAIL_GRADIENT_HEX
     // Off: one look, as before.
     const val DEFAULT_LOOK_SETS = false
     const val DEFAULT_LANGUAGE = "en"
@@ -1055,11 +1125,26 @@ object Prefs {
     /** Off: down for the word above is how a list scrolls under a thumb. */
     const val DEFAULT_RECENT_SWIPE_REVERSED = false
 
+    /** Off: a column a thumb's width at least is the easier target. */
+    const val DEFAULT_RECENT_COMPACT = false
+
     /** On: words a gap apart read as one line and fit more to a page; a word is still its own target. */
     const val DEFAULT_BAR_COMPACT = true
 
     /** Off: every earlier version cut the end; the middle cut is chosen, not imposed. */
     const val DEFAULT_BAR_MIDDLE_CUT = false
+
+    /** Off: a range or a code typed with digits would offer a result nobody asked for. */
+    const val DEFAULT_BAR_CALCULATOR = false
+
+    /** Off: 10 to 20 more decodes a stroke, and a wrong word first on about one two-thumb word in eleven. */
+    const val DEFAULT_BAR_PROVISIONAL = false
+
+    /** The phone's region: the format its owner already writes, never the typing language's guess. */
+    const val DEFAULT_CALC_FORMAT = CalcFormat.REGION
+
+    /** The toggle: what the button did before the choice existed, so an upgrade changes nothing. */
+    const val DEFAULT_ONE_HANDED_ACTION = ActionRow.ONE_HANDED_TOGGLE
 
     /** Off: the typed letters stay last, so a sloppy typist's first page holds the decodes. */
     const val DEFAULT_BAR_SPACE_BOLD = false
@@ -1068,7 +1153,6 @@ object Prefs {
     const val DEFAULT_BAR_EMOJI = false
 
     /** Off: under autospace the cells go with the word, as they did before the switch. */
-    const val DEFAULT_BAR_EMOJI_KEEP = false
 
     /** On: without it a password manager falls back to its own dropdown, or shows nothing. */
     const val DEFAULT_AUTOFILL_PILLS = true
@@ -1150,11 +1234,17 @@ object Prefs {
 
     /** The default of a typed-colour key. */
     /** The typed-colour rows, each with its own default ([colorHexDefault]). */
-    val COLOR_HEX_KEYS: Set<String> = setOf(THEME_COLOR_HEX, TRAIL_COLOR_HEX, TRAIL_GRADIENT_HEX)
+    val COLOR_HEX_KEYS: Set<String> = setOf(
+        THEME_COLOR_HEX, TRAIL_COLOR_HEX, TRAIL_GRADIENT_HEX, KEY_BORDER_COLOR_HEX, KEY_TEXT_COLOR_HEX,
+        KEY_BORDER_COLOR2_HEX,
+    )
 
     fun colorHexDefault(key: String?): String = when (key?.let(::dayKey)) {
         TRAIL_COLOR_HEX -> DEFAULT_TRAIL_COLOR_HEX
         TRAIL_GRADIENT_HEX -> DEFAULT_TRAIL_GRADIENT_HEX
+        KEY_BORDER_COLOR_HEX -> DEFAULT_KEY_BORDER_COLOR_HEX
+        KEY_TEXT_COLOR_HEX -> DEFAULT_KEY_TEXT_COLOR_HEX
+        KEY_BORDER_COLOR2_HEX -> DEFAULT_KEY_BORDER_COLOR2_HEX
         else -> DEFAULT_THEME_COLOR_HEX
     }
     const val DEFAULT_THEME_BRIGHTNESS = "dark"

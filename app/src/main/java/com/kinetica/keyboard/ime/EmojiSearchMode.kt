@@ -39,7 +39,6 @@ import com.kinetica.keyboard.ui.EmojiRecents
 import com.kinetica.keyboard.ui.EmojiSearch
 import com.kinetica.keyboard.ui.EmojiSearchView
 import com.kinetica.keyboard.ui.ExtraCatalog
-import com.kinetica.keyboard.ui.KeyboardTheme
 
 /**
  * The emoji search panel and where the keyboard's input goes while it is up: letters, a swiped
@@ -95,10 +94,10 @@ internal class EmojiSearchMode(private val ime: KineticaIME) {
             Log.w(KineticaIME.TAG, "emoji search unavailable", e)
             return
         }
-        v.theme = KeyboardTheme.resolve(ime, ime.config.themeMode, ime.config.themeColor, ime.config.themeBrightness)
+        v.theme = ime.config.theme(ime)
         v.overBackdrop = ime.views.backdrop.bitmap != null
-        val kaomoji = ime.views.emojiAssets.kaomoji
-        v.wide = if (scope.extra) { ch -> ch in kaomoji.texts } else { _ -> false }
+        ime.views.readOwnSymbols()
+        v.wide = if (scope.extra) ime.views.emojiAssets::isWide else { _ -> false }
         container.showEmojiSearch(v, ime.views.dpToPx(KeyboardHeights.emojiSearchDp(ime.config.suggestionBarDp)))
         active = true
         query.clear()
@@ -264,7 +263,7 @@ internal class EmojiSearchMode(private val ime: KineticaIME) {
         val mode = ime.config.kaomoji
         results = if (query.text.isBlank()) {
             val pane = if (scope == ExtraCatalog.Scope.EXTRA) ExtraCatalog.Pane.OWN else ExtraCatalog.Pane.EMOJI
-            val recents = ExtraCatalog.recents(uses, mode, pane, assets::isExtra).filter { assets.canDraw(it) }
+            val recents = assets.recents(uses, mode, pane)
             val head = if (scope.emoji) assets.catalog.entries else assets.kaomoji.entries
             // Twice the strip: enough to fill it whichever recents the catalog's head repeats.
             EmojiRecents.strip(recents, head.take(2 * EmojiRecents.MAX).map { assets.shown(it, tone) })

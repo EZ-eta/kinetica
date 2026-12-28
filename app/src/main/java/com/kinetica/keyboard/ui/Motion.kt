@@ -33,6 +33,10 @@ data class Motion(
     val rings: Boolean = false,
     /** A tap's circle from its key's centre, so a double letter nests; off, from where the thumb lifted. */
     val ringsOnKey: Boolean = false,
+    /** Each engine lift sends a wave through the keys, each key a swipe crosses a smaller one ([Ripples]). */
+    val ripple: Boolean = false,
+    /** The ripple's strength, percent: push and reach ([Ripples.gain]). */
+    val rippleStrength: Int = Ripples.DEFAULT_STRENGTH,
     /** A pressed key pops up and settles; released, it sinks back ([KeySprings]). */
     val spring: Boolean = false,
     /** A magnified key over each thumb, showing the letter under it ([TouchPills]). */
@@ -43,8 +47,16 @@ data class Motion(
     val windStrength: Int = Wind.DEFAULT_STRENGTH,
     /** The written word flying from the lift into its bar cell ([WordFlight]). */
     val flight: Boolean = false,
+    /** The keys of each written word glow in turn ([WordGlow]); stored as the old flash's switch. */
+    val flash: Boolean = false,
     /** A band on the spacebar pulsing with each word ([RhythmMeter]). */
     val meter: Boolean = false,
+    /** At rest a key now and then rises and settles ([SurfaceRises]); the only effect that moves with no touch. */
+    val surface: Boolean = false,
+    /** The surface's speed, percent: its ticks and rises ([SurfaceRises.tempo]). */
+    val surfaceSpeed: Int = SurfaceRises.DEFAULT_SPEED,
+    /** The border colours travel across the board ([KeyBorder.shifted]); nothing under One colour. */
+    val drift: Boolean = false,
 ) {
     companion object {
         /** The stored value of [Prefs.MOTION_RINGS_AT][com.kinetica.keyboard.settings.Prefs.MOTION_RINGS_AT] for [ringsOnKey]. */

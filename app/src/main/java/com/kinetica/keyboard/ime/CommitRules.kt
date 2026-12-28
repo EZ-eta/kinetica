@@ -67,9 +67,10 @@ internal fun keepsAsWritten(reloadedWord: String?, tentativeWord: String): Boole
  * it is still whole, the letters left while the run before the cursor is a prefix of it, 0 once
  * it is gone, null once the cursor has left it.
  */
-internal fun backspaceLeft(before: CharSequence, word: String, maxTrailing: Int): Int? {
+internal fun backspaceLeft(before: CharSequence, word: String, maxTrailing: Int, curly: Boolean = false): Int? {
     if (commitSpan(before, word, maxTrailing) >= 0) return -1
-    val run = trailingLetterRun(before)
+    // Any beginning of the word: `diz-m` is `diz-me` with one letter gone.
+    val run = trailingLetterRun(before, curly = curly) { word.startsWith(it, ignoreCase = true) }
     if (run.isEmpty()) return 0
     return if (run.length < word.length && word.startsWith(run, ignoreCase = true)) run.length else null
 }
@@ -87,8 +88,12 @@ internal fun backspaceLeft(before: CharSequence, word: String, maxTrailing: Int)
  */
 internal fun commitSpan(before: CharSequence, word: String, maxTrailing: Int): Int {
     if (word.isEmpty()) return -1
+    // A word that ends on a joined `’` (`dogs’`): the mark is its last letter, not one after it.
+    val curlyEnd = word.last() == CURLY_APOSTROPHE
     var i = before.length
-    while (i > 0 && before.length - i < maxTrailing && !isWordChar(before[i - 1])) i--
+    while (i > 0 && before.length - i < maxTrailing && !isWordChar(before[i - 1]) &&
+        !(curlyEnd && before[i - 1] == CURLY_APOSTROPHE)
+    ) i--
     val start = i - word.length
     if (start < 0) return -1
     if (!before.subSequence(start, i).toString().equals(word, ignoreCase = true)) return -1
@@ -510,4 +515,4 @@ internal fun blockDelete(
 
 /** [words] without the blocked spellings: a block means never offered, wherever the word was kept. */
 internal fun notBlocked(words: List<String>, blocked: Set<String>): List<String> =
-    if (blocked.isEmpty()) words else words.filter { it.lowercase() !in blocked }
+    if (blocked.isEmpty()) words else words.filter { straightApostrophes(it.lowercase()) !in blocked }

@@ -48,6 +48,92 @@ object KeyBorder {
         return if (narrowestSidePx > 0f) minOf(px, narrowestSidePx * MAX_SHARE) else px
     }
 
+    /** The line's colour: its own when one is set, else the theme's hint colour, as before. */
+    fun color(own: Int?, themeHint: Int): Int = own ?: themeHint
+
     /** How far the stroked rect sits inside the key, so the line stays within it. */
     fun inset(widthPx: Float): Float = widthPx / 2f
+
+    /** How the line's colour runs across the board. */
+    enum class Style(val stored: String) {
+        /** Every key in the one border colour, as before. */
+        ONE("one"),
+        /** The border colour's hue turned once round the wheel, left to right. */
+        RAINBOW("rainbow"),
+        /** The border colour on the left to the second colour on the right. */
+        GRADIENT("gradient"),
+        ;
+
+        companion object {
+            /** An unknown or missing value is [ONE], today's look. */
+            fun of(stored: String?): Style = entries.firstOrNull { it.stored == stored } ?: ONE
+        }
+    }
+
+    /**
+     * A theme's border is its hint grey, saturation 0.15 at most: the rainbow lifts it to this, so
+     * the style shows on any border. A colour above it keeps its own.
+     */
+    const val RAINBOW_MIN_SAT = 0.6f
+
+    /**
+     * The line's colour for a key whose centre sits [fraction] of the way across the board, [from]
+     * the border colour, [to] the gradient's second. Alpha is [from]'s in the rainbow.
+     */
+    fun colorAt(style: Style, fraction: Float, from: Int, to: Int): Int {
+        val f = fraction.coerceIn(0f, 1f)
+        return when (style) {
+            Style.ONE -> from
+            Style.GRADIENT -> blend(from, to, f)
+            Style.RAINBOW -> {
+                val turned = (Hsv.hueOf(from) + 360f * f) % 360f
+                val sat = maxOf(Hsv.saturationOf(from), RAINBOW_MIN_SAT)
+                (Hsv.toColor(turned, sat, Hsv.valueOf(from)) and 0x00FFFFFF) or (from and 0xFF000000.toInt())
+            }
+        }
+    }
+
+    /**
+     * Where [centreX] sits between the board's [left] and [right] edges, 0 to 1: the span is the keys'
+     * own, so a split's two halves share one run of colour. An empty span is the middle.
+     */
+    fun fractionOf(centreX: Float, left: Float, right: Float): Float =
+        if (right > left) ((centreX - left) / (right - left)).coerceIn(0f, 1f) else 0.5f
+
+    /** Border drift: the colours travel one board width in this, slow enough to read as calm. */
+    const val DRIFT_PERIOD_MS = 8_000L
+
+    /** Drift alone redraws at most every this: 30 fps moves a colour under 1% of the board a frame. */
+    const val DRIFT_FRAME_MS = 33L
+
+    /** How far the drift has travelled at [nowMs], in board widths, 0 to 1, over [periodMs]. */
+    fun phaseAt(nowMs: Long, periodMs: Long = DRIFT_PERIOD_MS): Float =
+        if (periodMs <= 0L) 0f else (nowMs.mod(periodMs)).toFloat() / periodMs
+
+    /**
+     * A key's place on the board moved [phase] board widths to the right. The rainbow wraps, since
+     * its hue does; the gradient runs back and forth, so its two ends never meet at a seam.
+     */
+    fun shifted(style: Style, fraction: Float, phase: Float): Float = when (style) {
+        Style.ONE -> fraction
+        Style.RAINBOW -> (fraction - phase).mod(1f)
+        Style.GRADIENT -> {
+            val u = (fraction - phase).mod(2f)
+            if (u > 1f) 2f - u else u
+        }
+    }
+
+    /** The wait before drift's next frame when a frame began [sinceFrameMs] ago. */
+    fun driftDelayMs(sinceFrameMs: Long): Long = (DRIFT_FRAME_MS - sinceFrameMs).coerceAtLeast(0L)
+
+    /** [a] moved [t] of the way to [b], every channel alpha included. */
+    private fun blend(a: Int, b: Int, t: Float): Int {
+        var out = 0
+        for (shift in intArrayOf(24, 16, 8, 0)) {
+            val x = (a ushr shift) and 0xFF
+            val y = (b ushr shift) and 0xFF
+            out = out or ((x + (y - x) * t + 0.5f).toInt().coerceIn(0, 255) shl shift)
+        }
+        return out
+    }
 }

@@ -102,9 +102,9 @@ class PersonalWordOrderTest {
     }
 
     @Test
-    fun thePickerNamesEveryOrderInBothLanguages() {
+    fun thePickerNamesEveryOrderInEveryLanguage() {
         // The picker's position is the enum's ordinal: one label per order, in its order.
-        for (dir in listOf("values", "values-it")) {
+        for (dir in listOf("values", "values-it", "values-pt-rBR")) {
             assertEquals(dir, Order.values().size, items(res("$dir/arrays.xml"), "dict_words_order_entries").size)
         }
         assertEquals("Newest added", items(res("values/arrays.xml"), "dict_words_order_entries")[Order.ADDED.ordinal])
