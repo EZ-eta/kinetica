@@ -27,6 +27,9 @@ https://github.com/user-attachments/assets/7bfdabe4-c265-4b40-8db1-c9eb0d9b14d7
 ## Themes
 
 <img width="3978" height="1630" alt="Themes" src="https://github.com/user-attachments/assets/2f3935ab-51e2-45b7-befe-e52cf2b9b96a" />
+<img width="2924" height="1438" alt="presets_light" src="https://github.com/user-attachments/assets/bbd29d54-fc5a-42e8-b19d-959306a1106b" />
+<img width="2924" height="3505" alt="presets_dark" src="https://github.com/user-attachments/assets/ef95eddc-895e-4ca4-ac32-1df1bf6dbb94" />
+
 
 ## New in 4.1
 
