@@ -42,7 +42,7 @@ BIN=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 
 rm -rf "$OUT"
 # Paths on the build machine never enter the library.
-export RUSTFLAGS="--remap-path-prefix=$ROOT=/kinetica --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+PATH_FLAGS="--remap-path-prefix=$ROOT=/kinetica --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
 export CARGO_INCREMENTAL=0
 
 for pair in arm64-v8a:aarch64-linux-android:aarch64-linux-android \
@@ -52,8 +52,12 @@ for pair in arm64-v8a:aarch64-linux-android:aarch64-linux-android \
     rest=${pair#*:}
     rust_target=${rest%%:*}
     clang_target=${rest#*:}
-    (cd "$ROOT/native/tinyasr" && cargo build --locked --release --features c-api \
-        --target "$rust_target" --target-dir "$TARGET_DIR")
+    # tinyasr's 32-bit ARM kernels are NEON, which every armeabi-v7a Android device has and the
+    # NDK assumes, but Rust's armv7 Android target leaves off by default.
+    extra=""
+    if [ "$abi" = armeabi-v7a ]; then extra="-C target-feature=+neon"; fi
+    (cd "$ROOT/native/tinyasr" && RUSTFLAGS="$PATH_FLAGS $extra" cargo build --locked --release \
+        --features c-api --target "$rust_target" --target-dir "$TARGET_DIR")
     mkdir -p "$OUT/$abi"
     "$BIN/$clang_target$API-clang" -shared -fPIC -O2 -Wall -Wextra -Werror \
         -ffile-prefix-map="$ROOT"=/kinetica \
