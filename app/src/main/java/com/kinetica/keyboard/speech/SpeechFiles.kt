@@ -26,7 +26,6 @@ package com.kinetica.keyboard.speech
 
 import android.content.Context
 import android.net.Uri
-import com.kinetica.keyboard.speech.SpeechPacks.Pack
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.IOException
@@ -44,31 +43,30 @@ object SpeechFiles {
 
     private fun dir(context: Context) = File(context.noBackupFilesDir, "speech")
 
-    fun file(context: Context, pack: Pack) = File(dir(context), pack.stored)
+    fun file(context: Context, f: SpeechPacks.File) = File(dir(context), f.stored)
 
-    fun installed(context: Context): Set<Pack> = Pack.values().filterTo(HashSet()) { file(context, it).isFile }
+    fun has(context: Context, f: SpeechPacks.File): Boolean = file(context, f).isFile
 
-    fun remove(context: Context, pack: Pack) {
-        file(context, pack).delete()
+    /** The names of the files kept, as [SpeechPacks.File.stored]. */
+    fun kept(context: Context): Set<String> = dir(context).list()?.filterNotTo(HashSet()) { it.endsWith(PART) }.orEmpty()
+
+    fun remove(context: Context, f: SpeechPacks.File) {
+        file(context, f).delete()
     }
 
     /**
-     * Copies the picked file in as [pack], unpacking it when it is gzipped, and keeps it only when
-     * its first bytes are that pack's kind and, once the library and the detector are both here,
-     * tinyasr loads it and it speaks the pack's language. Blocks: call off the main thread.
+     * Copies the picked file in as [f], unpacking it when it is gzipped, and keeps it only when its
+     * first bytes are that kind of file and, once the library and what it loads with are here,
+     * tinyasr loads it (a model must also speak its first language). Blocks: call off the main thread.
      */
-    fun import(context: Context, uri: Uri, pack: Pack): Result {
-        val target = file(context, pack)
-        val temp = File(target.parentFile, target.name + ".part")
+    fun import(context: Context, uri: Uri, f: SpeechPacks.File): Result {
+        val target = file(context, f)
+        val temp = File(target.parentFile, target.name + PART)
         try {
             target.parentFile?.mkdirs()
             val input = context.contentResolver.openInputStream(uri) ?: return Result.FAILED
-            val ok = input.use { raw -> copyUnpacked(BufferedInputStream(raw), temp, pack) }
-            if (!ok) {
-                temp.delete()
-                return Result.NOT_THAT_FILE
-            }
-            if (!loads(context, temp, pack)) {
+            val ok = input.use { raw -> copyUnpacked(BufferedInputStream(raw), temp, SpeechPacks.kind(f)) }
+            if (!ok || !loads(context, temp, f)) {
                 temp.delete()
                 return Result.NOT_THAT_FILE
             }
@@ -86,13 +84,13 @@ object SpeechFiles {
         }
     }
 
-    private fun copyUnpacked(stream: BufferedInputStream, out: File, pack: Pack): Boolean {
+    private fun copyUnpacked(stream: BufferedInputStream, out: File, kind: SpeechPacks.Kind): Boolean {
         stream.mark(HEAD)
         val gz = SpeechPacks.isGzip(peek(stream))
         stream.reset()
         val data: InputStream = if (gz) BufferedInputStream(GZIPInputStream(stream, BUFFER)) else stream
         data.mark(HEAD)
-        if (!SpeechPacks.looksLike(pack, peek(data))) return false
+        if (!SpeechPacks.looksLike(kind, peek(data))) return false
         data.reset()
         out.outputStream().use { data.copyTo(it, BUFFER) }
         return true
@@ -110,28 +108,43 @@ object SpeechFiles {
     }
 
     /**
-     * A model is tried with the detector, and the detector with a model, when the other is here:
-     * a file the first bytes let through can still be another version or cut short.
+     * The file is tried with what it loads with, when that is here: a file the first bytes let
+     * through can still be another version or cut short.
      */
-    private fun loads(context: Context, candidate: File, pack: Pack): Boolean {
+    private fun loads(context: Context, candidate: File, f: SpeechPacks.File): Boolean {
         if (!SpeechNative.available) return true
-        val (asr, vad) = if (pack == Pack.DETECTOR) {
-            val model = SpeechPacks.LANGUAGES.map { file(context, it) }.firstOrNull { it.isFile } ?: return true
-            model to candidate
-        } else {
-            val detector = file(context, Pack.DETECTOR).takeIf { it.isFile } ?: return true
-            candidate to detector
+        val detector = file(context, SpeechPacks.DETECTOR)
+        return when (SpeechPacks.kind(f)) {
+            SpeechPacks.Kind.LANGUAGE_ID -> {
+                if (!detector.isFile) return true
+                val lid = SpeechNative.lidLoad(candidate.path, detector.path, 1)
+                SpeechNative.lidFree(lid)
+                lid != 0L
+            }
+            SpeechPacks.Kind.DETECTOR -> {
+                val model = SpeechPacks.MODELS.map { file(context, it.file) }.firstOrNull { it.isFile } ?: return true
+                tryModel(model, candidate, null)
+            }
+            SpeechPacks.Kind.MODEL -> {
+                if (!detector.isFile) return true
+                val code = SpeechPacks.MODELS.firstOrNull { it.stored == f.stored }?.codes?.firstOrNull()
+                tryModel(candidate, detector, code)
+            }
         }
+    }
+
+    private fun tryModel(asr: File, vad: File, code: String?): Boolean {
         val models = SpeechNative.load(asr.path, vad.path)
         if (models == 0L) return false
         try {
-            val code = pack.code ?: return true
+            if (code == null) return true
             return SpeechNative.languageList(models).any { it.equals(code, ignoreCase = true) }
         } finally {
             SpeechNative.free(models)
         }
     }
 
+    private const val PART = ".part"
     private const val HEAD = 8
     private const val BUFFER = 64 * 1024
 }

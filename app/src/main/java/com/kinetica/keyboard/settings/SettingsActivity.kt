@@ -49,6 +49,7 @@ import androidx.preference.PreferenceScreen
 import com.kinetica.keyboard.R
 import com.kinetica.keyboard.ime.DictationHandoff
 import com.kinetica.keyboard.ime.EditorState
+import com.kinetica.keyboard.speech.SpeechInput
 
 /**
  * Hosts the preference screen, its submenus and the search over them.
@@ -448,7 +449,9 @@ class SettingsActivity :
         const val EXTRA_REVEAL = "com.kinetica.keyboard.settings.REVEAL"
 
         /** Screens the keyboard may ask for by extra. */
-        val OPENABLE_SCREENS = setOf(SettingsSynonyms.LONGPRESS_GROUP, SettingsSynonyms.SYMBOL_PAGES_GROUP, DictationHandoff.SCREEN)
+        val OPENABLE_SCREENS = setOf(
+            SettingsSynonyms.LONGPRESS_GROUP, SettingsSynonyms.SYMBOL_PAGES_GROUP, DictationHandoff.SCREEN, SpeechInput.SCREEN,
+        )
 
         /** A setting on a screen of its own, by key, title, summary and that screen's row key. */
         data class ExtraRow(val key: String, val title: Int, val summary: Int, val screen: String)

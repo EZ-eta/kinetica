@@ -45,6 +45,7 @@ import com.kinetica.keyboard.settings.PosturePrefs
 import com.kinetica.keyboard.settings.Prefs
 import com.kinetica.keyboard.settings.SettingsActivity
 import com.kinetica.keyboard.settings.WordSheetActivity
+import com.kinetica.keyboard.speech.SpeechInput
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -527,7 +528,7 @@ internal class EditorCommands(private val ime: KineticaIME) {
         if (ime.speech.wanted()) {
             val missing = ime.speech.toggle() ?: return
             DecodeTrace.log { "  speech missing=$missing" }
-            openSettings(DictationHandoff.SCREEN, SPEECH_SETTINGS_ROW)
+            openSettings(SpeechInput.SCREEN, SPEECH_SETTINGS_ROW)
             return
         }
         val found = DictationHandoff.find(ime)
@@ -700,7 +701,7 @@ internal class EditorCommands(private val ime: KineticaIME) {
         // enough to read two words, gone before the next word is typed.
         const val SPACEBAR_NOTICE_MS = 1500L
 
-        /** The row Voice input reveals when speech input cannot start yet: its status. */
+        /** The row the TinyASR screen reveals when speech input cannot start yet: its status. */
         const val SPEECH_SETTINGS_ROW = "pref_speech_status"
 
         // How far each way COPY_LINE reads for the line's ends. A longer line is refused,

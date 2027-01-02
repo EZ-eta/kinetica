@@ -26,7 +26,7 @@ package com.kinetica.keyboard.speech
 
 import com.kinetica.keyboard.ime.TentativeEdit
 import com.kinetica.keyboard.speech.SpeechPacks.Missing
-import com.kinetica.keyboard.speech.SpeechPacks.Pack
+import com.kinetica.keyboard.speech.SpeechPacks.Kind
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -39,46 +39,133 @@ import org.junit.Test
 
 class SpeechPacksTest {
 
+    private fun lang(code: String) = SpeechPacks.language(code)!!
+
+    private val english get() = lang("en")
+    private val hindi get() = lang("hi")
+    private val russian get() = lang("ru")
+
     @Test
-    fun eachPackDownloadsFromTinyasrsOwnListing() {
+    fun eachFileDownloadsFromTinyasrsOwnListing() {
         // The links of tinyasr's models.json at library version 10.
-        assertEquals("https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-ru-uk.tzf.gz", Pack.ENGLISH.url)
-        assertEquals("https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/hi-mr-ur.tzf.gz", Pack.HINDI.url)
-        assertEquals("https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz", Pack.DETECTOR.url)
-        assertEquals("en", Pack.ENGLISH.code)
-        assertEquals("hi", Pack.HINDI.code)
-        assertNull(Pack.DETECTOR.code)
+        assertEquals("https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-ru-uk.tzf.gz", english.model.file.url)
+        assertEquals("https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/hi-mr-ur.tzf.gz", hindi.model.file.url)
+        assertEquals("https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz", SpeechPacks.DETECTOR.url)
+        assertEquals("https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/tinylid.bin.gz", SpeechPacks.LANGUAGE_ID.url)
     }
 
     @Test
-    fun theLanguageSettingFallsBackToEnglish() {
-        assertEquals(Pack.HINDI, SpeechPacks.languagePack("hi"))
-        assertEquals(Pack.ENGLISH, SpeechPacks.languagePack("en"))
-        assertEquals(Pack.ENGLISH, SpeechPacks.languagePack(null))
-        assertEquals(Pack.ENGLISH, SpeechPacks.languagePack("fr"))
+    fun aCodeIsServedByTheFirstModelThatListsIt() {
+        // en-es-it-pt lists es, it, pt; English is en-ru-uk's, Khmer en-km's.
+        assertEquals("en-ru-uk.tzf", english.model.stored)
+        assertEquals("en-es-it-pt.tzf", lang("es").model.stored)
+        assertEquals("en-km.tzf", lang("km").model.stored)
+        assertEquals(english.model, russian.model)
+    }
+
+    @Test
+    fun everyLanguageIsOfferedOnceInItsDefaultVariant() {
+        val bases = SpeechPacks.LANGUAGES.map { it.base }
+        assertEquals(bases.size, bases.toSet().size)
+        assertTrue(SpeechPacks.LANGUAGES.size >= 70)
+        assertEquals("uz-Latn", SpeechPacks.LANGUAGES.first { it.base == "uz" }.code)
+        assertEquals("zh-Hans", SpeechPacks.LANGUAGES.first { it.base == "zh" }.code)
+        assertEquals(37, SpeechPacks.MODELS.size)
+    }
+
+    @Test
+    fun englishIsChosenWhenNothingIs() {
+        assertEquals(listOf(english), SpeechPacks.chosen(null))
+        assertEquals(listOf(english), SpeechPacks.chosen(emptySet()))
+        assertEquals(listOf(english, hindi), SpeechPacks.chosen(setOf("hi", "en", "xx")))
+    }
+
+    @Test
+    fun aFixedLanguageNeedsItsFile() {
+        val chosen = listOf(english, hindi)
+        val kept = setOf("en-ru-uk.tzf")
+        assertNull(SpeechPacks.plan("hi", chosen, kept, languageId = true, last = null))
+        val plan = SpeechPacks.plan("en", chosen, kept, languageId = true, last = null)!!
+        assertEquals(english, plan.start)
+        assertFalse(plan.detect)
+        assertEquals(listOf(english), plan.choices)
+    }
+
+    @Test
+    fun detectStartsInTheLastLanguageAndNeedsTwoReadyAndTheDetector() {
+        val chosen = listOf(english, hindi)
+        val both = setOf("en-ru-uk.tzf", "hi-mr-ur.tzf")
+        val plan = SpeechPacks.plan(SpeechPacks.AUTO, chosen, both, languageId = true, last = "hi")!!
+        assertEquals(hindi, plan.start)
+        assertTrue(plan.detect)
+        assertFalse(SpeechPacks.plan(SpeechPacks.AUTO, chosen, both, languageId = false, last = null)!!.detect)
+        assertFalse(SpeechPacks.plan(SpeechPacks.AUTO, chosen, setOf("en-ru-uk.tzf"), languageId = true, last = "hi")!!.detect)
+        assertNull(SpeechPacks.plan(SpeechPacks.AUTO, chosen, emptySet(), languageId = true, last = null))
+    }
+
+    @Test
+    fun twoLanguagesOfOneFileAreBothReady() {
+        val plan = SpeechPacks.plan(SpeechPacks.AUTO, listOf(english, russian), setOf("en-ru-uk.tzf"), languageId = true, last = null)!!
+        assertEquals(listOf(english, russian), plan.choices)
+        assertTrue(plan.detect)
+    }
+
+    @Test
+    fun theLanguageKeyCyclesThroughTheReadyOnes() {
+        val three = listOf(english, hindi, russian)
+        assertEquals(hindi, SpeechPacks.other(english, three))
+        assertEquals(english, SpeechPacks.other(russian, three))
+        assertNull(SpeechPacks.other(english, listOf(english)))
     }
 
     @Test
     fun theFirstMissingPieceIsNamed() {
-        val all = setOf(Pack.DETECTOR, Pack.ENGLISH)
-        assertEquals(Missing.LIBRARY, SpeechPacks.missing(false, all, Pack.ENGLISH, true))
-        assertEquals(Missing.DETECTOR, SpeechPacks.missing(true, setOf(Pack.ENGLISH), Pack.ENGLISH, true))
-        assertEquals(Missing.MODEL, SpeechPacks.missing(true, all, Pack.HINDI, true))
-        assertEquals(Missing.MICROPHONE, SpeechPacks.missing(true, all, Pack.ENGLISH, false))
-        assertNull(SpeechPacks.missing(true, all, Pack.ENGLISH, true))
+        val plan = SpeechPacks.Plan(english, listOf(english), false)
+        assertEquals(Missing.LIBRARY, SpeechPacks.missing(false, true, plan, true))
+        assertEquals(Missing.DETECTOR, SpeechPacks.missing(true, false, plan, true))
+        assertEquals(Missing.MODEL, SpeechPacks.missing(true, true, null, true))
+        assertEquals(Missing.MICROPHONE, SpeechPacks.missing(true, true, plan, false))
+        assertNull(SpeechPacks.missing(true, true, plan, true))
+    }
+
+    @Test
+    fun tinylidMustBeSurerTheLessItHeard() {
+        assertFalse(SpeechPacks.sure(1, 0.70))
+        assertTrue(SpeechPacks.sure(1, 0.86))
+        assertTrue(SpeechPacks.sure(2, 0.924))
+        assertFalse(SpeechPacks.sure(2, 0.70))
+        assertTrue(SpeechPacks.sure(5, 0.61))
+        assertFalse(SpeechPacks.sure(0, 0.99))
+        assertEquals(listOf(1, 2, 5, 10, 20), SpeechPacks.DETECT_AT_S)
+    }
+
+    @Test
+    fun tinylidsAnswerIsReadAgainstTheChoices() {
+        val choices = listOf(english, hindi, lang("ku-Kurmanji"))
+        assertEquals(english to 0.924, SpeechPacks.detected("en 0.924", choices))
+        assertEquals(hindi, SpeechPacks.detected("hi 0.800", choices)?.first)
+        assertEquals("ku-Kurmanji", SpeechPacks.detected("ku-Sorani 0.9", choices)?.first?.code)
+        assertNull(SpeechPacks.detected(null, choices))
+        assertNull(SpeechPacks.detected("fr 0.9", choices))
+        assertEquals("en,hi,ku", SpeechPacks.candidates(choices))
     }
 
     @Test
     fun aWrongFileIsToldApartByItsFirstBytes() {
         val model = "TZF7....".toByteArray()
-        val onnx = byteArrayOf(0x08, 0x07, 0x12, 0x07)
-        assertTrue(SpeechPacks.looksLike(Pack.ENGLISH, model))
-        assertTrue(SpeechPacks.looksLike(Pack.HINDI, model))
-        assertFalse(SpeechPacks.looksLike(Pack.ENGLISH, onnx))
-        assertTrue(SpeechPacks.looksLike(Pack.DETECTOR, onnx))
-        assertFalse(SpeechPacks.looksLike(Pack.DETECTOR, model))
-        assertFalse(SpeechPacks.looksLike(Pack.ENGLISH, "<html>".toByteArray()))
-        assertFalse(SpeechPacks.looksLike(Pack.ENGLISH, ByteArray(0)))
+        val onnx = byteArrayOf(0x08, 0x08, 0x12, 0x06)
+        val lid = byteArrayOf('T'.code.toByte(), 'L'.code.toByte(), 'I'.code.toByte(), 'D'.code.toByte(), 1, 0, 0, 0)
+        assertTrue(SpeechPacks.looksLike(Kind.MODEL, model))
+        assertFalse(SpeechPacks.looksLike(Kind.MODEL, onnx))
+        assertTrue(SpeechPacks.looksLike(Kind.DETECTOR, onnx))
+        assertFalse(SpeechPacks.looksLike(Kind.DETECTOR, model))
+        assertTrue(SpeechPacks.looksLike(Kind.LANGUAGE_ID, lid))
+        assertFalse(SpeechPacks.looksLike(Kind.LANGUAGE_ID, model))
+        assertFalse(SpeechPacks.looksLike(Kind.MODEL, "<html>".toByteArray()))
+        assertFalse(SpeechPacks.looksLike(Kind.MODEL, ByteArray(0)))
+        assertEquals(Kind.DETECTOR, SpeechPacks.kind(SpeechPacks.DETECTOR))
+        assertEquals(Kind.LANGUAGE_ID, SpeechPacks.kind(SpeechPacks.LANGUAGE_ID))
+        assertEquals(Kind.MODEL, SpeechPacks.kind(hindi.model.file))
     }
 
     @Test
@@ -86,6 +173,22 @@ class SpeechPacksTest {
         assertTrue(SpeechPacks.isGzip(byteArrayOf(0x1f, 0x8b.toByte(), 0x08)))
         assertFalse(SpeechPacks.isGzip("TZF7".toByteArray()))
         assertFalse(SpeechPacks.isGzip(byteArrayOf(0x1f)))
+    }
+
+    @Test
+    fun learnedWordsGoAsTheUserWritesThemOnce() {
+        val rows = listOf("kinetica" to "Kinetica", "purebillion" to null, "kinetica" to null, "a" to null, "x2" to null, "don't" to null)
+        assertEquals("Kinetica purebillion don't", SpeechContext.words(rows))
+        assertEquals("", SpeechContext.words(emptyList()))
+    }
+
+    @Test
+    fun loudnessRunsFromSilenceToSpeakingUp() {
+        assertEquals(0f, SpeechContext.level(FloatArray(1600), 1600), 0f)
+        assertEquals(1f, SpeechContext.level(FloatArray(1600) { 0.5f }, 1600), 0f)
+        val quiet = SpeechContext.level(FloatArray(1600) { 0.01f }, 1600)
+        assertTrue(quiet > 0f && quiet < 1f)
+        assertEquals(0f, SpeechContext.level(FloatArray(0), 0), 0f)
     }
 
     @Test

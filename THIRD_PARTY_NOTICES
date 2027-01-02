@@ -423,6 +423,6 @@ https://github.com/dkaraush/tinyasr
 License: Apache License, Version 2.0, full text in entry 5.
 
 Its models (TelegramMessenger/TinyASR on Hugging Face, Apache License 2.0,
-trained mainly on YODAS under CC BY 3.0) and the Silero VAD speech detector
-(MIT License, Silero Team) are not bundled: the user downloads them and
-picks the files in Settings > Voice input.
+trained mainly on YODAS under CC BY 3.0), its tinylid language detector and
+the Silero VAD speech detector (MIT License, Silero Team) are not bundled:
+the user downloads them and picks the files in Settings > Voice input.

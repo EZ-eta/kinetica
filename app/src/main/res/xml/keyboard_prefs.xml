@@ -1662,58 +1662,69 @@
             app:singleLineTitle="false"
             android:summary="@string/pref_group_dictation_summary">
             <!-- Speech input on this phone, wired in KeyboardPrefsFragment.wireSpeech: the switch asks
-                 for the microphone, each file row downloads in the browser or picks the file. -->
-            <PreferenceCategory
-                android:key="pref_speech_category"
-                android:title="@string/pref_speech_category_title">
-                <SwitchPreferenceCompat
-                    android:key="pref_speech_on_device"
-                    android:title="@string/pref_speech_on_device_title"
-                    app:singleLineTitle="false"
-                    android:summary="@string/pref_speech_on_device_summary"
-                    android:defaultValue="false" />
+                 for the microphone and shows the TinyASR screen, where the languages and the files
+                 they need are listed; the language rows are added in code. -->
+            <SwitchPreferenceCompat
+                android:key="pref_speech_on_device"
+                android:title="@string/pref_speech_on_device_title"
+                app:singleLineTitle="false"
+                android:summary="@string/pref_speech_on_device_summary"
+                android:defaultValue="false" />
+            <PreferenceScreen
+                android:key="pref_group_speech"
+                android:title="@string/pref_group_speech_title"
+                app:singleLineTitle="false"
+                app:isPreferenceVisible="false">
                 <Preference
                     android:key="pref_speech_status"
                     android:title="@string/pref_speech_status_title"
                     app:singleLineTitle="false"
                     android:selectable="false"
-                    android:persistent="false"
-                    android:dependency="pref_speech_on_device" />
+                    android:persistent="false" />
+                <PreferenceCategory
+                    android:key="pref_speech_languages_group"
+                    android:title="@string/pref_speech_languages_title">
+                    <Preference
+                        android:key="pref_speech_add"
+                        android:title="@string/pref_speech_add_title"
+                        app:singleLineTitle="false"
+                        android:summary="@string/pref_speech_add_summary"
+                        android:order="1000"
+                        android:persistent="false" />
+                </PreferenceCategory>
                 <ListPreference
                     android:key="pref_speech_language"
                     android:title="@string/pref_speech_language_title"
                     app:singleLineTitle="false"
-                    android:entries="@array/pref_speech_language_entries"
-                    android:entryValues="@array/pref_speech_language_values"
-                    android:defaultValue="en"
-                    app:useSimpleSummaryProvider="true"
-                    android:dependency="pref_speech_on_device" />
+                    android:defaultValue="auto"
+                    app:useSimpleSummaryProvider="true" />
+                <PreferenceCategory
+                    android:key="pref_speech_helpers_group"
+                    android:title="@string/pref_speech_helpers_title">
+                    <Preference
+                        android:key="pref_speech_file_detector"
+                        android:title="@string/pref_speech_file_detector_title"
+                        app:singleLineTitle="false"
+                        android:persistent="false" />
+                    <Preference
+                        android:key="pref_speech_file_language_id"
+                        android:title="@string/pref_speech_file_language_id_title"
+                        app:singleLineTitle="false"
+                        android:persistent="false" />
+                </PreferenceCategory>
+                <SwitchPreferenceCompat
+                    android:key="pref_speech_learned_words"
+                    android:title="@string/pref_speech_learned_words_title"
+                    app:singleLineTitle="false"
+                    android:summary="@string/pref_speech_learned_words_summary"
+                    android:defaultValue="true" />
                 <Preference
                     android:key="pref_speech_page"
                     android:title="@string/pref_speech_page_title"
                     app:singleLineTitle="false"
                     android:summary="@string/pref_speech_page_summary"
-                    android:persistent="false"
-                    android:dependency="pref_speech_on_device" />
-                <Preference
-                    android:key="pref_speech_file_detector"
-                    android:title="@string/pref_speech_file_detector_title"
-                    app:singleLineTitle="false"
-                    android:persistent="false"
-                    android:dependency="pref_speech_on_device" />
-                <Preference
-                    android:key="pref_speech_file_english"
-                    android:title="@string/pref_speech_file_english_title"
-                    app:singleLineTitle="false"
-                    android:persistent="false"
-                    android:dependency="pref_speech_on_device" />
-                <Preference
-                    android:key="pref_speech_file_hindi"
-                    android:title="@string/pref_speech_file_hindi_title"
-                    app:singleLineTitle="false"
-                    android:persistent="false"
-                    android:dependency="pref_speech_on_device" />
-            </PreferenceCategory>
+                    android:persistent="false" />
+            </PreferenceScreen>
             <Preference
                 android:key="pref_dictation_status"
                 android:title="@string/pref_dictation_status_title"

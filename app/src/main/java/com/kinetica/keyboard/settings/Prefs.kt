@@ -822,8 +822,17 @@ object Prefs {
      */
     const val SPEECH_ON_DEVICE = "pref_speech_on_device"
 
-    /** The language speech input hears: en | hi (SpeechPacks.LANGUAGES). */
+    /** The languages the user added for speech input, as tinyasr's codes (SpeechPacks.LANGUAGES). */
+    const val SPEECH_LANGUAGES = "pref_speech_languages"
+
+    /** The language a recording listens in: auto (tinylid picks among those added) or one code. */
     const val SPEECH_LANGUAGE = "pref_speech_language"
+
+    /** The language the last recording settled on, where Detect automatically starts next time. */
+    const val SPEECH_LAST_LANGUAGE = "pref_speech_last_language"
+
+    /** A recording leans towards the user's learned words (tinyasr's context biasing). On by default. */
+    const val SPEECH_LEARNED_WORDS = "pref_speech_learned_words"
 
 
     /**

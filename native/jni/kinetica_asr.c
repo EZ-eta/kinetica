@@ -12,9 +12,11 @@
 #include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "tinyasr.h"
+#include "tinylid.h"
 
 #define ERR_LEN 512
 
@@ -123,6 +125,24 @@ JNIEXPORT jlong JNICALL JFN(sessionNew)(JNIEnv *env, jclass cls, jlong models, j
     return (jlong) (intptr_t) s;
 }
 
+/*
+ * Biases the session towards rare words in text, UTF-8 bytes (the user's own learned words);
+ * tinyasr drops the words its model already knows as one piece and keeps the rarest few. Empty or
+ * null clears it.
+ */
+JNIEXPORT void JNICALL JFN(setContext)(JNIEnv *env, jclass cls, jlong session, jbyteArray text) {
+    (void) cls;
+    tinyasr_session *s = (tinyasr_session *) (intptr_t) session;
+    if (text == NULL) { tinyasr_session_set_context(s, NULL, NULL, NULL, 0.0f); return; }
+    jsize n = (*env)->GetArrayLength(env, text);
+    char *words = malloc((size_t) n + 1);
+    if (words == NULL) return;
+    (*env)->GetByteArrayRegion(env, text, 0, n, (jbyte *) words);
+    words[n] = '\0';
+    tinyasr_session_set_context(s, NULL, words, NULL, 0.0f);
+    free(words);
+}
+
 /* Pushes the first n samples of pcm (16 kHz mono, [-1, 1]) and returns the events, a JSON array. */
 JNIEXPORT jbyteArray JNICALL JFN(push)(JNIEnv *env, jclass cls, jlong session, jfloatArray pcm, jint n) {
     (void) cls;
@@ -150,4 +170,80 @@ JNIEXPORT void JNICALL JFN(sessionFree)(JNIEnv *env, jclass cls, jlong session) 
 JNIEXPORT void JNICALL JFN(free)(JNIEnv *env, jclass cls, jlong models) {
     (void) env; (void) cls;
     tinyasr_free((tinyasr_models *) (intptr_t) models);
+}
+
+/* A whole file read into memory, for tinylid, which loads from bytes; NULL on failure. */
+static uint8_t *read_file(JNIEnv *env, jstring path, size_t *len) {
+    const char *p = (*env)->GetStringUTFChars(env, path, NULL);
+    if (p == NULL) return NULL;
+    FILE *f = fopen(p, "rb");
+    (*env)->ReleaseStringUTFChars(env, path, p);
+    if (f == NULL) return NULL;
+    uint8_t *data = NULL;
+    long size = -1;
+    if (fseek(f, 0, SEEK_END) == 0) size = ftell(f);
+    if (size > 0 && fseek(f, 0, SEEK_SET) == 0) {
+        data = malloc((size_t) size);
+        if (data != NULL && fread(data, 1, (size_t) size, f) != (size_t) size) {
+            free(data);
+            data = NULL;
+        }
+    }
+    fclose(f);
+    if (data != NULL) *len = (size_t) size;
+    return data;
+}
+
+/* The language detector (tinylid.bin) with the speech detector, so it hears only speech; 0 on failure. */
+JNIEXPORT jlong JNICALL JFN(lidLoad)(JNIEnv *env, jclass cls, jstring lid, jstring vad, jint threads) {
+    (void) cls;
+    if (lid == NULL || vad == NULL) { set_error("no language detector file"); return 0; }
+    size_t lid_len = 0, vad_len = 0;
+    uint8_t *lid_bytes = read_file(env, lid, &lid_len);
+    uint8_t *vad_bytes = read_file(env, vad, &vad_len);
+    TinylidModel *m = NULL;
+    if (lid_bytes != NULL && vad_bytes != NULL) {
+        m = tinylid_load(lid_bytes, lid_len);
+        if (m != NULL && tinylid_set_vad(m, vad_bytes, vad_len) != 0) {
+            tinylid_free(m);
+            m = NULL;
+        }
+        if (m != NULL) tinylid_set_threads(m, threads > 0 ? (uint32_t) threads : 1u);
+    }
+    free(lid_bytes);
+    free(vad_bytes);
+    set_error(m == NULL ? "the language detector did not load" : "");
+    return (jlong) (intptr_t) m;
+}
+
+/*
+ * Which of the comma-separated candidates is spoken in the first n samples: "code p", or NULL when
+ * no speech is heard yet.
+ */
+JNIEXPORT jbyteArray JNICALL JFN(lidDetect)(JNIEnv *env, jclass cls, jlong lid, jfloatArray pcm, jint n,
+                                            jstring candidates) {
+    (void) cls;
+    if (pcm == NULL || candidates == NULL || n <= 0) return NULL;
+    jsize len = (*env)->GetArrayLength(env, pcm);
+    if (n > len) n = len;
+    const char *codes = (*env)->GetStringUTFChars(env, candidates, NULL);
+    if (codes == NULL) return NULL;
+    jfloat *samples = (*env)->GetFloatArrayElements(env, pcm, NULL);
+    char lang[32] = {0};
+    float p = 0.0f;
+    int32_t found = 0;
+    if (samples != NULL) {
+        found = tinylid_detect((const TinylidModel *) (intptr_t) lid, samples, (size_t) n, codes, lang, sizeof lang, &p);
+        (*env)->ReleaseFloatArrayElements(env, pcm, samples, JNI_ABORT);
+    }
+    (*env)->ReleaseStringUTFChars(env, candidates, codes);
+    if (found != 1) return NULL;
+    char out[64];
+    snprintf(out, sizeof out, "%s %.3f", lang, (double) p);
+    return bytes_of(env, out);
+}
+
+JNIEXPORT void JNICALL JFN(lidFree)(JNIEnv *env, jclass cls, jlong lid) {
+    (void) env; (void) cls;
+    tinylid_free((TinylidModel *) (intptr_t) lid);
 }

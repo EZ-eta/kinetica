@@ -65,6 +65,9 @@ object SpeechNative {
     /** A live session in exactly one of the model's languages; 0 on failure. */
     @JvmStatic external fun sessionNew(models: Long, lang: String): Long
 
+    /** Biases the session towards the rare words in [text], UTF-8; null or empty clears it. */
+    @JvmStatic external fun setContext(session: Long, text: ByteArray?)
+
     /** Feeds the first [n] samples, 16 kHz mono in [-1, 1]; returns the JSON events. */
     @JvmStatic external fun push(session: Long, pcm: FloatArray, n: Int): ByteArray?
 
@@ -74,4 +77,12 @@ object SpeechNative {
     @JvmStatic external fun sessionFree(session: Long)
 
     @JvmStatic external fun free(models: Long)
+
+    /** The language detector with the speech detector, on [threads] threads; 0 on failure. */
+    @JvmStatic external fun lidLoad(lidPath: String, vadPath: String, threads: Int): Long
+
+    /** Which of [candidates] (comma-separated) is spoken in the first [n] samples: "code p", or null. */
+    @JvmStatic external fun lidDetect(lid: Long, pcm: FloatArray, n: Int, candidates: String): ByteArray?
+
+    @JvmStatic external fun lidFree(lid: Long)
 }

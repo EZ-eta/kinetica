@@ -634,14 +634,4 @@
         <item>qzerty</item>
         <item>azerty</item>
     </string-array>
-
-    <!-- Speech input's language (Prefs.SPEECH_LANGUAGE): the models SpeechPacks.LANGUAGES. -->
-    <string-array name="pref_speech_language_entries">
-        <item>@string/speech_language_en</item>
-        <item>@string/speech_language_hi</item>
-    </string-array>
-    <string-array name="pref_speech_language_values" translatable="false">
-        <item>en</item>
-        <item>hi</item>
-    </string-array>
 </resources>
