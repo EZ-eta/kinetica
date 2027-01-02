@@ -44,8 +44,8 @@ import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputMethodSubtype
 import androidx.annotation.RequiresApi
 import androidx.preference.PreferenceManager
-import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.Alphabet
+import com.kinetica.keyboard.engine.DecodeTrace
 import com.kinetica.keyboard.engine.DictionaryLoader
 import com.kinetica.keyboard.engine.GestureEngine
 import com.kinetica.keyboard.engine.KeyboardGeometry
@@ -86,10 +86,11 @@ import com.kinetica.keyboard.settings.ScreenOrientation
 import com.kinetica.keyboard.settings.SettingsSynonyms
 import com.kinetica.keyboard.settings.ShiftSlide
 import com.kinetica.keyboard.settings.WordSlideStops
-import com.kinetica.keyboard.ui.EmojiPickerView
+import com.kinetica.keyboard.speech.SpeechInput
 import com.kinetica.keyboard.ui.BarAdjust
 import com.kinetica.keyboard.ui.BarEdgeKey
 import com.kinetica.keyboard.ui.BarLift
+import com.kinetica.keyboard.ui.EmojiPickerView
 import com.kinetica.keyboard.ui.InputContainerView
 import com.kinetica.keyboard.ui.KeyboardView
 import com.kinetica.keyboard.ui.SuggestionBarView
@@ -180,6 +181,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
     internal val barEmoji by lazy { BarEmoji(this, dbExecutor) }
     internal val expansions = Expansions(this)
     internal val commands = EditorCommands(this)
+    internal val speech = SpeechInput(this)
     internal val backspace = Backspace(this)
     internal val views = KeyboardViews(this)
     internal val emojiSearch = EmojiSearchMode(this)
@@ -393,6 +395,7 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         }
         learner.cancelUserDictReload()
         clips.stop()
+        speech.release()
         // Every posted callback goes before the executors shut: one running after would hand
         // work to a closed executor and throw on the main thread.
         mainHandler.removeCallbacksAndMessages(null)
@@ -623,7 +626,15 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         barContents.pushRecent()
     }
 
+    override fun onFinishInputView(finishingInput: Boolean) {
+        // The keyboard is gone from the screen: the microphone stops with it.
+        speech.stop()
+        super.onFinishInputView(finishingInput)
+    }
+
     override fun onFinishInput() {
+        // A recording belongs to its field: the next field gets none of its words.
+        speech.cancel()
         provisional.stop()
         commit.abandonWord()
         composer?.reset()
@@ -658,6 +669,8 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             backspace.autocorrectUndo = null
             gestureUndo.forgetCommitted()
             commands.onUserMove(SystemClock.uptimeMillis())
+            // Dictated text is written just before the cursor: moved away, it would land elsewhere.
+            speech.cancel()
         }
         if (verdict != SelectionLedger.Verdict.USER) {
             DecodeTrace.log {

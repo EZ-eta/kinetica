@@ -815,6 +815,16 @@ object Prefs {
      */
     const val DICTATION_KEYBOARD = "pref_dictation_keyboard"
 
+    /**
+     * Speech input on this phone, with tinyasr: the voice key listens and types what it hears
+     * instead of handing the field to another keyboard. Off by default; turning it on asks for
+     * the microphone. The models are files the user downloads and picks (SpeechFiles).
+     */
+    const val SPEECH_ON_DEVICE = "pref_speech_on_device"
+
+    /** The language speech input hears: en | hi (SpeechPacks.LANGUAGES). */
+    const val SPEECH_LANGUAGE = "pref_speech_language"
+
 
     /**
      * Bumped whenever dictionary state changes outside the IME (base wordlist imported or

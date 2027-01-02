@@ -4,6 +4,11 @@
 
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Speech input on this phone (Settings > Voice input > Type what you say): asked for only
+         when that is turned on. The audio goes to tinyasr, in the app, and is never kept or sent:
+         there is still no network permission. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <!-- The voice key looks for an installed voice keyboard. From Android 11 the input method list
          may leave out apps this one does not declare it can see. A query, not a permission. -->
     <queries>
