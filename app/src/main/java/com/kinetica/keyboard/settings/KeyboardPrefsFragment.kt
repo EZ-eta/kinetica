@@ -24,6 +24,7 @@
 
 package com.kinetica.keyboard.settings
 
+import android.Manifest
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
@@ -81,6 +82,10 @@ import com.kinetica.keyboard.layout.LayoutTransforms
 import com.kinetica.keyboard.layout.Posture
 import com.kinetica.keyboard.layout.ScreenShape
 import com.kinetica.keyboard.layout.SymbolRows
+import com.kinetica.keyboard.speech.SpeechFiles
+import com.kinetica.keyboard.speech.SpeechInput
+import com.kinetica.keyboard.speech.SpeechNative
+import com.kinetica.keyboard.speech.SpeechPacks
 import com.kinetica.keyboard.ui.ExtraCatalog
 import com.kinetica.keyboard.ui.KeyBorder
 import com.kinetica.keyboard.ui.KeyboardTheme
@@ -127,6 +132,7 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         wireLookGroups()
         wireSymbolRows()
         wireDictation()
+        wireSpeech()
         wireNowFormats()
         wireClips()
         wireKaomojiKeyModes()
@@ -150,6 +156,8 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         refreshBackdropRow(night = true)
         // The user comes back from the system's keyboard list here.
         refreshDictationStatus()
+        // ...and from the app's settings, where the microphone may have been allowed.
+        refreshSpeechRows()
         // Back from a calibration run, or the keyboard stopped a fit while away.
         refreshCalibrationRow()
         // Not in onCreatePreferences: a screen returned to from the back stack skips it.
@@ -1133,6 +1141,243 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         }
     }
 
+    // ------------------------------------------------------------------ speech input
+
+    /** Which file the open picker is for. */
+    private var pickingSpeech: SpeechPacks.File? = null
+
+    private val pickSpeechFile =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val file = pickingSpeech
+            if (uri != null && file != null) importSpeechFile(uri, file)
+        }
+
+    /** Turning speech input on asks for the microphone; refused, the switch goes back off. */
+    private val askMicrophone =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                openSpeechScreen()
+            } else {
+                findPreference<TwoStatePreference>(Prefs.SPEECH_ON_DEVICE)?.isChecked = false
+                context?.let { Toast.makeText(it, R.string.speech_microphone_denied, Toast.LENGTH_LONG).show() }
+            }
+            refreshSpeechRows()
+        }
+
+    /**
+     * Speech input: on Voice input the switch, and the TinyASR screen's row only while it is on;
+     * the voice keyboard rows step aside meanwhile. On the TinyASR screen, a row per language the
+     * user added says plainly whether its file is on the phone, and a tap downloads it in the
+     * browser (the app keeps no network permission) or picks the downloaded file.
+     */
+    private fun wireSpeech() {
+        findPreference<TwoStatePreference>(Prefs.SPEECH_ON_DEVICE)?.setOnPreferenceChangeListener { _, value ->
+            val ctx = context
+            if (value == true && ctx != null) {
+                if (SpeechInput.microphoneGranted(ctx)) view?.post { openSpeechScreen() } else askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+            }
+            // The listener runs before the value is stored.
+            view?.post { refreshSpeechRows() }
+            true
+        }
+        findPreference<ListPreference>(Prefs.SPEECH_LANGUAGE)?.setOnPreferenceChangeListener { _, _ ->
+            view?.post { refreshSpeechRows() }
+            true
+        }
+        findPreference<Preference>(SPEECH_PAGE_KEY)?.setOnPreferenceClickListener { row ->
+            openLink(row, SpeechPacks.PAGE_URL)
+            true
+        }
+        findPreference<Preference>(SPEECH_ADD_KEY)?.setOnPreferenceClickListener {
+            addSpeechLanguage()
+            true
+        }
+        for ((key, file, title) in listOf(
+            Triple(SPEECH_DETECTOR_KEY, SpeechPacks.DETECTOR, R.string.pref_speech_file_detector_title),
+            Triple(SPEECH_LANGUAGE_ID_KEY, SpeechPacks.LANGUAGE_ID, R.string.pref_speech_file_language_id_title),
+        )) {
+            findPreference<Preference>(key)?.setOnPreferenceClickListener {
+                speechFileMenu(getString(title), file, null)
+                true
+            }
+        }
+        refreshSpeechRows()
+    }
+
+    private fun openSpeechScreen() {
+        val screen = findPreference<PreferenceScreen>(SpeechInput.SCREEN) ?: return
+        screen.isVisible = true
+        onNavigateToScreen(screen)
+    }
+
+    private fun openLink(row: Preference?, url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: ActivityNotFoundException) {
+            row?.summary = url
+        }
+    }
+
+    private fun speechPrefs(): SharedPreferences? = preferenceManager.sharedPreferences
+
+    private fun chosenLanguages(): List<SpeechPacks.Language> =
+        SpeechPacks.chosen(speechPrefs()?.getStringSet(Prefs.SPEECH_LANGUAGES, null))
+
+    private fun storeLanguages(languages: List<SpeechPacks.Language>) {
+        speechPrefs()?.edit()?.putStringSet(Prefs.SPEECH_LANGUAGES, languages.mapTo(HashSet()) { it.code })?.apply()
+    }
+
+    /** Add a language: every language not added yet, by the phone's name for it; its file menu follows. */
+    private fun addSpeechLanguage() {
+        val ctx = context ?: return
+        val chosen = chosenLanguages()
+        val offered = SpeechPacks.LANGUAGES.filter { it !in chosen }.sortedBy { SpeechInput.displayName(it) }
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.pref_speech_add_title)
+            .setItems(offered.map { SpeechInput.displayName(it) }.toTypedArray()) { _, which ->
+                val language = offered[which]
+                storeLanguages(chosen + language)
+                refreshSpeechRows()
+                if (!SpeechFiles.has(ctx, language.model.file)) {
+                    speechFileMenu(SpeechInput.displayName(language), language.model.file, language)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * A file's menu: download it and choose it when it is missing, choose it again when it is
+     * here; for a language, remove it too, and its file with it unless another language uses it.
+     */
+    private fun speechFileMenu(name: String, file: SpeechPacks.File, language: SpeechPacks.Language?) {
+        val ctx = context ?: return
+        val here = SpeechFiles.has(ctx, file)
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        if (!here) items += getString(R.string.speech_file_download, file.download) to { openLink(null, file.url) }
+        items += getString(if (here) R.string.speech_file_choose_again else R.string.speech_file_choose) to {
+            pickingSpeech = file
+            // Any type: a .gz comes as application/gzip, octet-stream or none at all.
+            pickSpeechFile.launch(arrayOf("*/*"))
+        }
+        if (language != null) {
+            items += getString(R.string.speech_language_remove, name) to {
+                val left = chosenLanguages() - language
+                storeLanguages(left)
+                if (left.none { it.model.stored == file.stored }) SpeechFiles.remove(ctx, file)
+                refreshSpeechRows()
+            }
+        } else if (here) {
+            items += getString(R.string.speech_file_remove) to {
+                SpeechFiles.remove(ctx, file)
+                refreshSpeechRows()
+            }
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle(name)
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Copies and checks the picked file off the main thread: it is 30 to 40 MB, gzipped. */
+    private fun importSpeechFile(uri: Uri, file: SpeechPacks.File) {
+        val app = requireContext().applicationContext
+        Toast.makeText(app, R.string.speech_file_copying, Toast.LENGTH_SHORT).show()
+        val main = Handler(Looper.getMainLooper())
+        val names = SpeechPacks.LANGUAGES.filter { it.model.stored == file.stored }.map { SpeechInput.displayName(it) }
+        val name = when (file) {
+            SpeechPacks.DETECTOR -> getString(R.string.pref_speech_file_detector_title)
+            SpeechPacks.LANGUAGE_ID -> getString(R.string.pref_speech_file_language_id_title)
+            else -> names.firstOrNull() ?: file.stored
+        }
+        Thread({
+            val result = SpeechFiles.import(app, uri, file)
+            main.post {
+                when (result) {
+                    SpeechFiles.Result.KEPT -> Unit
+                    SpeechFiles.Result.NOT_THAT_FILE -> Toast.makeText(
+                        app, app.getString(R.string.speech_file_not_that, name, file.download), Toast.LENGTH_LONG,
+                    ).show()
+                    SpeechFiles.Result.FAILED -> Toast.makeText(app, R.string.speech_file_failed, Toast.LENGTH_LONG).show()
+                }
+                if (isAdded) refreshSpeechRows()
+            }
+        }, "speech-import").start()
+    }
+
+    /** One file's state in plain words: on the phone with its size, or what to tap to get it. */
+    private fun speechFileLine(ctx: Context, file: SpeechPacks.File): String =
+        if (SpeechFiles.has(ctx, file)) {
+            getString(R.string.speech_file_ready, file.download, (SpeechFiles.file(ctx, file).length() / (1024 * 1024)).toInt())
+        } else {
+            getString(R.string.speech_file_needed, file.download, file.sizeMb)
+        }
+
+    private fun refreshSpeechRows() {
+        val ctx = context ?: return
+        val on = speechPrefs()?.getBoolean(Prefs.SPEECH_ON_DEVICE, false) == true
+        // Voice input: the TinyASR row only while it is on, the voice keyboard rows only while off.
+        findPreference<Preference>(SpeechInput.SCREEN)?.isVisible = on
+        for (key in VOICE_KEYBOARD_KEYS) findPreference<Preference>(key)?.isVisible = !on
+
+        val chosen = chosenLanguages()
+        val group = findPreference<PreferenceCategory>(SPEECH_LANGUAGES_GROUP)
+        if (group != null) {
+            for (i in group.preferenceCount - 1 downTo 0) {
+                val row = group.getPreference(i)
+                if (row.key?.startsWith(SPEECH_LANGUAGE_ROW) == true) group.removePreference(row)
+            }
+            chosen.forEachIndexed { i, language ->
+                val name = SpeechInput.displayName(language)
+                val sharing = chosen.filter { it != language && it.model.stored == language.model.stored }
+                val lines = listOfNotNull(
+                    speechFileLine(ctx, language.model.file),
+                    sharing.takeIf { it.isNotEmpty() }?.let { s ->
+                        getString(R.string.speech_file_shared, s.joinToString(", ") { SpeechInput.displayName(it) })
+                    },
+                )
+                group.addPreference(
+                    Preference(ctx).apply {
+                        key = SPEECH_LANGUAGE_ROW + language.code
+                        title = name
+                        summary = lines.joinToString("\n")
+                        order = i
+                        isPersistent = false
+                        isSingleLineTitle = false
+                        isIconSpaceReserved = false
+                        setOnPreferenceClickListener {
+                            speechFileMenu(name, language.model.file, language)
+                            true
+                        }
+                    },
+                )
+            }
+        }
+
+        findPreference<ListPreference>(Prefs.SPEECH_LANGUAGE)?.let { list ->
+            list.entries = (listOf(getString(R.string.pref_speech_language_auto)) + chosen.map { SpeechInput.displayName(it) }).toTypedArray<CharSequence>()
+            list.entryValues = (listOf(SpeechPacks.AUTO) + chosen.map { it.code }).toTypedArray<CharSequence>()
+            if (list.findIndexOfValue(list.value) < 0) list.value = SpeechPacks.AUTO
+        }
+        findPreference<Preference>(SPEECH_DETECTOR_KEY)?.summary = speechFileLine(ctx, SpeechPacks.DETECTOR)
+        findPreference<Preference>(SPEECH_LANGUAGE_ID_KEY)?.summary = speechFileLine(ctx, SpeechPacks.LANGUAGE_ID)
+
+        val missing = SpeechPacks.missing(
+            SpeechNative.available, SpeechFiles.has(ctx, SpeechPacks.DETECTOR), SpeechInput.plan(ctx),
+            SpeechInput.microphoneGranted(ctx),
+        )
+        val status = when (missing) {
+            null -> getString(R.string.pref_speech_status_ready)
+            SpeechPacks.Missing.LIBRARY -> getString(R.string.pref_speech_status_library)
+            SpeechPacks.Missing.DETECTOR -> getString(R.string.pref_speech_status_detector)
+            SpeechPacks.Missing.MODEL -> getString(R.string.pref_speech_status_model)
+            SpeechPacks.Missing.MICROPHONE -> getString(R.string.pref_speech_status_microphone)
+        }
+        findPreference<Preference>(SPEECH_STATUS_KEY)?.summary = status
+        findPreference<Preference>(SpeechInput.SCREEN)?.summary = status
+    }
+
     /**
      * Keeps the palette swatch under the colour in step with the preferences that decide it. The change listeners take the new value from the callback: onPreferenceChange runs
      * before the value is persisted, so reading preferences here would show the previous palette.
@@ -1676,6 +1921,19 @@ class KeyboardPrefsFragment : PreferenceFragmentCompat() {
         private const val LANGUAGES_KEY = "pref_group_languages"
         private const val HELP_KEY = "pref_group_learn"
         private const val DICTATION_STATUS_KEY = "pref_dictation_status"
+        private const val SPEECH_STATUS_KEY = "pref_speech_status"
+        private const val SPEECH_PAGE_KEY = "pref_speech_page"
+        private const val SPEECH_ADD_KEY = "pref_speech_add"
+        private const val SPEECH_LANGUAGES_GROUP = "pref_speech_languages_group"
+        private const val SPEECH_LANGUAGE_ROW = "pref_speech_lang_"
+        private const val SPEECH_DETECTOR_KEY = "pref_speech_file_detector"
+        private const val SPEECH_LANGUAGE_ID_KEY = "pref_speech_file_language_id"
+
+        /** The voice keyboard's rows on Voice input, set aside while speech input is on. */
+        private val VOICE_KEYBOARD_KEYS = listOf(
+            "pref_dictation_status", "pref_dictation_keyboard", "pref_dictation_get", "pref_dictation_get_futo",
+            "pref_dictation_ime_settings",
+        )
         private const val DICTATION_GET_KEY = "pref_dictation_get"
         private const val DICTATION_GET_FUTO_KEY = "pref_dictation_get_futo"
         // Visible enough to find by eye, faint enough not to read as a selection, and long

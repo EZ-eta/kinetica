@@ -45,6 +45,7 @@ import com.kinetica.keyboard.settings.PosturePrefs
 import com.kinetica.keyboard.settings.Prefs
 import com.kinetica.keyboard.settings.SettingsActivity
 import com.kinetica.keyboard.settings.WordSheetActivity
+import com.kinetica.keyboard.speech.SpeechInput
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -516,12 +517,20 @@ internal class EditorCommands(private val ime: KineticaIME) {
     }
 
     /**
-     * The voice key: the field goes to the voice keyboard the user installed, which hands it back
+     * The voice key: with speech input on this phone turned on, it starts or stops listening
+     * (SpeechInput), and opens Voice input when a file or the microphone is still missing.
+     * Otherwise the field goes to the voice keyboard the user installed, which hands it back
      * when done. With none turned on, or a switch the system refuses, the screen naming one opens.
      */
     private fun startDictation() {
         ime.autospace.cancel()
         ime.commit.finalizePendingWord()
+        if (ime.speech.wanted()) {
+            val missing = ime.speech.toggle() ?: return
+            DecodeTrace.log { "  speech missing=$missing" }
+            openSettings(SpeechInput.SCREEN, SPEECH_SETTINGS_ROW)
+            return
+        }
         val found = DictationHandoff.find(ime)
         if (found != null) {
             try {
@@ -691,6 +700,9 @@ internal class EditorCommands(private val ime: KineticaIME) {
         // How long a shortcut's notice stays on the spacebar. Chosen, not measured: long
         // enough to read two words, gone before the next word is typed.
         const val SPACEBAR_NOTICE_MS = 1500L
+
+        /** The row the TinyASR screen reveals when speech input cannot start yet: its status. */
+        const val SPEECH_SETTINGS_ROW = "pref_speech_status"
 
         // How far each way COPY_LINE reads for the line's ends. A longer line is refused,
         // not half copied.

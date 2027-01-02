@@ -76,6 +76,9 @@ class InputContainerView(
     }
 
     private val handle = HandleView(context)
+
+    /** The listening strip while speech input listens, in the bar's place. */
+    private var listeningStrip: View? = null
     // Empty space below the keys, not chrome. Painted the keyboard's background in applyTheme:
     // left plain it would show the window's own colour, a band unlike the keys above it.
     private val bottomGap = View(context)
@@ -245,6 +248,7 @@ class InputContainerView(
             lp.height = px
             suggestionBar.requestLayout()
         }
+        listeningStrip?.let { if (it.layoutParams.height != px) { it.layoutParams.height = px; it.requestLayout() } }
         val strip = autofillStrip ?: return
         if (strip.layoutParams.height != px) {
             strip.layoutParams.height = px
@@ -280,6 +284,25 @@ class InputContainerView(
             strip.visibility = GONE
             suggestionBar.visibility = VISIBLE
         }
+    }
+
+    /** Speech input listens: its strip takes the bar's place at the bar's height. */
+    fun showListening(strip: View) {
+        (strip.parent as? ViewGroup)?.takeIf { it !== this }?.removeView(strip)
+        if (strip.parent == null) {
+            addView(strip, indexOfChild(suggestionBar), LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, suggestionBar.layoutParams.height))
+        }
+        listeningStrip = strip
+        coverBarSlot()
+        strip.visibility = VISIBLE
+    }
+
+    /** Listening ended: the bar, or the autofill strip it was holding for, comes back. */
+    fun hideListening(strip: View) {
+        (strip.parent as? ViewGroup)?.removeView(strip)
+        if (listeningStrip !== strip) return
+        listeningStrip = null
+        restoreBarSlot()
     }
 
     private fun coverBarSlot() {

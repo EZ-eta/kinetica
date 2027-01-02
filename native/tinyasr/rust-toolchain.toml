@@ -1,0 +1,6 @@
+# Kinetica: one exact compiler, so two builds of one commit make the same library (F-Droid
+# compares the APK it rebuilds with ours). The targets are the three ABIs Kinetica ships.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+targets = ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android"]

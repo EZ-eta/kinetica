@@ -37,7 +37,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** The voice key picks a voice keyboard by its subtype and never records here. */
+/** The voice key picks a voice keyboard by its subtype; it records here only for speech input. */
 class DictationHandoffTest {
 
     private val own = "com.kinetica.keyboard"
@@ -155,10 +155,11 @@ class DictationHandoffTest {
     }
 
     @Test
-    fun theManifestCanSeeInputMethodsAndStillCannotRecord() {
+    fun theManifestCanSeeInputMethodsAndNeverReachesTheNetwork() {
         val manifest = read("app/src/main/AndroidManifest.xml")
         assertTrue(Regex("<queries>\\s*<intent>\\s*<action android:name=\"android.view.InputMethod\" />").containsMatchIn(manifest))
-        assertFalse(manifest.contains("RECORD_AUDIO"))
+        // The microphone is for speech input on this phone (SpeechInput), asked only when it is
+        // turned on; the hand-off to another keyboard still records nothing here.
         assertFalse(manifest.contains("android.permission.INTERNET"))
     }
 
