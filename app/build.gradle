@@ -33,6 +33,12 @@ plugins {
 // cannot drift.
 def noticesDir = layout.buildDirectory.dir('generated/notices')
 
+// Speech input's native library (tinyasr and its JNI bridge, native/), built by
+// tools/build_tinyasr.sh when cargo and the NDK are on the machine. Without them
+// the APK simply has no speech input, and its setting says so, unless
+// -Pkinetica.speech.required=true, which CI passes, makes that an error.
+def speechLibsDir = layout.buildDirectory.dir('generated/speechLibs')
+
 // Release signing is optional: builds stay green without a keystore, and
 // keystore.properties never enters version control.
 def keystoreProps = new Properties()
@@ -61,6 +67,7 @@ android {
     sourceSets {
         main {
             assets.srcDirs += noticesDir
+            jniLibs.srcDirs += speechLibsDir
         }
     }
 
@@ -135,6 +142,17 @@ tasks.register('copyThirdPartyNotices', Copy) {
     rename { 'third_party_notices.txt' }
 }
 preBuild.dependsOn copyThirdPartyNotices
+
+tasks.register('buildSpeechLibrary', Exec) {
+    def script = rootProject.file('tools/build_tinyasr.sh')
+    def required = (project.findProperty('kinetica.speech.required') ?: 'false').toString() == 'true'
+    inputs.dir(rootProject.file('native'))
+    inputs.file(script)
+    inputs.property('required', required)
+    outputs.dir(speechLibsDir)
+    commandLine 'sh', script.path, speechLibsDir.get().asFile.path, required ? '1' : '0'
+}
+preBuild.dependsOn buildSpeechLibrary
 
 dependencies {
     implementation 'androidx.core:core-ktx:1.13.1'

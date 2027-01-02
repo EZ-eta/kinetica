@@ -1,0 +1,5 @@
+/* Only the JNI entry points leave the library; tinyasr's own C symbols stay inside it. */
+{
+    global: Java_com_kinetica_keyboard_speech_SpeechNative_*;
+    local: *;
+};

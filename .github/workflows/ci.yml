@@ -21,5 +21,19 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v3
 
-      # The project's exact green gate: build, JVM golden suite, lint.
-      - run: ./gradlew assembleDebug test lint
+      # Speech input's native library (tools/build_tinyasr.sh): the Rust compiler pinned in
+      # native/tinyasr/rust-toolchain.toml with the three Android targets, and the NDK it names.
+      - run: |
+          rustup toolchain install 1.100.1 --profile minimal \
+            --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" > /dev/null
+
+      # The project's exact green gate: build, JVM golden suite, lint. Without the native
+      # library the build would pass with speech input missing, so CI requires it.
+      - run: ./gradlew assembleDebug test lint -Pkinetica.speech.required=true
+
+      - name: Check the APK carries the speech library for each ABI
+        run: |
+          apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          unzip -l "$apk" | grep -E "lib/(arm64-v8a|armeabi-v7a|x86_64)/libkinetica_asr.so"
+          test "$(unzip -l "$apk" | grep -c libkinetica_asr.so)" = 3
