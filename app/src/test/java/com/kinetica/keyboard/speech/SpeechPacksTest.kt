@@ -203,6 +203,14 @@ class SpeechPacksTest {
     }
 
     @Test
+    fun theFieldsOwnCaseChangeIsFollowedAndAnythingElseStops() {
+        assertEquals(SpeechText.Check.SAME, SpeechText.stillOurs(" ask not", " ask not"))
+        assertEquals(SpeechText.Check.RECASED, SpeechText.stillOurs(" Ask not", " ask not"))
+        assertEquals(SpeechText.Check.GONE, SpeechText.stillOurs(" ask nox", " ask not"))
+        assertEquals(SpeechText.Check.GONE, SpeechText.stillOurs(null, " ask not"))
+    }
+
+    @Test
     fun aGrowingTranscriptIsWrittenAsItsNewTailOnly() {
         // The field is rewritten from where the old and new text part, as the word in hand is.
         val edit = TentativeEdit.between(" And so my fellow.", " And so my fellow Americans.")

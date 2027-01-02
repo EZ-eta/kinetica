@@ -528,6 +528,9 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         super.onStartInput(attribute, restarting)
         // Ctrl held for the next key, and Select, belong to the field they were set in.
         if (!restarting) {
+            // A recording belongs to its field: another field gets none of its words. A restart
+            // of the same field (a search box that refreshes its suggestions) keeps it going.
+            speech.cancel()
             commands.ctrlPending = false
             commands.setSelecting(false)
             commands.clearLineEdge()
@@ -626,15 +629,13 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         barContents.pushRecent()
     }
 
-    override fun onFinishInputView(finishingInput: Boolean) {
+    override fun onWindowHidden() {
         // The keyboard is gone from the screen: the microphone stops with it.
         speech.stop()
-        super.onFinishInputView(finishingInput)
+        super.onWindowHidden()
     }
 
     override fun onFinishInput() {
-        // A recording belongs to its field: the next field gets none of its words.
-        speech.cancel()
         provisional.stop()
         commit.abandonWord()
         composer?.reset()
@@ -661,6 +662,9 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
         // A report is the keyboard's own only when it lands where one of its edits put the
         // cursor; counting reports drifted and swallowed the user's moves.
         val verdict = selectionLedger.judge(newSelStart, newSelEnd, SystemClock.uptimeMillis())
+        // While dictating, the field is speech input's: it checks its own text before each write,
+        // and the word logic below would otherwise reopen a dictated word under the cursor.
+        if (speech.listening) return
         if (verdict == SelectionLedger.Verdict.USER) {
             spaceRun.end()
             // The space a mark moved is no longer the one before the cursor.
@@ -669,8 +673,6 @@ class KineticaIME : InputMethodService(), GestureEngine.Listener, WordComposer.C
             backspace.autocorrectUndo = null
             gestureUndo.forgetCommitted()
             commands.onUserMove(SystemClock.uptimeMillis())
-            // Dictated text is written just before the cursor: moved away, it would land elsewhere.
-            speech.cancel()
         }
         if (verdict != SelectionLedger.Verdict.USER) {
             DecodeTrace.log {

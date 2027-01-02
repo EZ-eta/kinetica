@@ -76,6 +76,9 @@ class InputContainerView(
     }
 
     private val handle = HandleView(context)
+
+    /** The listening strip while speech input listens, in the bar's place. */
+    private var listeningStrip: View? = null
     // Empty space below the keys, not chrome. Painted the keyboard's background in applyTheme:
     // left plain it would show the window's own colour, a band unlike the keys above it.
     private val bottomGap = View(context)
@@ -282,9 +285,6 @@ class InputContainerView(
             suggestionBar.visibility = VISIBLE
         }
     }
-
-    /** The listening strip while speech input listens, in the bar's place. */
-    private var listeningStrip: View? = null
 
     /** Speech input listens: its strip takes the bar's place at the bar's height. */
     fun showListening(strip: View) {

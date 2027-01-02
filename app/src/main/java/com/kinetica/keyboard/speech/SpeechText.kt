@@ -36,4 +36,17 @@ object SpeechText {
 
     /** The text the recording puts in the field: nothing until a word is heard, then [lead] first. */
     fun written(lead: String, heard: String): String = if (heard.isEmpty()) "" else lead + heard
+
+    /** What the text before the cursor says of the recording's own text. */
+    enum class Check { SAME, RECASED, GONE }
+
+    /**
+     * [before], the text just before the cursor as long as [written], against [written]: the same,
+     * the same but for case (an editor that capitalises as it goes), or something else.
+     */
+    fun stillOurs(before: String?, written: String): Check = when {
+        before == written -> Check.SAME
+        before != null && before.length == written.length && before.equals(written, ignoreCase = true) -> Check.RECASED
+        else -> Check.GONE
+    }
 }

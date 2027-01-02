@@ -372,16 +372,26 @@ class SpeechInput(private val ime: KineticaIME) {
     // ------------------------------------------------------------------ main thread
 
     /**
-     * The recording's text so far, written over what it wrote before. The cursor must still stand
-     * right after that text; when it does not (the user typed or moved), the recording is cancelled
-     * rather than writing into the wrong place.
+     * The recording's text so far, written over what it wrote before. The text before the cursor
+     * must still be what it wrote; an editor that only changed its case (a search box) is followed.
+     * When it is something else (the user typed or moved the cursor), the recording is cancelled
+     * rather than writing into the wrong place. Cursor reports alone do not stop it: some fields
+     * move the selection around their own suggestions while the text stays.
      */
     private fun write(gen: Int, heard: String) {
         if (gen != writing) return
         val text = SpeechText.written(lead, heard)
-        if (written.isNotEmpty() && ime.ich.textBeforeCursor(written.length)?.toString() != written) {
-            cancel()
-            return
+        if (written.isNotEmpty()) {
+            val before = ime.ich.textBeforeCursor(written.length)?.toString()
+            when (SpeechText.stillOurs(before, written)) {
+                SpeechText.Check.SAME -> Unit
+                SpeechText.Check.RECASED -> written = before.orEmpty()
+                SpeechText.Check.GONE -> {
+                    DecodeTrace.log { "  speech field changed under it" }
+                    cancel()
+                    return
+                }
+            }
         }
         val edit = TentativeEdit.between(written, text)
         if (!edit.writesNothing) {
